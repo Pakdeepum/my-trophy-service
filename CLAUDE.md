@@ -7,11 +7,11 @@ NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. 
 | Path | Type | Role | Port |
 |---|---|---|---|
 | `apps/api-gateway` | HTTP | The only HTTP entry point. REST, upload, download, orchestrates generation. | 4000 |
-| `apps/project-service` | TCP | Projects, GPX parsing, wordings. The only owner of `db/`. | 4001 |
-| `apps/terrain-service` | TCP | Elevation tiles, land cover, height and class grids, OSM building layers (Overpass). | 4002 |
-| `apps/model-service` | TCP | Mesh generation, 3MF and STL export. | 4003 |
-| `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `FrameSizeMm`). | — |
-| `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`. | — |
+| `apps/project-service` | TCP | Projects, GPX parsing, filament catalog, wordings. The only owner of `db/`. | 4001 |
+| `apps/terrain-service` | TCP | Elevation tiles, land cover (ESA WorldCover), height and class grids, OSM building and road layers (Overpass). | 4002 |
+| `apps/model-service` | TCP | Mesh generation (body, color caps, roads, buildings, route), 3MF and STL export. | 4003 |
+| `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `ColorSlot`, `RoadClass`, `FrameSizeMm`). | — |
+| `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash. | — |
 
 Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
@@ -26,10 +26,11 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
 **Gitignored:**
 - `db/` (`DB_DIR`): JSON collections, one file per collection.
-- `storage/` (`STORAGE_DIR`): `buildings`, `gpx`, `grids`, `models`, `routes`, `tile-cache` for uploaded and generated files.
+- `storage/` (`STORAGE_DIR`): `buildings`, `gpx`, `grids`, `models`, `roads`, `routes`, `tile-cache` for uploaded and generated files.
 
 **Committed:**
 - `seed/wordings.json` (`WORDINGS_SEED_PATH`): source of wording keys.
+- `seed/filaments.json` (`FILAMENTS_SEED_PATH`): source of the filament catalog.
 - `test/fixtures/`: sample GPX files for tests and manual checks.
 
 Paths in env are resolved from the working directory (`MyTrophyService/`).
@@ -39,21 +40,30 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `TERRAIN_TILE_TIMEOUT_MS`: default 15000.
 - `TERRAIN_TILE_CONCURRENCY`: default 6.
 
-**Buildings env (terrain-service):**
+**Land cover env (terrain-service):**
+- `WORLDCOVER_URL`: default is the ESA WorldCover 10 m v200 COG on S3, with a `{tile}` placeholder (for example `N18E099`).
+- `WORLDCOVER_TIMEOUT_MS`: default 20000. One budget for all block reads of one class grid.
+- `WORLDCOVER_CONCURRENCY`: default 4.
+
+**Buildings and roads env (terrain-service):**
 - `OVERPASS_URL`: default `https://overpass-api.de/api/interpreter`.
 - `OVERPASS_TIMEOUT_MS`: default 60000. One budget for a whole download, retry included.
 - `OVERPASS_MIN_INTERVAL_MS`: default 1000, the shortest time between two request starts.
 - `OVERPASS_RETRY_DELAY_MS`: default 2000.
-- `BUILDINGS_CACHE_DAYS`: default 30.
+- `BUILDINGS_CACHE_DAYS`: default 30. Applies to the buildings and the roads-only caches.
 
 **Storage layout:**
 - `gpx/<uuid>.gpx`: uploaded GPX files.
 - `tile-cache/terrarium/<z>/<x>/<y>.png`: downloaded elevation tiles.
+- `tile-cache/worldcover/v200/<tile>/<width>/<bx>_<by>.bin`: WorldCover blocks (1024 px, deflated) at one overview width. A tile that does not exist (open ocean, HTTP 404) gets a `<tile>.missing` marker and reads as no data.
 - `grids/<gridId>.json` + `grids/<gridId>.f32`: height grids. The id comes from the grid layout, so the same area reuses the grid.
+- `grids/<gridId>.lc1.u8`: land-cover class grid, one byte per height-grid node in the same layout: an index into `terrainTypes`, or 255 for no data. The `lc1` tag covers the WorldCover version, the class mapping and the resample method; change it when any of those change.
 - `routes/<gpxFileId>.json`: route points for model-service, written once by project-service (`project.exportRoute`) and reused.
-- `buildings/osm/<queryId>.json`: parsed OSM buildings of one Overpass query (snapped bbox + perimeter filter). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
+- `buildings/osm/<queryId>.json`: parsed OSM buildings and major roads of one Overpass query (snapped bbox + perimeter filter + road classes). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
 - `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size and OSM fetch (`BuildingLayer`). Immutable. The map and model-service read this same file.
-- `models/<modelId>/`: generated files. One `<role>.stl` per part (`body.stl`, `buildings.stl`, `route.stl`), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`).
+- `roads/osm/<queryId>.json`: parsed OSM roads of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
+- `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer`, LineString features with `osmId` and `roadClass`). Immutable. Only model-service reads it.
+- `models/<modelId>/`: generated files. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member.
 
 **Model files:** `libs/common/src/model-files.ts` holds the path, role/format and download-name rules. Part roles go with `stl`, `model` with `3mf`, and `parts` with `zip`.
 
@@ -75,6 +85,14 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall.
 - `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
+**Roads:** `roadLimits` in the same file: width per class (1.2 / 1.2 / 1.0 / 0.8 / 0.8 mm), only motorway, trunk and primary above 40 km, simplify 0.2 mm, pieces under 2 mm dropped, at most 100k vertices. `libs/common/src/road-files.ts` holds the layer and cache paths and `roadLayerPathPattern`.
+
+**Terrain colors:** `landCoverGeometry` in the same file: cap depth 1 mm, smallest patch 2 mm², narrowest strip 0.8 mm, water flat range 10 m, region simplify 0.01 mm, cap floor 5 part gaps above the pocket floor. `modelPartOrder` is the part order (body, water, forest, green, urban, snow, roads, buildings, route); a merged part takes the first role of its members.
+
+**Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), `ExcessPrintColors`, and `NeedsLandCover` (some terrain type has a filament other than the `terrain` one). The frontend has a copy in `src/lib/printColors.ts`.
+
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (9). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
 - Never use the client file name on disk.
@@ -89,8 +107,11 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 | NOT_FOUND | 404 |
 | INVALID_GPX | 422 |
 | INVALID_PAYLOAD / INVALID_FILE | 400 |
+| TOO_MANY_COLORS | 400 |
 | TERRAIN_UNAVAILABLE | 502 |
+| LANDCOVER_UNAVAILABLE | 502 |
 | BUILDINGS_UNAVAILABLE | 502 |
+| ROADS_UNAVAILABLE | 502 |
 | MODEL_FAILED | 500 |
 | timeout | 504 |
 | connection refused | 503 |
@@ -109,7 +130,8 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 ## Validation
 
 - Use `class-validator` DTOs with `ValidationPipe` at the gateway.
-- Rules: at most 4 terrain colors, size in {100, 150, 200}, shape in the 5 allowed shapes, route width 0.4–2.0 mm in 0.1 mm steps.
+- Rules: size in {100, 150, 200}, shape in the 5 allowed shapes, route width 0.4–2.0 mm in 0.1 mm steps, material `pla` or `petg`, color limit 4 or 7, filament ids shaped like `<brand>-<group>-<color>`.
+- project-service checks the rest against the catalog and the project: a filament must exist, match the material and still be sold (or already be the slot's filament), and a change must not put the project further over its color limit (`TOO_MANY_COLORS`).
 
 ## Toolchain notes
 

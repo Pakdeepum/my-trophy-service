@@ -1,36 +1,48 @@
 # terrain-service
 
-TCP microservice (port 4002). Builds the height grid and the land-cover class grid for an area, and the printable OSM building layer. Read `../../CLAUDE.md` and the root `CLAUDE.md` first.
+TCP microservice (port 4002). Builds the height grid and the land-cover class grid for an area, and the printable OSM building and road layers. Read `../../CLAUDE.md` and the root `CLAUDE.md` first.
 
 ## Message patterns
 
 - `terrain.buildGrid { centerLat, centerLon, widthMeters, heightMeters, cellMeters, withLandCover }`
   - Returns `BuildGridResult`: `gridId`, `cols`, `rows`, `cellMeters`, `originX`, `originY`, `headerPath`, `heightPath`, `classPath`, `stats`, `cached`.
-  - `withLandCover` must be `false` until P5.
+  - With `withLandCover`, the class grid is built (or reused) in parallel with the heights and `classPath` is `grids/<gridId>.lc1.u8`; otherwise `classPath` is null. The gateway asks for it only when some terrain type has its own filament.
 - `terrain.buildBuildings { centerLat, centerLon, sizeMeters, shape, sizeMm }`
   - Returns `BuildingLayerRef`: `layerId`, `path` (`buildings/layers/<layerId>.geojson`), `count`, `cached`, `skippedReason`.
   - Never returns the features over TCP. The gateway streams the file.
   - `sizeMeters` above 40 km: no Overpass request, an empty layer with `skippedReason: 'areaTooLarge'`.
+- `terrain.buildRoads { centerLat, centerLon, sizeMeters, shape, sizeMm, withBuildings }`
+  - Returns `RoadLayerRef`: `layerId`, `path` (`roads/layers/<layerId>.geojson`), `count`, `cached`.
+  - Never returns the features over TCP. Only model-service reads the file.
+  - With `withBuildings` and an area of 40 km or less, the roads come from the buildings query (the map has usually loaded it already). Otherwise a roads-only query is used.
 
-## Buildings (OSM via Overpass)
+## Buildings and roads (OSM via Overpass)
 
 Code in `src/buildings/`:
-- `overpass-query.ts`: the query for building ways and building multipolygon relations (`building=no` and `building=roof` left out), with `out geom`.
+- `overpass-query.ts`: Overpass QL with `out geom`.
+  - Buildings query (`BuildOverpassQuery`): building ways and building multipolygon relations (`building=no` and `building=roof` left out), plus the major roads, so the roads need no second request. Cached in `buildings/osm`.
+  - Roads-only query (`BuildRoadsOverpassQuery`): `highway` ways of the road classes, no `_link` roads. Cached in `roads/osm`.
+  - Road classes (`RoadClassesFor`): all 5 major classes, or only motorway, trunk and primary above 40 km.
   - The bbox is the outline bbox snapped outward to 0.0025° (about 275 m), so small padding changes reuse the cache.
-  - A server-side `length()` filter on ways: pi × minimum width on the ground × 0.9, rounded down to a bucket {0, 10, 20, 40, 80, 160, 320, 640, 1280} m. A footprint whose hull is `w` wide has a perimeter of at least pi × w, so no printable building is dropped.
-  - `queryId` is a hash of the bbox and the bucket.
-- `overpass-client.service.ts`: fetch with fair use.
-  - One request at a time per process, at least `OVERPASS_MIN_INTERVAL_MS` between starts, one shared download per query.
+  - A server-side `length()` filter on building ways: pi × minimum width on the ground × 0.9, rounded down to a bucket {0, 10, 20, 40, 80, 160, 320, 640, 1280} m. A footprint whose hull is `w` wide has a perimeter of at least pi × w, so no printable building is dropped.
+  - `queryId` is a hash of the query version (2), the bbox, the bucket (null for roads-only) and the road classes.
+- `overpass-client.service.ts` (`GetOsm`): fetch with fair use.
+  - One request at a time per process, at least `OVERPASS_MIN_INTERVAL_MS` between starts. Parallel calls for one query (the buildings and the roads of one area) share one download.
   - `OVERPASS_TIMEOUT_MS` (60 s) is one budget for the whole download; the retry gets what is left.
   - One retry for HTTP 429/502/503/504 and network errors. A timeout is not retried. `Retry-After` over 5 s means no retry. The public server answers 502 when its queue is full.
   - HTTP 200 with a `remark` saying runtime error, timed out or out of memory is a failure and is never cached (Overpass sends partial data then).
-  - Answers over 64 MB fail. Errors raise `BUILDINGS_UNAVAILABLE`.
-  - Disk cache `buildings/osm/<queryId>.json` for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
-- `osm-parser.ts`: closed ways become polygons. Relation rings are joined from their member ways; each outer ring is its own building with the inner rings that start inside it. Outer rings counter-clockwise, holes clockwise. A way that is also an outer of a parsed relation is skipped.
+  - Answers over 64 MB fail. Errors throw `OverpassUnavailableError`; the buildings service maps it to `BUILDINGS_UNAVAILABLE`, the roads service to `ROADS_UNAVAILABLE`.
+  - Disk cache at the query's `cachePath` for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
+- `osm-parser.ts`: closed ways become polygons. Relation rings are joined from their member ways; each outer ring is its own building with the inner rings that start inside it. Outer rings counter-clockwise, holes clockwise. A way that is also an outer of a parsed relation is skipped. `ParseOverpassRoads` keeps `highway` ways of the asked classes.
 - `osm-height.ts`: `height` (m, ft, feet + inches, decimal comma, first of a `;` list), else `building:levels` × 3 m, else 6 m.
 - `footprint-geometry.ts`: ring area, orientation, Sutherland–Hodgman clip to the convex outline, convex hull, hull minimum width.
 - `building-layer.ts`: the printable layer. Simplify (0.05 mm at print scale), project to local meters, clip to the outline from `frame-outline.ts`, drop footprints under 0.8 mm wide or 1 mm² (fill such holes), keep the largest 5000 / 60k vertices, back to lon/lat (7 decimals). `layerId` hashes the area, the OSM fetch and the limits.
 - `buildings.service.ts`: validation, cache reuse, one shared build per `layerId`.
+
+Code in `src/roads/`:
+- `road-geometry.ts`: polyline length, clip of a polyline to the convex outline (a road that leaves and enters again gives several pieces).
+- `road-layer.ts` (`BuildRoadLayer`): keep the asked classes, simplify (0.2 mm at print scale), project to local meters, clip to the outline, drop pieces under 2 mm, keep the most important class first (then the longest) up to 100k vertices, back to lon/lat (7 decimals). `layerId` hashes the area, the OSM fetch, the classes and the limits.
+- `roads.service.ts`: validation, the query choice (`RoadsQueryFor`), cache reuse, one shared build per `layerId`.
 
 Grids are written to `storage/grids`. Never return grid data over TCP.
 
@@ -61,21 +73,24 @@ Grids are written to `storage/grids`. Never return grid data over TCP.
 - Cache tiles on disk in `storage/tile-cache`.
 - Pick the zoom so one tile pixel is no larger than one grid cell in meters.
 - Resample from Web Mercator into a local metric grid (equirectangular around the area center).
-- Oceans contain bathymetry. In P2, heights below 0 are clamped to 0. P5 refines this with the WorldCover water mask.
+- Oceans contain bathymetry. Heights below 0 are clamped to 0. Sea cells read as no data in WorldCover; model-service turns no data at height 0 or below into water.
 
-## Land cover (ESA WorldCover 10 m)
+## Land cover (ESA WorldCover 10 m v200)
 
-- Read the COG from the public S3 bucket `esa-worldcover` with `geotiff` (HTTP range requests). Cache the results.
-- Map WorldCover classes to `TerrainType`:
-  - 80 → `water`
-  - 70 → `snow`
-  - 10, 20, 30, 40, 90, 95, 100 → `vegetation`
-  - everything else → `terrain`
-  - This mapping is a default and can be adjusted.
-- Cleanup: a majority filter removes specks smaller than about 1 mm² at print scale. Flatten water cells to one level.
+Code in `src/landcover/`:
+- `worldcover-tiles.ts`: tile layout (3° × 3° COG tiles in EPSG:4326, named by the south-west corner, for example `N18E099`, 36000 px wide with overviews). `ChooseWorldCoverLevel` picks the overview level for the cell size and 2–4 samples per cell side.
+- `worldcover-source.service.ts`: reads 1024 px blocks with `geotiff` (HTTP range requests on the public S3 COGs).
+  - Disk cache `tile-cache/worldcover/v200/<tile>/<width>/<bx>_<by>.bin` (deflated). A tile that does not exist (HTTP 404, open ocean) gets a `<tile>.missing` marker and reads as no data.
+  - Opened files stay in memory, and parallel requests for one block share one read.
+  - All reads of one grid share one `WORLDCOVER_TIMEOUT_MS` budget. Errors raise `LANDCOVER_UNAVAILABLE`.
+- `class-resample.ts` (`ResampleClasses`): each node takes the most common terrain type among its s × s samples. Ties go to the higher priority type (`terrainTypePriority`); no data loses every tie and wins only when every sample is no data.
+- An area that needs more than 64 blocks is rejected with `INVALID_PAYLOAD`.
+- Class mapping (`worldCoverTypeByClass` in `libs/contracts`): 10, 95 → `forest`; 20, 30, 40, 90, 100 → `green`; 50 → `urban`; 70 → `snow`; 80 → `water`; 60 and any other class → `terrain`; 0 → no data (255 in the class grid).
+- The class grid is written as `grids/<gridId>.lc1.u8` (atomic write). A file of the right size is complete and reused.
+- Cleanup (small patches, narrow strips) and water flattening happen in model-service, because they depend on the filaments.
 
 ## Attribution
 
 - Terrain Tiles sources (see the AWS Terrain Tiles attribution doc).
 - ESA WorldCover, CC-BY 4.0.
-- OpenStreetMap buildings, ODbL. Every building layer carries `meta.attribution`.
+- OpenStreetMap buildings and roads, ODbL. Every building and road layer carries `meta.attribution`.

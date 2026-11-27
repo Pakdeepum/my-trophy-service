@@ -19,7 +19,8 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 | GET | `/api/projects/:id` | Project, including the `frameOutline` GeoJSON. |
 | GET | `/api/projects/:id/route` | Route as a GeoJSON LineString. |
 | GET | `/api/projects/:id/buildings` | Printable OSM buildings of the project area (`application/geo+json`). |
-| PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings and colors. |
+| PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings, roads and colors. |
+| GET | `/api/filaments` | The filament catalog, including filaments that are no longer sold. |
 | POST | `/api/projects/:id/models` | Generate synchronously. Returns the model record. |
 | GET | `/api/projects/:id/models` | List models of a project. |
 | GET | `/api/models/:id/files/:role.:ext` | Stream one file. |
@@ -44,13 +45,26 @@ The following endpoints exist; the rest come in later phases:
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
 
+## Implemented (P5, colors and roads)
+
+**`GET /api/filaments`:** `filament.findAll` on project-service.
+
+**PATCH:**
+- `colors.material` (`pla` or `petg`), `colors.filaments.<slot>` (a filament id per color slot: the 6 terrain types, `route`, `buildings`, `roads`, `base`), `colors.maxColors` (4 or 7).
+- `roads.enabled` (boolean).
+- project-service checks the ids against the catalog and the color limit (`INVALID_PAYLOAD`, `TOO_MANY_COLORS`).
+
+**Generation:** `terrain.buildGrid` gets `withLandCover: NeedsLandCover(project.colors)`, so the class grid is built only when some terrain type has its own filament. While `project.roads.enabled`, `terrain.buildRoads` runs in parallel with the grid, the route file and the buildings, with `withBuildings: project.buildings.enabled` (with buildings on, the roads come from the same Overpass answer). Its ref goes into `model.generate` as `roads` (null when off), plus `project.roads` and `project.palette`. The roads call gets the time left before the 120 s deadline.
+
+**Errors:** `TOO_MANY_COLORS` is 400. `LANDCOVER_UNAVAILABLE` and `ROADS_UNAVAILABLE` are 502.
+
 ## Implemented (P4.5, buildings)
 
 **`GET /api/projects/:id/buildings`:** project, then `terrain.buildBuildings` (75 s timeout, `rpcTimeouts.buildings`), then the layer file is streamed from storage. The path must match `buildingLayerPathPattern` (else 502), and a missing file is 404. The frontend calls it only while buildings are on. The first call for an area can take 30–45 s (Overpass queue).
 
 **Generation:** while `project.buildings.enabled`, `terrain.buildBuildings` runs in parallel with the grid and the route file. Its ref goes into `model.generate` as `buildings` (null when off), plus `project.buildings`.
 
-**PATCH:** `buildings.enabled` (boolean). The building color has no PATCH field yet (P5).
+**PATCH:** `buildings.enabled` (boolean). The building filament is set with `colors.filaments.buildings` (P5).
 
 ## Implemented (P4)
 

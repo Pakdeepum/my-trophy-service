@@ -8,17 +8,21 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 - GPX parsing with `fast-xml-parser`: read track points, compute distance and bounding box, simplify the path for display.
 - Compute the frame outline GeoJSON (area plus shape) for the frontend map.
 - Store model records.
+- Own the filament catalog.
 - Serve wordings (th/en).
 
 ## Message patterns
 
 - `project.create`, `project.findAll`, `project.findById`, `project.update`, `project.getRoute`
-- Every project view includes `frameOutline`, a GeoJSON Polygon built with `BuildFrameOutlineFeature`.
+- Every project view includes `frameOutline` (a GeoJSON Polygon built with `BuildFrameOutlineFeature`), `palette` (the catalog filament of every color slot) and `configHash` (the hash a model of these settings gets).
 - `project.update { id, changes }`:
-  - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode`, `terrain.exaggeration`, `route.widthMm` (0.4–2.0 mm on a 0.1 mm step, stored rounded to 0.1) and `buildings.enabled` (boolean; never refits the area).
-  - New projects start with `route.widthMm` 0.8, `buildings.enabled` true and `colors.buildingColor` `#e0e0e0` (`project-defaults.ts`).
-  - `WithProjectDefaults` fills `buildings` and `colors.buildingColor` on rows stored before they existed, on every read. An update writes them back.
-  - Validated by `ValidateProjectChanges`.
+  - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode`, `terrain.exaggeration`, `route.widthMm` (0.4–2.0 mm on a 0.1 mm step, stored rounded to 0.1), `buildings.enabled`, `roads.enabled` (booleans; never refit the area) and `colors` (`material`, `filaments.<slot>`, `maxColors`).
+  - New projects start with `route.widthMm` 0.8, buildings and roads off, PLA, color limit 4 and the default filaments (`project-defaults.ts`).
+  - `WithProjectDefaults` fills settings added later on every read: buildings on, roads off, PLA, limit 4, and a catalog filament per slot (a slot whose stored id is not in the catalog with the project's material gets the slot's default, so rows with hex colors from before the catalog read as the defaults). An update writes them back.
+  - Validated by `ValidateProjectChanges`. Color changes go through `ApplyColorChanges`:
+    - A material change moves every slot that was not sent to the matching available filament of the new material (`MatchFilament`: same color name, else the nearest color by redmean distance). Equal filaments map to equal matches, so the color count cannot grow.
+    - A sent slot must name an available catalog filament of the resulting material, or keep the slot's current filament. Otherwise `INVALID_PAYLOAD` with the slot and the id.
+  - `WorsensColorLimit`: a change that puts the project further over its color limit throws `TOO_MANY_COLORS`. A project already over its limit can still save other settings or reduce its colors.
   - The area is fitted again from the GPX bbox (`FitFrameArea`) when the shape or padding changes.
   - Updates to one project run one at a time (`RunSerialized`).
 - `project.exportRoute { id }` returns `{ path, pointCount }`:
@@ -26,26 +30,33 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - A GPX upload never changes, so the file is reused. Writes for one upload run one at a time.
 - `model.save`, `model.findByProject`, `model.findById`
   - `model.save` checks that every file is an allowed role/format pair stored at `models/<id>/<role>.<format>`, with no pair listed twice.
-  - It also checks `parts`: unique part roles, a hex color, and a matching `<role>.stl` file.
+  - It also checks `parts`: unique part roles, a hex color, and a matching `<role>.stl` file. `members` is optional; when set it lists unique part roles and starts with the part's own role.
+- `filament.findAll`: the whole catalog, including filaments that are no longer sold.
 - `wording.findAll`
 
 ## Collections (`db/*.json`)
 
 - **`projects.json`**:
-  `{ id, name, gpxFileId, area{ centerLat, centerLon, sizeMeters, paddingPct }, frame{ shape, sizeMm }, terrain{ exaggerationMode, exaggeration, targetReliefMm, minThicknessMm, cellMm }, route{ widthMm, heightMm }, buildings{ enabled }, colors{ baseColor, routeColor, buildingColor, terrainColors{ terrain, water?, snow?, vegetation? } }, createdAt, updatedAt }`
+  `{ id, name, gpxFileId, area{ centerLat, centerLon, sizeMeters, paddingPct }, frame{ shape, sizeMm }, terrain{ exaggerationMode, exaggeration, targetReliefMm, minThicknessMm, cellMm }, route{ widthMm, heightMm }, buildings{ enabled }, roads{ enabled }, colors{ material, filaments{ terrain, water, forest, green, urban, snow, route, buildings, roads, base }, maxColors }, createdAt, updatedAt }`
   - `shape` is one of: `pentagon`, `square`, `hexagon`, `circle`, `ellipse`.
   - `sizeMm` is one of: `100`, `150`, `200`.
   - `exaggerationMode` is `auto` or `manual`.
-  - A terrain type without its own color falls back to `terrain`.
+  - `material` is `pla` or `petg`. Each `filaments` value is a catalog filament id. `maxColors` is 4 or 7.
+- **`filaments.json`**: `[{ id, brand, group, material, name, code?, hex, available? }]`
+  - `id` is a kebab-case slug `<brand>-<group>-<color>`, at most 64 characters, and never changes once used. `group` is the product line, for example `PLA Basic`.
+  - On start, `FilamentsService` merges `seed/filaments.json` into it: new ids are added, and a seed entry replaces a stored entry with the same id (so a corrected hex or name reaches every machine), unless it changes the material, which is refused. Ids only in the db stay, because projects may still use them.
+  - `available: false` hides a filament from the picker; projects that use it keep it.
+  - Invalid entries are skipped and logged, so one bad entry never blocks the service.
 - **`gpx-files.json`**: `{ id, projectId, originalName, storedPath, bytes, source, segmentCount, pointCount, skippedPoints, distanceMeters, bbox, routePath, uploadedAt }`
   - `source` is `track` (trk/trkseg/trkpt) or `route` (rte/rtept fallback).
   - `bbox` is `[minLon, minLat, maxLon, maxLat]`. Coordinates are `[lon, lat]`.
   - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in `storage/gpx`.
-- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], parts?[{ role, color, triangleCount, volumeMm3 }], triangleCount, stats, status, error?, createdAt }`
-  - `stats`: `{ shape, sizeMm, widthMm, depthMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs, routeLengthMm?, routePointCount?, buildingCount? }`. `buildingCount` is set only when buildings were on (0 means none printed).
+- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], parts?[{ role, members?, color, triangleCount, volumeMm3 }], triangleCount, stats, status, error?, createdAt }`
+  - `stats`: `{ shape, sizeMm, widthMm, depthMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs, routeLengthMm?, routePointCount?, buildingCount?, roadCount? }`. `buildingCount` is set only when buildings were on, `roadCount` only when roads were on (0 means none printed).
   - File paths must be `models/<id>/<role>.<format>`.
   - Only successful generations are saved (P2).
-  - Part roles are `body`, `route`, `buildings` or a terrain type, each with an `stl` file. Bundle roles are `model` (`3mf`) and `parts` (`zip`).
+  - Part roles are `body`, `route`, `buildings`, `roads` or a terrain type other than `terrain`, each with an `stl` file. Bundle roles are `model` (`3mf`) and `parts` (`zip`).
+  - `members` (from P5.3 on) lists every role printed in a merged part; `role` is the first. `color` is the filament hex at generation time.
   - `parts` and the route stats exist from P4 on. Older records have only `body.stl`.
 - **`wordings.json`**: `{ "<key>": { "th": "...", "en": "..." } }`
 
@@ -57,7 +68,12 @@ Terrain grids are cache only (in `storage/grids`). They are not a collection.
   - `Repository<T>`, `JsonFileRepository<T>`, `JsonWordingRepository`
   - `repositoryTokens` and `PersistenceModule`, which binds the JSON implementations
 - `src/gpx/gpx-parser.ts`: pure `ParseGpx()`. It throws `GpxParseError` with reason `MALFORMED_XML`, `NOT_GPX` or `NO_POINTS`.
-- `src/projects/`: `ProjectsService`, `ProjectsController` and `BuildDefaultProject()` (default settings for new projects).
+- `src/projects/`: `ProjectsService`, `ProjectsController`, `project-defaults.ts` (`BuildDefaultProject()`, `WithProjectDefaults()`, default filaments per material) and `project-update.ts` (validation and merge of changes).
+- `src/filaments/`:
+  - `filament-catalog.ts`: `ParseFilaments` (checks a catalog file) and `MergeFilaments` (seed into db).
+  - `filament-match.ts`: `MatchFilament` for material changes.
+  - `FilamentsService` (merge on start) and `FilamentsController`.
+- `src/persistence/filament-repository.ts`: the catalog repository (one JSON array file).
 - `src/wordings/`:
   - `WordingsService` merges seed keys on start.
   - `WordingsController`.

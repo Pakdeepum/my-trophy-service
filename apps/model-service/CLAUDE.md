@@ -4,8 +4,37 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 ## Message pattern
 
-- `model.generate { modelId, project: { projectId, area, frame, terrain, route, buildings, colors }, grid: BuildGridResult, route: RouteFileRef, buildings: BuildingLayerRef | null }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
-  - With `project.buildings.enabled`, `buildings` must be a layer ref and `colors.buildingColor` a hex color; with it off, `buildings` must be null.
+- `model.generate { modelId, project: { projectId, area, frame, terrain, route, buildings, roads, colors, palette }, grid: BuildGridResult, route: RouteFileRef, buildings: BuildingLayerRef | null, roads: RoadLayerRef | null }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
+  - `palette` holds the catalog filament of every color slot. Each must have the slot's id, the project's material and a hex color.
+  - With `project.buildings.enabled`, `buildings` must be a layer ref; with it off, null. The same for `roads`.
+  - When some terrain type has a filament other than the `terrain` one (`NeedsLandCover`), `grid.classPath` must point at the class grid.
+  - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
+
+## Implemented (P5, colors, terrain color parts, roads)
+
+**Part colors and names:** every part takes its filament from `palette`: the body prints in the `terrain` slot, every other part in the slot of the same name. The 3MF part name is the member names joined with ` + `, then ` - ` and the full filament label, for example `Green + Urban - Bambu Lab PLA Basic Beige (10201)`.
+
+**Land cover** (`landcover/`, `PrepareLandCover` in the generator), only when `NeedsLandCover`:
+- `class-grid-reader.ts`: `ReadClassGrid` checks the path, the size and every value.
+- `color-labels.ts`: `GroupTerrainTypes` groups the terrain types by filament. Types with the `terrain` filament stay in the body (label 0); each other filament gets one label, so types that share a filament form one region. `BuildColorLabels`: no data becomes water at height 0 or below (open sea), terrain elsewhere.
+- `class-cleanup.ts` (`CleanLabels`): opening of each label with a square of max(2, ceil(0.8 × √2 / cellMm)) nodes (padded with repeated edge nodes, so both grid edges behave alike), then 4-connected patches under 2 mm² are removed, then removed nodes take the nearest kept label (multi-source BFS, higher priority on ties).
+- `water-flatten.ts` (`FlattenWater`): a water patch whose heights span at most 10 m (10th to 90th percentile) is set to its 10th percentile. Only when water has its own filament. Runs before the height range, so exaggeration sees the flat water.
+- `region-polygons.ts`: `BuildLabelPolygons` is multi-label marching squares (edge midpoints, saddles go to the higher priority label, runs of whole cells become one rectangle). `BuildRegionSection` unions a label's polygons, clips to the outline, opens by half of 0.8 mm (removes strips along the frame edge), simplifies at 0.01 mm and drops pieces under 2 mm².
+
+**Color caps** (`landcover/color-caps.ts`):
+- `BuildCapFloor`: a second terrain solid on the outline grown by 1 mm, not simplified, moved down by `capDepthMm` (1 mm). Built once when there are regions or roads.
+- `BuildColorCap(region, body, floor)`: the pocket (clearance) is everything above the floor inside the region grown by `partGapMm`. The cap is the body inside the region, above the floor moved up by 5 part gaps. The cap walls stay one gap inside the pocket walls and its floor 5 gaps above the pocket floor, so cap and body never touch.
+- Why a separate floor: Manifold `simplify` can move and fold any surface, walls included, and booleans on a folded body gave overlaps. Floor walls that line up with the body walls left slivers, hence the 1 mm margin.
+
+**Roads** (`roads/`):
+- `road-layer-reader.ts`: `ReadRoadLayer` checks the version, the id, the count, the area, shape and size, and every feature. `ProjectRoadsMm` projects the pieces with `ToLocalMeters` around the area center.
+- `road-footprint.ts` (`BuildRoadFootprint`): one capsule per segment at the class width, all unioned in one pass (Positive fill rule); closing ±0.4 mm (fills gaps under 0.8 mm, for example between the two halves of a dual carriageway); clip to the outline; opening at `RouteCleanupRadii` of the narrowest road; simplify. Null when nothing is left.
+- The road part is a color cap of that footprint (`BuildColorCap`), so it is a flush inlay 1 mm deep.
+- `roadCount` counts the road pieces; it is set only when roads were on (0 means no road part).
+
+**Parts:** claims are `[color caps…, roads, buildings, route]`, so the priority is route > buildings > roads > color caps > body. Every part is checked on its own first (`CheckPart`), then `parts/part-merge.ts` (`MergePartsByFilament`) joins parts that share a filament with `Manifold.compose` (they are disjoint, so no union). Parts come out in `modelPartOrder`; a merged part takes the first role of its members and lists them all in `members`.
+
+**Export:** the attribution names ESA WorldCover only when there is a terrain color part, and OSM (buildings and roads) only when there is a buildings or roads part.
 
 ## Implemented (P4.5, buildings)
 
@@ -19,7 +48,7 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 - The prisms are unioned. Then the route footprint is cleared, with an opening (Miter, ±0.4 mm) next to the route only, which removes the slivers the cut leaves; farther away footprints stay as on the map.
 - It also returns the pocket: the same shape from 2D footprints offset by `partGapMm`, extruded from one gap below the bottom. The body gives up the pocket, not the buildings.
 
-**Parts:** claims are `[buildings, route]`, so the priority is route > buildings > body. The body keeps genus 0 (pockets open at the top). The buildings part is many pieces, so its genus is not checked. `buildingCount` counts the extruded buildings.
+**Parts:** claims are `[buildings, route]`, so the priority is route > buildings > body (P5 adds color caps and roads before the buildings). The body keeps genus 0 (pockets open at the top). The buildings part is many pieces, so its genus is not checked. `buildingCount` counts the extruded buildings.
 
 **Part gap** (`parts/part-assembler.ts`): earlier parts give up each claim's clearance, not its cutter. Without the gap, touching faces have T-junctions, and export rounding (3MF 4 decimals, STL float32) turns them into overlap.
 - A claim can bring its own exact clearance (the buildings pocket).
@@ -47,7 +76,7 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 **Parts** (`parts/part-assembler.ts`, `AssembleParts`):
 - Each claim's part is its cutter trimmed flush to the outline (intersect with a tall outline prism). The claim's clearance (see "Part gap") is subtracted from every earlier part.
-- Parts are disjoint with a hairline gap. P5 adds terrain-type claims before the buildings.
+- Parts are disjoint with a hairline gap. P5 adds color cap and road claims before the buildings.
 - Booleans may move the body surface next to the groove by up to the 0.02 mm tolerance.
 
 **Checks:** every part has status `NoError` and no open edges. The body must have genus 0; a route loop is a ring and the buildings are many pieces, so they may not. The total triangle count must stay at or under 1M.
@@ -98,11 +127,11 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
    - Clip the GPX path to the frame. Simplify it with Douglas–Peucker (about 0.2 mm tolerance).
    - Build a stroke from the `hull` of circles at consecutive points, then union.
    - Make a raised ribbon of the project's width (0.4–2.0 mm), 0.8 mm high, that follows the terrain surface. It is a separate part.
-6. **Terrain colors:**
-   - Turn class masks into polygons (marching squares, custom code).
-   - Each non-default type becomes a cap part: region prism ∩ top skin (about 1.0 mm). Subtract the cap from the body.
-   - Priority: route > buildings > terrain types > body.
-   - At most 4 terrain colors.
+6. **Terrain colors and roads (done in P5):**
+   - Group terrain types by filament, clean the class grid, flatten lakes, turn the labels into polygons (multi-label marching squares, custom code).
+   - Each terrain filament other than the `terrain` one becomes a cap part: the top 1 mm of the body inside its region. Roads are a cap of their stroked footprint.
+   - Priority: route > buildings > roads > color caps > body.
+   - Parts that share a filament merge into one part. The whole print has at most `colors.maxColors` (4 or 7) filaments.
 7. **Sockets:** subtract 3 sockets, Ø5 mm × 4 mm deep, from the underside, with 0.2 mm clearance.
 8. **Export:**
    - **3MF:** one object per color part, grouped as components of one parent object, with `basematerials` display colors. Written by hand (XML plus `fflate` zip).
@@ -113,3 +142,4 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 - Call `delete()` on every manifold-3d WASM object when done, or memory leaks.
 - Nothing is built narrower than one 0.4 mm nozzle line: route width is 0.4–2.0 mm. Gaps narrower than `minFeatureMm` (0.8 mm, two nozzle lines) are filled. The opening must stay below the ribbon's own width (16-segment caps are about 0.98 × width). Do not lower `minFeatureMm`.
 - Default cell size is 0.4 mm. Cap the cell count to bound memory and triangle count.
+- Never build a cap or pocket floor from the simplified body. Use `BuildCapFloor`.
