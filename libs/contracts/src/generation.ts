@@ -165,6 +165,54 @@ export const landCoverGeometry = {
 } as const;
 
 /**
+ * Magnet holes that join the terrain piece and the base: one Ø5 x 5 mm disc
+ * magnet per hole, 3 holes in each piece at the same places (no pins).
+ * - `holeDiameterMm` / `holeDepthMm`: the magnet plus 0.2 mm.
+ * - `holeSegments`: segments of the hole polygon (drawn outside the circle,
+ *   so the hole is never narrower than `holeDiameterMm`).
+ * - `holeRoofMm`: solid terrain kept above a hole, under the deepest cut from
+ *   the top (a color cap or a road inlay).
+ * - `ringRatio`: each hole sits this far from the layout center toward the
+ *   outline, along its ray.
+ * - `holeAnglesDeg`: ray directions from the layout center (0 = east).
+ */
+export const magnetGeometry = {
+  holeDiameterMm: 5.2,
+  holeDepthMm: 5.2,
+  holeSegments: 48,
+  holeRoofMm: 1,
+  ringRatio: 0.65,
+  holeAnglesDeg: [90, 210, 330],
+} as const;
+
+/**
+ * Base tray the terrain piece sits in. The rim acts as the frame.
+ * - `pocketClearanceMm`: the pocket is the cut outline grown by this much.
+ * - `chamferMm`: 45 degree lead-in at the top of the pocket wall.
+ * - `rimWidthMm`: rim width outside the pocket, per terrain size.
+ * - `pocketDepthMm`: how deep the terrain piece sits in the tray.
+ * - `holeFloorMm`: solid base under a magnet hole. The pocket floor is
+ *   `magnetGeometry.holeDepthMm + holeFloorMm` above the bottom.
+ * - `engraveDepthMm`: depth of the text in the pocket floor.
+ * - `text`, `textCapRatio`, `textStrokeRatio`: the engraved text, its cap
+ *   height as a share of the terrain size, and its stroke as a share of the
+ *   cap height.
+ * - `plateGapMm`: gap between the terrain piece and the base in the 3MF.
+ */
+export const baseGeometry = {
+  pocketClearanceMm: 0.3,
+  chamferMm: 0.6,
+  rimWidthMm: { 100: 6, 150: 8, 200: 10 },
+  pocketDepthMm: 4,
+  holeFloorMm: 1.2,
+  engraveDepthMm: 1,
+  text: 'My Trophy',
+  textCapRatio: 0.06,
+  textStrokeRatio: 0.15,
+  plateGapMm: 10,
+} as const;
+
+/**
  * Roles of files that bundle all parts: `model` (3MF) and `parts` (STL ZIP).
  */
 export const modelBundleRoles = ['model', 'parts'] as const;
