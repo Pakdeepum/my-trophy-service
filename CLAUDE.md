@@ -8,7 +8,7 @@ NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. 
 |---|---|---|---|
 | `apps/api-gateway` | HTTP | The only HTTP entry point. REST, upload, download, orchestrates generation. | 4000 |
 | `apps/project-service` | TCP | Projects, GPX parsing, wordings. The only owner of `db/`. | 4001 |
-| `apps/terrain-service` | TCP | Elevation tiles, land cover, height and class grids. | 4002 |
+| `apps/terrain-service` | TCP | Elevation tiles, land cover, height and class grids, OSM building layers (Overpass). | 4002 |
 | `apps/model-service` | TCP | Mesh generation, 3MF and STL export. | 4003 |
 | `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `FrameSizeMm`). | — |
 | `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`. | — |
@@ -26,7 +26,7 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
 **Gitignored:**
 - `db/` (`DB_DIR`): JSON collections, one file per collection.
-- `storage/` (`STORAGE_DIR`): `gpx`, `grids`, `models`, `tile-cache` for uploaded and generated files.
+- `storage/` (`STORAGE_DIR`): `buildings`, `gpx`, `grids`, `models`, `routes`, `tile-cache` for uploaded and generated files.
 
 **Committed:**
 - `seed/wordings.json` (`WORDINGS_SEED_PATH`): source of wording keys.
@@ -39,12 +39,21 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `TERRAIN_TILE_TIMEOUT_MS`: default 15000.
 - `TERRAIN_TILE_CONCURRENCY`: default 6.
 
+**Buildings env (terrain-service):**
+- `OVERPASS_URL`: default `https://overpass-api.de/api/interpreter`.
+- `OVERPASS_TIMEOUT_MS`: default 60000. One budget for a whole download, retry included.
+- `OVERPASS_MIN_INTERVAL_MS`: default 1000, the shortest time between two request starts.
+- `OVERPASS_RETRY_DELAY_MS`: default 2000.
+- `BUILDINGS_CACHE_DAYS`: default 30.
+
 **Storage layout:**
 - `gpx/<uuid>.gpx`: uploaded GPX files.
 - `tile-cache/terrarium/<z>/<x>/<y>.png`: downloaded elevation tiles.
 - `grids/<gridId>.json` + `grids/<gridId>.f32`: height grids. The id comes from the grid layout, so the same area reuses the grid.
 - `routes/<gpxFileId>.json`: route points for model-service, written once by project-service (`project.exportRoute`) and reused.
-- `models/<modelId>/`: generated files. One `<role>.stl` per part (`body.stl`, `route.stl`), plus `model.3mf` and `parts.zip`.
+- `buildings/osm/<queryId>.json`: parsed OSM buildings of one Overpass query (snapped bbox + perimeter filter). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
+- `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size and OSM fetch (`BuildingLayer`). Immutable. The map and model-service read this same file.
+- `models/<modelId>/`: generated files. One `<role>.stl` per part (`body.stl`, `buildings.stl`, `route.stl`), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`).
 
 **Model files:** `libs/common/src/model-files.ts` holds the path, role/format and download-name rules. Part roles go with `stl`, `model` with `3mf`, and `parts` with `zip`.
 
@@ -56,8 +65,15 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - at most 1M triangles
 - auto exaggeration capped at 10×
 - minimum feature 0.8 mm (two nozzle lines): the gap-fill size and the cap for edge-piece removal, not the route width
+- part gap 0.001 mm (`partGapMm`): parts never touch exactly, so they stay disjoint after export rounding
 
 **Route geometry:** `routeGeometry` in the same file (simplify 0.2 mm, embed 0.6 mm, 16 circle segments, 0.1 mm edge overshoot, opening ratio 0.8).
+
+**Buildings:** in the same file.
+- `buildingHeights`: default 6 m, 3 m per level, tag values over 1000 m or 200 levels are invalid.
+- `buildingLimits`: min width 0.8 mm and area 1 mm² at print scale, simplify 0.05 mm, at most 5000 buildings / 60k vertices, no buildings above 40 km.
+- `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall.
+- `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
@@ -74,6 +90,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 | INVALID_GPX | 422 |
 | INVALID_PAYLOAD / INVALID_FILE | 400 |
 | TERRAIN_UNAVAILABLE | 502 |
+| BUILDINGS_UNAVAILABLE | 502 |
 | MODEL_FAILED | 500 |
 | timeout | 504 |
 | connection refused | 503 |

@@ -18,7 +18,8 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 | GET | `/api/projects` | List projects. |
 | GET | `/api/projects/:id` | Project, including the `frameOutline` GeoJSON. |
 | GET | `/api/projects/:id/route` | Route as a GeoJSON LineString. |
-| PATCH | `/api/projects/:id` | Update area, frame, terrain, route and colors. |
+| GET | `/api/projects/:id/buildings` | Printable OSM buildings of the project area (`application/geo+json`). |
+| PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings and colors. |
 | POST | `/api/projects/:id/models` | Generate synchronously. Returns the model record. |
 | GET | `/api/projects/:id/models` | List models of a project. |
 | GET | `/api/models/:id/files/:role.:ext` | Stream one file. |
@@ -43,6 +44,14 @@ The following endpoints exist; the rest come in later phases:
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
 
+## Implemented (P4.5, buildings)
+
+**`GET /api/projects/:id/buildings`:** project, then `terrain.buildBuildings` (75 s timeout, `rpcTimeouts.buildings`), then the layer file is streamed from storage. The path must match `buildingLayerPathPattern` (else 502), and a missing file is 404. The frontend calls it only while buildings are on. The first call for an area can take 30–45 s (Overpass queue).
+
+**Generation:** while `project.buildings.enabled`, `terrain.buildBuildings` runs in parallel with the grid and the route file. Its ref goes into `model.generate` as `buildings` (null when off), plus `project.buildings`.
+
+**PATCH:** `buildings.enabled` (boolean). The building color has no PATCH field yet (P5).
+
 ## Implemented (P4)
 
 **Generation:** `terrain.buildGrid` and `project.exportRoute` run in parallel. The generate payload adds the route file reference plus `project.route` and `project.colors`. The save payload adds `parts`.
@@ -56,7 +65,7 @@ The following endpoints exist; the rest come in later phases:
 
 **`PATCH /api/projects/:id`:**
 - Body is `UpdateProjectDto`, with nested class-validator DTOs.
-- Allowed fields: `frame.shape`, `frame.sizeMm` (100/150/200), `area.paddingPct` (integer 0–100), `terrain.exaggerationMode`, `terrain.exaggeration` (0.5–20), `route.widthMm` (0.4–2.0, one decimal). `route.heightMm` is stripped.
+- Allowed fields: `frame.shape`, `frame.sizeMm` (100/150/200), `area.paddingPct` (integer 0–100), `terrain.exaggerationMode`, `terrain.exaggeration` (0.5–20), `route.widthMm` (0.4–2.0, one decimal), `buildings.enabled` (boolean). `route.heightMm` is stripped.
 
 **Validation errors:** the global `ValidationPipe` uses `CreateValidationException`. It returns 400 with `code: INVALID_PAYLOAD` and messages flattened as `path: reason`.
 

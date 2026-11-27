@@ -4,7 +4,30 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 ## Message pattern
 
-- `model.generate { modelId, project: { projectId, area, frame, terrain, route, colors }, grid: BuildGridResult, route: RouteFileRef }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
+- `model.generate { modelId, project: { projectId, area, frame, terrain, route, buildings, colors }, grid: BuildGridResult, route: RouteFileRef, buildings: BuildingLayerRef | null }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
+  - With `project.buildings.enabled`, `buildings` must be a layer ref and `colors.buildingColor` a hex color; with it off, `buildings` must be null.
+
+## Implemented (P4.5, buildings)
+
+**Layer** (`buildings/building-layer-reader.ts`):
+- `ReadBuildingLayer` reads `buildings/layers/<layerId>.geojson`. It checks the version, the id, the count, every feature, and that the layer was built for this project's area, shape and size.
+- `ProjectBuildingsMm` projects the rings with `ToLocalMeters` around the area center (the same frame as the outline, grid and route).
+
+**Solids** (`buildings/building-solids.ts`, `BuildBuildingsCutter`):
+- One flat-roofed prism per building. `SampleGroundRange` samples the ground at the vertices, along the edges and on an interior lattice (at most 32 per side).
+- Bottom: lowest ground − 0.6 mm. Roof: lowest ground + height × `zScale` (the terrain's exaggeration), at most 20 mm, and at least 0.4 mm above the highest ground.
+- The prisms are unioned. Then the route footprint is cleared, with an opening (Miter, ±0.4 mm) next to the route only, which removes the slivers the cut leaves; farther away footprints stay as on the map.
+- It also returns the pocket: the same shape from 2D footprints offset by `partGapMm`, extruded from one gap below the bottom. The body gives up the pocket, not the buildings.
+
+**Parts:** claims are `[buildings, route]`, so the priority is route > buildings > body. The body keeps genus 0 (pockets open at the top). The buildings part is many pieces, so its genus is not checked. `buildingCount` counts the extruded buildings.
+
+**Part gap** (`parts/part-assembler.ts`): earlier parts give up each claim's clearance, not its cutter. Without the gap, touching faces have T-junctions, and export rounding (3MF 4 decimals, STL float32) turns them into overlap.
+- A claim can bring its own exact clearance (the buildings pocket).
+- Otherwise `BuildClearance` unions the cutter with copies moved diagonally by the gap and down 5 gaps. The copies reuse the same vertices, so the gap does not depend on meshing. The drop covers the downhill bottom edge on slopes up to 4:1; the ribbon floor ends about 0.005 mm above the groove floor.
+- Pieces under 0.001 mm³ are dropped from every part (booleans can leave sub-micron slivers where two clearances almost meet).
+- The trim prism covers the body and every cutter. Before, it stopped 15 mm above the body top and cut tall buildings silently.
+
+**Export:** the 3MF gets a `Description` with the data attribution, and the ZIP an `ATTRIBUTION.txt` (OSM ODbL only when there is a buildings part).
 
 ## Implemented (P4)
 
@@ -23,11 +46,11 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 **Surface cutter** (`mesh/surface-cutter.ts`): extrude a 2D region, `refineToLength(cellMm)`, then shift each vertical column by the surface height. The route uses −0.6 mm to +0.8 mm. `mesh/surface-sampler.ts` gives the body and the cutter the same height math.
 
 **Parts** (`parts/part-assembler.ts`, `AssembleParts`):
-- Each claim's part is its cutter trimmed flush to the outline (intersect with a tall outline prism). The cutter is subtracted from every earlier part.
-- Parts are disjoint and share faces. P5 adds terrain-type claims before the route.
+- Each claim's part is its cutter trimmed flush to the outline (intersect with a tall outline prism). The claim's clearance (see "Part gap") is subtracted from every earlier part.
+- Parts are disjoint with a hairline gap. P5 adds terrain-type claims before the buildings.
 - Booleans may move the body surface next to the groove by up to the 0.02 mm tolerance.
 
-**Checks:** every part has status `NoError` and no open edges. The body must have genus 0; a route loop is a ring, so the route may not. The total triangle count must stay at or under 1M.
+**Checks:** every part has status `NoError` and no open edges. The body must have genus 0; a route loop is a ring and the buildings are many pieces, so they may not. The total triangle count must stay at or under 1M.
 
 **Export:**
 - One binary STL per part.
@@ -78,7 +101,7 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 6. **Terrain colors:**
    - Turn class masks into polygons (marching squares, custom code).
    - Each non-default type becomes a cap part: region prism ∩ top skin (about 1.0 mm). Subtract the cap from the body.
-   - Priority: route > terrain types > body.
+   - Priority: route > buildings > terrain types > body.
    - At most 4 terrain colors.
 7. **Sockets:** subtract 3 sockets, Ø5 mm × 4 mm deep, from the underside, with 0.2 mm clearance.
 8. **Export:**
