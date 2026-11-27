@@ -31,6 +31,7 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 - `model.save`, `model.findByProject`, `model.findById`
   - `model.save` checks that every file is an allowed role/format pair stored at `models/<id>/<role>.<format>`, with no pair listed twice.
   - It also checks `parts`: unique part roles, a hex color, and a matching `<role>.stl` file. `members` is optional; when set it lists unique part roles and starts with the part's own role.
+  - `base` (from P6 on) and a `base.stl` file come together: with neither the record is valid (older flow); with a base, every number must be finite and positive. A `base.stl` without base facts is rejected, and `base` is never a part role.
 - `filament.findAll`: the whole catalog, including filaments that are no longer sold.
 - `wording.findAll`
 
@@ -51,12 +52,14 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - `source` is `track` (trk/trkseg/trkpt) or `route` (rte/rtept fallback).
   - `bbox` is `[minLon, minLat, maxLon, maxLat]`. Coordinates are `[lon, lat]`.
   - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in `storage/gpx`.
-- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], parts?[{ role, members?, color, triangleCount, volumeMm3 }], triangleCount, stats, status, error?, createdAt }`
+- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], parts?[{ role, members?, color, triangleCount, volumeMm3 }], base?{ widthMm, depthMm, heightMm, pocketFloorMm, triangleCount, volumeMm3 }, triangleCount, stats, status, error?, createdAt }`
   - `stats`: `{ shape, sizeMm, widthMm, depthMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs, routeLengthMm?, routePointCount?, buildingCount?, roadCount? }`. `buildingCount` is set only when buildings were on, `roadCount` only when roads were on (0 means none printed).
   - File paths must be `models/<id>/<role>.<format>`.
   - Only successful generations are saved (P2).
   - Part roles are `body`, `route`, `buildings`, `roads` or a terrain type other than `terrain`, each with an `stl` file. Bundle roles are `model` (`3mf`) and `parts` (`zip`).
   - `members` (from P5.3 on) lists every role printed in a merged part; `role` is the first. `color` is the filament hex at generation time.
+  - `base` (from P6 on) describes the base tray in `base.stl`. `triangleCount` counts the terrain parts only.
+  - New projects store `terrain.minThicknessMm` 7.2 (`generationLimits.minThicknessMm`); older rows keep 5.5, which model-service lifts to 7.2.
   - `parts` and the route stats exist from P4 on. Older records have only `body.stl`.
 - **`wordings.json`**: `{ "<key>": { "th": "...", "en": "..." } }`
 

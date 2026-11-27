@@ -10,6 +10,24 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - When some terrain type has a filament other than the `terrain` one (`NeedsLandCover`), `grid.classPath` must point at the class grid.
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
+## Implemented (P6, magnet holes and base tray)
+
+**Layout** (`base/base-layout.ts`, `BuildBaseLayout(shape, sizeMm)`): the one source of hole and text positions for the terrain piece and the base. Center = average of the outline vertices ((0, 0) except the point-up pentagon). One ray per `magnetGeometry.holeAnglesDeg` (90, 210, 330); each hole sits at `ringRatio` (0.65) of the distance to the outline along its ray.
+
+**Magnet holes** (`base/magnet-holes.ts`):
+- `MagnetHolePoints`: 48-segment polygon drawn outside the circle, so the hole is never under Ø5.2.
+- `CutMagnetHoles`: after `AssembleParts`, the body (only) loses 3 blind holes from z = −1 to 5.2. The body keeps genus 0.
+- `CheckMagnetRoof`: every other part must stay at or above 5.2 + 1 − 0.01 mm, else MODEL_FAILED. Holds by construction with the 7.2 mm minimum thickness (caps reach down to about 6.2 mm, the route groove and building pockets to about 6.6 mm).
+
+**Base tray** (`base/base-solid.ts`):
+- `BuildBaseManifold(shape, sizeMm)`: tray = outline grown by clearance + rim (Miter), 10.4 mm tall; minus the pocket (outline grown by 0.3 mm, from the 6.4 mm floor up, plus a 45° lead-in: the hull of a thin slab at the wall top and a wider slab above the tray; a hull with the whole wall would slope from the floor), the text and the magnet holes. Checks: NoError, genus 0, bounds, no bad edges.
+- `BuildBaseMesh` copies it out with `ModelBase` facts; `BaseMeshCache` (in `ModelGeneratorService`) builds each shape and size once per process. The output is deterministic, so a model's `base.stl` has the same bytes as the standalone file.
+- Text (`base/stroke-glyphs.ts`, `base/base-text.ts`): hand-made single-stroke glyphs for exactly `M y T r o p h` and space (any other character throws). `BuildTextSection` strokes each segment as a capsule (`CapsulePoints`), joins them (Positive), closes ±0.4 mm (fills material wedges under 0.8 mm at sharp joints) and simplifies. Engraved 1 mm into the pocket floor, centered on the layout center.
+
+**Export:** `base.stl`; the ZIP gets `…-base.stl`; the 3MF gets the base as a separate mesh object with no `pid`/`pindex` (no color) and its own build item with a translate transform, `plateGapMm` (10 mm) to the +x side of the terrain piece. `GenerateModelResult.base` carries the facts.
+
+**Standalone files** (`base/write-base-files.ts`, `npm run build:bases`): all 15 shape × size bases to `storage/bases/mytrophy-base-<shape>-<size>mm.stl` plus `bases.json`.
+
 ## Implemented (P5, colors, terrain color parts, roads)
 
 **Part colors and names:** every part takes its filament from `palette`: the body prints in the `terrain` slot, every other part in the slot of the same name. The 3MF part name is the member names joined with ` + `, then ` - ` and the full filament label, for example `Green + Urban - Bambu Lab PLA Basic Beige (10201)`.
@@ -118,7 +136,7 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 
 1. **Scale:** `scale = sizeMm / areaMeters`. Mesh units are mm. Sizes are 100, 150 or 200 mm.
 2. **Exaggeration:** auto mode fits the relief to about 20 mm. Manual mode uses the project value.
-3. **Thickness:** the solid under the lowest point must be at least socket depth (4 mm) + 1.5 mm.
+3. **Thickness:** the solid under the lowest point must be at least 7.2 mm: magnet hole (5.2 mm) + roof (1 mm) + the deepest cut from the top (1 mm cap).
 4. **Frame solid:**
    - Build the outline with `CrossSection`: pentagon (point-up), square, hexagon (flat-top), circle, ellipse (4:3, a scaled circle).
    - Extrude it, run `refineToLength(cell)`, then `warp()` the top vertices to the terrain height.
@@ -132,10 +150,10 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
    - Each terrain filament other than the `terrain` one becomes a cap part: the top 1 mm of the body inside its region. Roads are a cap of their stroked footprint.
    - Priority: route > buildings > roads > color caps > body.
    - Parts that share a filament merge into one part. The whole print has at most `colors.maxColors` (4 or 7) filaments.
-7. **Sockets:** subtract 3 sockets, Ø5 mm × 4 mm deep, from the underside, with 0.2 mm clearance.
+7. **Magnet holes (done in P6):** subtract 3 holes, Ø5.2 × 5.2 mm, from the body's underside, at the layout shared with the base.
 8. **Export:**
-   - **3MF:** one object per color part, grouped as components of one parent object, with `basematerials` display colors. Written by hand (XML plus `fflate` zip).
-   - **ZIP:** one binary STL per color part (`fflate`).
+   - **3MF:** one object per color part, grouped as components of one parent object, with `basematerials` display colors, plus the base as a second, uncolored object. Written by hand (XML plus `fflate` zip).
+   - **ZIP:** one binary STL per color part, plus the base STL (`fflate`).
 
 ## Rules
 

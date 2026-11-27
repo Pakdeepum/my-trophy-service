@@ -9,7 +9,7 @@ NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. 
 | `apps/api-gateway` | HTTP | The only HTTP entry point. REST, upload, download, orchestrates generation. | 4000 |
 | `apps/project-service` | TCP | Projects, GPX parsing, filament catalog, wordings. The only owner of `db/`. | 4001 |
 | `apps/terrain-service` | TCP | Elevation tiles, land cover (ESA WorldCover), height and class grids, OSM building and road layers (Overpass). | 4002 |
-| `apps/model-service` | TCP | Mesh generation (body, color caps, roads, buildings, route), 3MF and STL export. | 4003 |
+| `apps/model-service` | TCP | Mesh generation (body with magnet holes, color caps, roads, buildings, route, base tray), 3MF and STL export. | 4003 |
 | `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `ColorSlot`, `RoadClass`, `FrameSizeMm`). | — |
 | `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash. | — |
 
@@ -26,7 +26,7 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
 **Gitignored:**
 - `db/` (`DB_DIR`): JSON collections, one file per collection.
-- `storage/` (`STORAGE_DIR`): `buildings`, `gpx`, `grids`, `models`, `roads`, `routes`, `tile-cache` for uploaded and generated files.
+- `storage/` (`STORAGE_DIR`): `bases`, `buildings`, `gpx`, `grids`, `models`, `roads`, `routes`, `tile-cache` for uploaded and generated files.
 
 **Committed:**
 - `seed/wordings.json` (`WORDINGS_SEED_PATH`): source of wording keys.
@@ -63,9 +63,10 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size and OSM fetch (`BuildingLayer`). Immutable. The map and model-service read this same file.
 - `roads/osm/<queryId>.json`: parsed OSM roads of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
 - `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer`, LineString features with `osmId` and `roadClass`). Immutable. Only model-service reads it.
-- `models/<modelId>/`: generated files. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member.
+- `models/<modelId>/`: generated files. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), `base.stl` (from P6 on), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member.
+- `bases/mytrophy-base-<shape>-<size>mm.stl` + `bases/bases.json`: the 15 standalone base trays, written by `npm run build:bases`. Not committed; rebuild them after a base constant changes.
 
-**Model files:** `libs/common/src/model-files.ts` holds the path, role/format and download-name rules. Part roles go with `stl`, `model` with `3mf`, and `parts` with `zip`.
+**Model files:** `libs/common/src/model-files.ts` holds the path, role/format and download-name rules. Part roles and `base` (`modelBaseRole`) go with `stl`, `model` with `3mf`, and `parts` with `zip`. The base is not a part role: it is not in the colored object and never counts as a color.
 
 **Frame geometry:** `libs/common/src/frame-outline.ts` is the single source of the outline math, shared by project-service (map GeoJSON), the gateway (grid extent) and model-service (mesh). Never duplicate it in the backend.
 
@@ -74,6 +75,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - at most 64 tiles
 - at most 1M triangles
 - auto exaggeration capped at 10×
+- minimum thickness 7.2 mm under the lowest point (magnet hole 5.2 + roof 1 + deepest top cut 1); stored project values below it are lifted
 - minimum feature 0.8 mm (two nozzle lines): the gap-fill size and the cap for edge-piece removal, not the route width
 - part gap 0.001 mm (`partGapMm`): parts never touch exactly, so they stay disjoint after export rounding
 
@@ -89,9 +91,11 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Terrain colors:** `landCoverGeometry` in the same file: cap depth 1 mm, smallest patch 2 mm², narrowest strip 0.8 mm, water flat range 10 m, region simplify 0.01 mm, cap floor 5 part gaps above the pocket floor. `modelPartOrder` is the part order (body, water, forest, green, urban, snow, roads, buildings, route); a merged part takes the first role of its members.
 
+**Magnets and base:** `magnetGeometry` (holes Ø5.2 × 5.2 mm for Ø5 × 5 mm magnets, 48 segments drawn outside the circle, 1 mm roof, rays at 90/210/330°, 0.65 of the way to the outline) and `baseGeometry` (clearance 0.3 mm, chamfer 0.6 mm, rim 6/8/10 mm per size, pocket 4 mm, 1.2 mm under the holes, engrave 1 mm, text "My Trophy" at 6 % of the size with a stroke of 15 % of the cap height, 10 mm plate gap in the 3MF) in the same file.
+
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), `ExcessPrintColors`, and `NeedsLandCover` (some terrain type has a filament other than the `terrain` one). The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (9). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (10). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
@@ -161,7 +165,8 @@ Run from `MyTrophyService/`. Copy `.env.example` to `.env` first.
 | `npm test` | Vitest unit tests |
 | `npm run format` | Prettier |
 | `npm run check:stl -- <file.stl>` | Check an STL with manifold-3d (status, genus, size, triangles) |
-| `npm run check:3mf -- <file.3mf>` | Check a 3MF: entries, parent object, colors, each part with manifold-3d, overlap between parts |
+| `npm run check:3mf -- <file.3mf>` | Check a 3MF: entries, parent object, colors, each mesh object with manifold-3d, overlap between the parts of the parent, and the placement of separate objects (the base) |
+| `npm run build:bases` | Build model-service, then write the 15 standalone base STLs to `storage/bases/`. Stop `dev:model` first: the build clears its `dist` folder. |
 
 Run each `dev:*` script in its own terminal. Check with `curl http://localhost:4000/api/health`.
 
