@@ -1,16 +1,33 @@
-import type { Bbox, ProjectRecord } from '@app/contracts';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { CountPrintColors } from '@app/common';
+import {
+  colorSlots,
+  type Bbox,
+  type Filament,
+  type ProjectRecord,
+} from '@app/contracts';
+import { ParseFilaments } from '../filaments/filament-catalog.js';
 import {
   BuildDefaultProject,
+  DefaultSlotFilaments,
   WithProjectDefaults,
 } from './project-defaults.js';
 import {
   ApplyProjectChanges,
+  FilamentChangeError,
   ValidateProjectChanges,
   WorsensColorLimit,
 } from './project-update.js';
 
 const bbox: Bbox = [98.9805, 18.7835, 98.9945, 18.7955];
 const now = '2026-11-27T10:00:00.000Z';
+const seedFilaments = ParseFilaments(
+  JSON.parse(
+    readFileSync(path.join(process.cwd(), 'seed', 'filaments.json'), 'utf8'),
+  ),
+).filaments;
+const catalog = new Map(seedFilaments.map((filament) => [filament.id, filament]));
 
 /**
  * A default project for the sample route.
@@ -25,6 +42,17 @@ function Project(): ProjectRecord {
   });
 }
 
+/**
+ * Apply changes to a project with the committed catalog.
+ */
+function Apply(
+  project: ProjectRecord,
+  changes: Parameters<typeof ApplyProjectChanges>[2],
+  filaments: ReadonlyMap<string, Filament> = catalog,
+): ProjectRecord {
+  return ApplyProjectChanges(project, bbox, changes, now, filaments);
+}
+
 describe('ValidateProjectChanges', () => {
   it.each([
     { frame: { shape: 'circle' } },
@@ -36,10 +64,9 @@ describe('ValidateProjectChanges', () => {
     { route: { widthMm: 2 } },
     { route: { widthMm: 0.7 } },
     { buildings: { enabled: false } },
-    { colors: { buildingColor: '#A1B2C3' } },
-    { colors: { baseColor: '#000000', routeColor: '#ff0000' } },
-    { colors: { terrainColors: { forest: '#2e7d32', water: '#1565c0' } } },
-    { colors: { maxColors: 7 } },
+    { colors: { material: 'petg' } },
+    { colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } } },
+    { colors: { filaments: { base: 'any-id' }, maxColors: 7 } },
   ])('accepts %j', (changes) => {
     expect(ValidateProjectChanges(changes)).toBe(true);
   });
@@ -56,7 +83,6 @@ describe('ValidateProjectChanges', () => {
     { terrain: { exaggeration: 25 } },
     { terrain: { exaggeration: '2' } },
     { frame: [] },
-    { colors: { baseColor: '#000' } },
     { route: {} },
     { route: { widthMm: 0.3 } },
     { route: { widthMm: 2.1 } },
@@ -66,14 +92,14 @@ describe('ValidateProjectChanges', () => {
     { buildings: {} },
     { buildings: { enabled: 'yes' } },
     { buildings: { enabled: true, color: '#fff' } },
-    { colors: { buildingColor: '#fff' } },
     { colors: {} },
-    { colors: { terrainColors: {} } },
-    { colors: { terrainColors: { vegetation: '#00ff00' } } },
-    { colors: { terrainColors: { water: 'blue' } } },
+    { colors: { filaments: {} } },
+    { colors: { buildingColor: '#ffffff' } },
+    { colors: { filaments: { vegetation: 'bambu-pla-basic-red' } } },
+    { colors: { filaments: { water: 'Not An Id' } } },
+    { colors: { filaments: { water: 'a'.repeat(65) } } },
+    { colors: { material: 'abs' } },
     { colors: { maxColors: 5 } },
-    { colors: { maxColors: '4' } },
-    { colors: { extra: '#ffffff' } },
     null,
   ])('rejects %j', (changes) => {
     expect(ValidateProjectChanges(changes)).toBe(false);
@@ -83,12 +109,7 @@ describe('ValidateProjectChanges', () => {
 describe('ApplyProjectChanges', () => {
   it('refits the area when the shape changes', () => {
     const project = Project();
-    const changed = ApplyProjectChanges(
-      project,
-      bbox,
-      { frame: { shape: 'circle' } },
-      now,
-    );
+    const changed = Apply(project, { frame: { shape: 'circle' } });
 
     expect(changed.frame.shape).toBe('circle');
     expect(changed.area.sizeMeters).toBeGreaterThan(project.area.sizeMeters);
@@ -97,12 +118,7 @@ describe('ApplyProjectChanges', () => {
 
   it('refits the area when the padding changes', () => {
     const project = Project();
-    const changed = ApplyProjectChanges(
-      project,
-      bbox,
-      { area: { paddingPct: 50 } },
-      now,
-    );
+    const changed = Apply(project, { area: { paddingPct: 50 } });
 
     expect(changed.area.paddingPct).toBe(50);
     expect(changed.area.sizeMeters).toBeGreaterThan(project.area.sizeMeters);
@@ -110,15 +126,10 @@ describe('ApplyProjectChanges', () => {
 
   it('keeps the area for a size-only change and merges terrain', () => {
     const project = Project();
-    const changed = ApplyProjectChanges(
-      project,
-      bbox,
-      {
-        frame: { sizeMm: 150 },
-        terrain: { exaggerationMode: 'manual', exaggeration: 3 },
-      },
-      now,
-    );
+    const changed = Apply(project, {
+      frame: { sizeMm: 150 },
+      terrain: { exaggerationMode: 'manual', exaggeration: 3 },
+    });
 
     expect(changed.area).toEqual(project.area);
     expect(changed.frame).toEqual({ shape: 'square', sizeMm: 150 });
@@ -130,12 +141,9 @@ describe('ApplyProjectChanges', () => {
 describe('route width', () => {
   it('merges the width, keeps the height and does not refit the area', () => {
     const project = Project();
-    const changed = ApplyProjectChanges(
-      project,
-      bbox,
-      { route: { widthMm: 0.30000000000000004 + 0.1 } },
-      now,
-    );
+    const changed = Apply(project, {
+      route: { widthMm: 0.30000000000000004 + 0.1 },
+    });
 
     expect(changed.route).toEqual({ widthMm: 0.4, heightMm: 0.8 });
     expect(changed.area).toBe(project.area);
@@ -147,21 +155,13 @@ describe('route width', () => {
 });
 
 describe('buildings', () => {
-  it('starts new projects with buildings off and the default color', () => {
-    const project = Project();
-
-    expect(project.buildings).toEqual({ enabled: false });
-    expect(project.colors.buildingColor).toBe('#e0e0e0');
+  it('starts new projects with buildings off', () => {
+    expect(Project().buildings).toEqual({ enabled: false });
   });
 
   it('merges the toggle and does not refit the area', () => {
     const project = Project();
-    const changed = ApplyProjectChanges(
-      project,
-      bbox,
-      { buildings: { enabled: true } },
-      now,
-    );
+    const changed = Apply(project, { buildings: { enabled: true } });
 
     expect(changed.buildings).toEqual({ enabled: true });
     expect(changed.area).toBe(project.area);
@@ -170,95 +170,124 @@ describe('buildings', () => {
 });
 
 describe('colors', () => {
-  it('starts new projects with six terrain colors and a limit of 4', () => {
-    const { colors } = Project();
+  it('starts new projects with PLA defaults, 3 print filaments and a limit of 4', () => {
+    const project = Project();
 
-    expect(colors.terrainColors).toEqual({
-      terrain: '#c9b38f',
-      water: '#4a90d9',
-      forest: '#c9b38f',
-      green: '#c9b38f',
-      urban: '#c9b38f',
-      snow: '#c9b38f',
-    });
-    expect(colors.maxColors).toBe(4);
+    expect(project.colors.material).toBe('pla');
+    expect(project.colors.filaments).toEqual(DefaultSlotFilaments('pla'));
+    expect(project.colors.maxColors).toBe(4);
+    expect(CountPrintColors(project)).toBe(3);
+    expect(
+      CountPrintColors({ ...project, buildings: { enabled: true } }),
+    ).toBe(4);
   });
 
-  it('merges color changes in lowercase and does not refit the area', () => {
+  it('changes one slot and the limit, and does not refit the area', () => {
     const project = Project();
-    const changed = ApplyProjectChanges(
-      project,
-      bbox,
-      {
-        colors: {
-          buildingColor: '#A1B2C3',
-          terrainColors: { forest: '#2E7D32' },
-          maxColors: 7,
-        },
+    const changed = Apply(project, {
+      colors: {
+        filaments: { forest: 'bambu-pla-basic-mistletoe-green' },
+        maxColors: 7,
       },
-      now,
-    );
+    });
 
-    expect(changed.colors.buildingColor).toBe('#a1b2c3');
-    expect(changed.colors.terrainColors.forest).toBe('#2e7d32');
-    expect(changed.colors.terrainColors.green).toBe('#c9b38f');
-    expect(changed.colors.routeColor).toBe('#d32f2f');
+    expect(changed.colors.filaments.forest).toBe(
+      'bambu-pla-basic-mistletoe-green',
+    );
+    expect(changed.colors.filaments.green).toBe(project.colors.filaments.green);
     expect(changed.colors.maxColors).toBe(7);
     expect(changed.area).toBe(project.area);
   });
 
+  it.each([
+    ['an unknown filament', 'bambu-pla-basic-unknown'],
+    ['a filament of another material', 'bambu-petg-hf-blue'],
+  ])('rejects %s', (_label, id) => {
+    expect(() =>
+      Apply(Project(), { colors: { filaments: { water: id } } }),
+    ).toThrow(FilamentChangeError);
+  });
+
+  it('rejects an unavailable filament unless the slot already uses it', () => {
+    const retired = new Map(catalog);
+    const red = catalog.get('bambu-pla-basic-red') as Filament;
+
+    retired.set(red.id, { ...red, available: false });
+
+    expect(() =>
+      Apply(
+        Project(),
+        { colors: { filaments: { water: red.id } } },
+        retired,
+      ),
+    ).toThrow(FilamentChangeError);
+    expect(
+      Apply(Project(), { colors: { filaments: { route: red.id } } }, retired)
+        .colors.filaments.route,
+    ).toBe(red.id);
+  });
+
+  it('moves every slot to a matching filament when the material changes', () => {
+    const project = { ...Project(), buildings: { enabled: true } };
+    const changed = Apply(project, { colors: { material: 'petg' } });
+    const { filaments } = changed.colors;
+
+    expect(changed.colors.material).toBe('petg');
+    expect(
+      colorSlots.every((slot) => catalog.get(filaments[slot])?.material === 'petg'),
+    ).toBe(true);
+
+    // Same color names are kept; the count cannot grow
+    expect(filaments.water).toBe('bambu-petg-hf-blue');
+    expect(filaments.route).toBe('bambu-petg-hf-red');
+    expect(filaments.base).toBe('bambu-petg-hf-black');
+    expect(CountPrintColors(changed)).toBeLessThanOrEqual(
+      CountPrintColors(project),
+    );
+  });
+
+  it('keeps a slot that was sent with the material change', () => {
+    const changed = Apply(Project(), {
+      colors: {
+        material: 'petg',
+        filaments: { route: 'bambu-petg-hf-orange' },
+      },
+    });
+
+    expect(changed.colors.filaments.route).toBe('bambu-petg-hf-orange');
+  });
+
   it('flags a change that goes over the limit', () => {
     const project = Project();
-    const fourth = ApplyProjectChanges(
-      project,
-      bbox,
-      { colors: { terrainColors: { forest: '#2e7d32' } } },
-      now,
-    );
-    const fifth = ApplyProjectChanges(
-      fourth,
-      bbox,
-      { colors: { terrainColors: { urban: '#9e9e9e' } } },
-      now,
-    );
-    const lowered = ApplyProjectChanges(
-      { ...fifth, colors: { ...fifth.colors, maxColors: 7 } },
-      bbox,
-      { colors: { maxColors: 4 } },
-      now,
-    );
+    const fourth = Apply(project, {
+      colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } },
+    });
+    const fifth = Apply(fourth, {
+      colors: { filaments: { urban: 'bambu-pla-basic-gray' } },
+    });
+    const fifthOnSeven = {
+      ...fifth,
+      colors: { ...fifth.colors, maxColors: 7 as const },
+    };
+    const lowered = Apply(fifthOnSeven, { colors: { maxColors: 4 } });
 
     expect(WorsensColorLimit(project, fourth)).toBe(false);
     expect(WorsensColorLimit(fourth, fifth)).toBe(true);
-    expect(
-      WorsensColorLimit(fourth, { ...fifth, colors: { ...fifth.colors, maxColors: 7 } }),
-    ).toBe(false);
-    expect(
-      WorsensColorLimit({ ...fifth, colors: { ...fifth.colors, maxColors: 7 } }, lowered),
-    ).toBe(true);
+    expect(WorsensColorLimit(fourth, fifthOnSeven)).toBe(false);
+    expect(WorsensColorLimit(fifthOnSeven, lowered)).toBe(true);
   });
 
   it('lets a project that is already over the limit save other settings', () => {
-    const over = { ...Project(), buildings: { enabled: true } };
-
-    over.colors = {
-      ...over.colors,
-      terrainColors: { ...over.colors.terrainColors, forest: '#2e7d32' },
-    };
-
-    const changed = ApplyProjectChanges(
-      over,
-      bbox,
-      { frame: { sizeMm: 150 } },
-      now,
+    const over = Apply(
+      { ...Project(), buildings: { enabled: true } },
+      { colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } } },
     );
-    const reduced = ApplyProjectChanges(
-      over,
-      bbox,
-      { colors: { buildingColor: '#c9b38f' } },
-      now,
-    );
+    const changed = Apply(over, { frame: { sizeMm: 150 } });
+    const reduced = Apply(over, {
+      colors: { filaments: { buildings: over.colors.filaments.terrain } },
+    });
 
+    expect(CountPrintColors(over)).toBe(5);
     expect(WorsensColorLimit(over, changed)).toBe(false);
     expect(WorsensColorLimit(over, reduced)).toBe(false);
   });
@@ -266,7 +295,7 @@ describe('colors', () => {
 
 describe('WithProjectDefaults', () => {
   /**
-   * A stored row from before P5 (no buildings toggle, old color keys).
+   * A stored row with the given colors and no buildings toggle.
    */
   function OldRow(colors: Record<string, unknown>): ProjectRecord {
     const { buildings: _buildings, ...row } = Project();
@@ -274,62 +303,44 @@ describe('WithProjectDefaults', () => {
     return { ...row, colors } as never;
   }
 
-  it('reads old rows with buildings on, the default limit and a water color', () => {
+  it('reads rows with hex colors as the PLA defaults, buildings on, limit 4', () => {
     const project = WithProjectDefaults(
       OldRow({
         baseColor: '#3a3a3a',
         routeColor: '#d32f2f',
         terrainColors: { terrain: '#c9b38f' },
       }),
+      catalog,
     );
 
     expect(project.buildings).toEqual({ enabled: true });
-    expect(project.colors.buildingColor).toBe('#e0e0e0');
-    expect(project.colors.maxColors).toBe(4);
-    expect(project.colors.terrainColors).toEqual({
-      terrain: '#c9b38f',
-      water: '#4a90d9',
-      forest: '#c9b38f',
-      green: '#c9b38f',
-      urban: '#c9b38f',
-      snow: '#c9b38f',
+    expect(project.colors).toEqual({
+      material: 'pla',
+      filaments: DefaultSlotFilaments('pla'),
+      maxColors: 4,
     });
   });
 
-  it('moves the vegetation color to forest and green and drops the key', () => {
+  it('keeps valid filaments and the limit, and resets unknown or wrong-material ids', () => {
     const project = WithProjectDefaults(
       OldRow({
-        baseColor: '#3a3a3a',
-        routeColor: '#d32f2f',
-        buildingColor: '#d32f2f',
-        terrainColors: {
-          terrain: '#C9B38F',
-          vegetation: '#2e7d32',
-          water: '#1565c0',
+        material: 'pla',
+        maxColors: 7,
+        filaments: {
+          forest: 'bambu-pla-basic-mistletoe-green',
+          water: 'bambu-petg-hf-blue',
+          route: 'bambu-pla-basic-unknown',
         },
       }),
+      catalog,
     );
+    const defaults = DefaultSlotFilaments('pla');
 
-    expect(project.colors.terrainColors).toEqual({
-      terrain: '#c9b38f',
-      water: '#1565c0',
-      forest: '#2e7d32',
-      green: '#2e7d32',
-      urban: '#c9b38f',
-      snow: '#c9b38f',
-    });
-  });
-
-  it('gives water the terrain color when the default would exceed the limit', () => {
-    const project = WithProjectDefaults(
-      OldRow({
-        baseColor: '#3a3a3a',
-        routeColor: '#d32f2f',
-        buildingColor: '#e0e0e0',
-        terrainColors: { terrain: '#c9b38f', vegetation: '#2e7d32' },
-      }),
+    expect(project.colors.maxColors).toBe(7);
+    expect(project.colors.filaments.forest).toBe(
+      'bambu-pla-basic-mistletoe-green',
     );
-
-    expect(project.colors.terrainColors.water).toBe('#c9b38f');
+    expect(project.colors.filaments.water).toBe(defaults.water);
+    expect(project.colors.filaments.route).toBe(defaults.route);
   });
 });

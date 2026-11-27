@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   BuildFrameOutlineFeature,
+  ComputeModelConfigHash,
   CountPrintColors,
   CreateRpcError,
   IsErrnoCode,
@@ -11,17 +12,21 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
+  colorSlots,
   gpxUpload,
   type CreateProjectPayload,
+  type Filament,
   type GpxFileRecord,
   type ProjectIdPayload,
   type ProjectRecord,
   type ProjectView,
   type RouteFeature,
   type RouteFileRef,
+  type SlotPalette,
   type StoredRouteFile,
   type UpdateProjectPayload,
 } from '@app/contracts';
+import { FilamentsService } from '../filaments/filaments.service.js';
 import { GpxParseError, ParseGpx, type ParsedGpx } from '../gpx/gpx-parser.js';
 import { RunSerialized } from '../persistence/json-file-io.js';
 import type { Repository } from '../persistence/repository.js';
@@ -32,6 +37,7 @@ import {
 } from './project-defaults.js';
 import {
   ApplyProjectChanges,
+  FilamentChangeError,
   ValidateProjectChanges,
   WorsensColorLimit,
 } from './project-update.js';
@@ -40,12 +46,39 @@ const storedGpxPathPattern = /^gpx\/[0-9a-f-]{36}\.gpx$/;
 const maxOriginalNameLength = 255;
 
 /**
- * Join a project with its GPX file record into the view sent to the frontend.
+ * Catalog filament of every slot. The project went through
+ * `WithProjectDefaults`, so a missing id means the default filaments are
+ * missing from the catalog (a broken seed), which is a server error.
+ */
+function PaletteOf(
+  project: ProjectRecord,
+  catalog: ReadonlyMap<string, Filament>,
+): SlotPalette {
+  const entries = colorSlots.map((slot) => {
+    const id = project.colors.filaments[slot];
+    const filament = catalog.get(id);
+
+    if (!filament) {
+      throw new Error(`Filament ${id} of ${slot} is not in the catalog`);
+    }
+
+    return [slot, filament] as const;
+  });
+
+  return Object.fromEntries(entries) as SlotPalette;
+}
+
+/**
+ * Join a project with its GPX file record into the view sent to the frontend,
+ * with the palette and the config hash a model of these settings gets.
  */
 function ToProjectView(
   project: ProjectRecord,
   gpxFile: GpxFileRecord,
+  catalog: ReadonlyMap<string, Filament>,
 ): ProjectView {
+  const palette = PaletteOf(project, catalog);
+
   return {
     ...project,
     routeSummary: {
@@ -56,6 +89,8 @@ function ToProjectView(
       source: gpxFile.source,
     },
     frameOutline: BuildFrameOutlineFeature(project),
+    palette,
+    configHash: ComputeModelConfigHash({ ...project, palette }),
   };
 }
 
@@ -72,6 +107,7 @@ export class ProjectsService {
     @Inject(repositoryTokens.gpxFile)
     private readonly gpxFileRepository: Repository<GpxFileRecord>,
     private readonly storageService: StorageService,
+    private readonly filamentsService: FilamentsService,
   ) {}
 
   /**
@@ -123,16 +159,17 @@ export class ProjectsService {
       throw error;
     }
 
-    return ToProjectView(project, gpxFile);
+    return ToProjectView(project, gpxFile, await this.filamentsService.Catalog());
   }
 
   /**
    * All projects, newest first, with their route summaries.
    */
   async FindAll(): Promise<ProjectView[]> {
-    const [projects, gpxFiles] = await Promise.all([
+    const [projects, gpxFiles, catalog] = await Promise.all([
       this.projectRepository.FindAll(),
       this.gpxFileRepository.FindAll(),
+      this.filamentsService.Catalog(),
     ]);
     const gpxFileById = new Map(gpxFiles.map((file) => [file.id, file]));
     const views: ProjectView[] = [];
@@ -145,7 +182,9 @@ export class ProjectsService {
         continue;
       }
 
-      views.push(ToProjectView(WithProjectDefaults(project), gpxFile));
+      views.push(
+        ToProjectView(WithProjectDefaults(project, catalog), gpxFile, catalog),
+      );
     }
 
     return views.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -155,17 +194,18 @@ export class ProjectsService {
    * One project with its route summary. Throws NOT_FOUND.
    */
   async FindById(payload: ProjectIdPayload): Promise<ProjectView> {
-    const { project, gpxFile } = await this.LoadProject(payload);
+    const { project, gpxFile, catalog } = await this.LoadProject(payload);
 
-    return ToProjectView(project, gpxFile);
+    return ToProjectView(project, gpxFile, catalog);
   }
 
   /**
    * Change frame, padding, exaggeration, route width, the buildings toggle or
    * the colors. Updates of one project run one at a time so two quick PATCHes
    * cannot overwrite each other. The stored row gets the filled-in defaults too.
-   * Throws INVALID_PAYLOAD, NOT_FOUND, or TOO_MANY_COLORS when the change puts
-   * the project further over its color limit.
+   * Throws INVALID_PAYLOAD (also for a filament that is unknown, of another
+   * material or no longer available), NOT_FOUND, or TOO_MANY_COLORS when the
+   * change puts the project further over its color limit.
    */
   Update(payload: UpdateProjectPayload): Promise<ProjectView> {
     if (!ValidateProjectChanges(payload?.changes)) {
@@ -176,13 +216,8 @@ export class ProjectsService {
     }
 
     return RunSerialized(`project:${String(payload.id)}`, async () => {
-      const { project, gpxFile } = await this.LoadProject(payload);
-      const changed = ApplyProjectChanges(
-        project,
-        gpxFile.bbox,
-        payload.changes,
-        new Date().toISOString(),
-      );
+      const { project, gpxFile, catalog } = await this.LoadProject(payload);
+      const changed = this.ApplyChanges(project, gpxFile, payload, catalog);
 
       if (WorsensColorLimit(project, changed)) {
         throw CreateRpcError(
@@ -212,7 +247,11 @@ export class ProjectsService {
         );
       }
 
-      return ToProjectView(saved, gpxFile);
+      return ToProjectView(
+        WithProjectDefaults(saved, catalog),
+        gpxFile,
+        catalog,
+      );
     });
   }
 
@@ -264,20 +303,55 @@ export class ProjectsService {
   }
 
   /**
-   * Load a project (with defaults for settings added later) and its GPX
-   * record. Throws NOT_FOUND when either is missing.
+   * Apply PATCH changes. A filament that cannot be used becomes
+   * INVALID_PAYLOAD with the slot and the filament id.
    */
-  private async LoadProject(
-    payload: ProjectIdPayload,
-  ): Promise<{ project: ProjectRecord; gpxFile: GpxFileRecord }> {
+  private ApplyChanges(
+    project: ProjectRecord,
+    gpxFile: GpxFileRecord,
+    payload: UpdateProjectPayload,
+    catalog: ReadonlyMap<string, Filament>,
+  ): ProjectRecord {
+    try {
+      return ApplyProjectChanges(
+        project,
+        gpxFile.bbox,
+        payload.changes,
+        new Date().toISOString(),
+        catalog,
+      );
+    } catch (error) {
+      if (error instanceof FilamentChangeError) {
+        throw CreateRpcError(apiErrorCodes.invalidPayload, error.message, {
+          slot: error.slot,
+          filamentId: error.filamentId,
+        });
+      }
+
+      throw error;
+    }
+  }
+
+  /**
+   * Load a project (with defaults for settings added later), its GPX record
+   * and the filament catalog. Throws NOT_FOUND when either record is missing.
+   */
+  private async LoadProject(payload: ProjectIdPayload): Promise<{
+    project: ProjectRecord;
+    gpxFile: GpxFileRecord;
+    catalog: Map<string, Filament>;
+  }> {
     const id = typeof payload?.id === 'string' ? payload.id : '';
-    const stored = id ? await this.projectRepository.FindById(id) : null;
+    const [stored, catalog] = await Promise.all([
+      id ? this.projectRepository.FindById(id) : null,
+      this.filamentsService.Catalog(),
+    ]);
 
     if (!stored) {
       throw CreateRpcError(apiErrorCodes.notFound, `Project ${id} not found`);
     }
 
-    const project = WithProjectDefaults(stored);
+    const project = WithProjectDefaults(stored, catalog);
 
     const gpxFile = await this.gpxFileRepository.FindById(project.gpxFileId);
 
@@ -288,7 +362,7 @@ export class ProjectsService {
       );
     }
 
-    return { project, gpxFile };
+    return { project, gpxFile, catalog };
   }
 
   /**

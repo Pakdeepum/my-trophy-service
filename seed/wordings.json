@@ -59,9 +59,20 @@
     "th": "ตึกปิดอยู่ จึงไม่นับสีนี้",
     "en": "Buildings are off, so this color is not counted"
   },
-  "colors.base": {
-    "th": "ฐาน (เฉพาะตัวอย่าง 3 มิติ ไม่นับ)",
-    "en": "Base (3D preview only, not counted)"
+  "colors.baseFilament": {
+    "th": "ฐาน (พิมพ์แยก ไม่นับในจำนวนสี)",
+    "en": "Base (printed separately, not counted)"
+  },
+  "colors.material": { "th": "วัสดุ", "en": "Material" },
+  "colors.material.pla": { "th": "PLA", "en": "PLA" },
+  "colors.material.petg": { "th": "PETG", "en": "PETG" },
+  "colors.materialHint": {
+    "th": "งานพิมพ์หนึ่งชิ้นใช้วัสดุเดียว เพราะ PLA กับ PETG ยึดติดกันไม่ดี เมื่อเปลี่ยนวัสดุ ระบบเลือกสีที่ใกล้เคียงที่สุดให้",
+    "en": "One print uses one material, because PLA and PETG bond poorly. Changing the material picks the closest colors."
+  },
+  "colors.unavailable": {
+    "th": "(ไม่มีขายแล้ว)",
+    "en": "(no longer sold)"
   },
   "colors.maxColors": {
     "th": "จำนวนสีสูงสุดของงานพิมพ์",

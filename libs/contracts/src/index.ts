@@ -2,6 +2,7 @@ export * from './patterns.js';
 export * from './service-clients.js';
 export * from './health.types.js';
 export * from './domain.js';
+export * from './filament.types.js';
 export * from './geo.types.js';
 export * from './project.types.js';
 export * from './wording.types.js';

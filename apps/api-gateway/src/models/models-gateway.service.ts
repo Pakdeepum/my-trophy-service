@@ -9,7 +9,6 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
-  ComputeModelConfigHash,
   FrameExtentMeters,
   ModelDownloadName,
   ParseModelFileName,
@@ -194,6 +193,7 @@ export class ModelsGatewayService {
           route: project.route,
           buildings: project.buildings,
           colors: project.colors,
+          palette: project.palette,
         },
         grid,
         route,
@@ -209,7 +209,7 @@ export class ModelsGatewayService {
         {
           id: modelId,
           projectId: project.id,
-          configHash: ComputeModelConfigHash(project),
+          configHash: project.configHash,
           files: generated.files,
           parts: generated.parts,
           triangleCount: generated.triangleCount,

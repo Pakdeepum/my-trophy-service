@@ -48,6 +48,31 @@ export type ColorLimit = (typeof colorLimits)[number];
 export const hexColorPattern = /^#[0-9a-f]{6}$/i;
 
 /**
+ * Filament materials. A print uses one material, because PLA and PETG bond
+ * poorly to each other.
+ */
+export const filamentMaterials = ['pla', 'petg'] as const;
+
+export type FilamentMaterial = (typeof filamentMaterials)[number];
+
+/**
+ * Color slots of a project, each set to one catalog filament: the six
+ * terrain types, the route, the buildings and the base. The base is printed
+ * separately, so it never counts toward the color limit.
+ */
+export const colorSlots = [...terrainTypes, 'route', 'buildings', 'base'] as const;
+
+export type ColorSlot = (typeof colorSlots)[number];
+
+/**
+ * Filament id: a kebab-case slug `<brand>-<group>-<color>`, at most
+ * `filamentIdMaxLength` characters. An id never changes once used.
+ */
+export const filamentIdPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+export const filamentIdMaxLength = 64;
+
+/**
  * Allowed ranges for user settings.
  */
 export const projectSettingLimits = {

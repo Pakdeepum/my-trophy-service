@@ -1,20 +1,36 @@
 import { ExcessPrintColors, FitFrameArea } from '@app/common';
 import {
   colorLimits,
+  colorSlots,
   exaggerationModes,
+  filamentIdMaxLength,
+  filamentIdPattern,
+  filamentMaterials,
   frameShapes,
   frameSizesMm,
-  hexColorPattern,
   projectSettingLimits,
-  terrainTypes,
   type Bbox,
+  type Filament,
   type ProjectChanges,
   type ProjectColors,
   type ProjectRecord,
-  type TerrainColors,
 } from '@app/contracts';
+import { MatchFilament } from '../filaments/filament-match.js';
 
-const colorKeys = ['baseColor', 'routeColor', 'buildingColor'] as const;
+/**
+ * A filament in a color change that cannot be used: unknown, of another
+ * material, or no longer available. `slot` is `material` when the new
+ * material has no available filaments at all.
+ */
+export class FilamentChangeError extends Error {
+  constructor(
+    readonly slot: string,
+    readonly filamentId: string,
+  ) {
+    super(`Filament ${filamentId} cannot be used for ${slot}`);
+    this.name = 'FilamentChangeError';
+  }
+}
 
 /**
  * True for a plain object (not null, not an array).
@@ -53,47 +69,51 @@ function IsOnStep(value: number, step: number): boolean {
 }
 
 /**
- * True for a `#rrggbb` color string.
+ * True for a string shaped like a filament id (the catalog check comes later).
  */
-function IsHexColor(value: unknown): boolean {
-  return typeof value === 'string' && hexColorPattern.test(value);
+function IsFilamentId(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    value.length <= filamentIdMaxLength &&
+    filamentIdPattern.test(value)
+  );
 }
 
 /**
  * Number of color settings in a valid `colors` change, or -1 when invalid.
- * Allowed: base, route and building colors, any of the six terrain colors,
- * and the color limit (4 or 7).
+ * Allowed: the material, a filament id for any color slot, and the color
+ * limit (4 or 7). Whether the ids exist is checked against the catalog later.
  */
 function CountColorChanges(colors: unknown): number {
   if (
     !IsPlainObject(colors) ||
-    !HasOnlyKeys(colors, [...colorKeys, 'terrainColors', 'maxColors'])
+    !HasOnlyKeys(colors, ['material', 'filaments', 'maxColors'])
   ) {
     return -1;
   }
 
-  const { terrainColors, maxColors } = colors;
-  const colorsValid = colorKeys.every(
-    (key) => colors[key] === undefined || IsHexColor(colors[key]),
-  );
-  const terrainValid =
-    terrainColors === undefined ||
-    (IsPlainObject(terrainColors) &&
-      HasOnlyKeys(terrainColors, [...terrainTypes]) &&
-      Object.values(terrainColors).every(IsHexColor));
+  const { material, filaments, maxColors } = colors;
+  const materialValid =
+    material === undefined ||
+    (filamentMaterials as readonly unknown[]).includes(material);
+  const filamentsValid =
+    filaments === undefined ||
+    (IsPlainObject(filaments) &&
+      HasOnlyKeys(filaments, [...colorSlots]) &&
+      Object.values(filaments).every(IsFilamentId));
   const limitValid =
     maxColors === undefined ||
     (colorLimits as readonly unknown[]).includes(maxColors);
 
-  if (!colorsValid || !terrainValid || !limitValid) {
+  if (!materialValid || !filamentsValid || !limitValid) {
     return -1;
   }
 
-  const terrainCount = IsPlainObject(terrainColors)
-    ? Object.keys(terrainColors).length
+  const filamentCount = IsPlainObject(filaments)
+    ? Object.keys(filaments).length
     : 0;
 
-  return Object.keys(colors).length - (terrainColors ? 1 : 0) + terrainCount;
+  return Object.keys(colors).length - (filaments ? 1 : 0) + filamentCount;
 }
 
 /**
@@ -233,32 +253,73 @@ export function ValidateProjectChanges(
 }
 
 /**
- * Merge color changes. Colors are stored lowercase, so the color count and
- * the config hash do not depend on letter case.
+ * Merge color changes against the catalog.
+ * - A material change moves every slot that was not sent to the matching
+ *   available filament of the new material (same name, else nearest color).
+ *   Equal filaments map to equal matches, so the color count cannot grow.
+ * - A slot that was sent must name a catalog filament of the resulting
+ *   material that is available, or the slot's current filament.
+ * Throws FilamentChangeError otherwise.
  */
-function ApplyColorChanges(
+export function ApplyColorChanges(
   colors: ProjectColors,
   changes: ProjectChanges['colors'],
+  catalog: ReadonlyMap<string, Filament>,
 ): ProjectColors {
   if (!changes) {
     return colors;
   }
 
-  const terrainColors: TerrainColors = { ...colors.terrainColors };
+  const material = changes.material ?? colors.material;
+  const filaments = { ...colors.filaments };
 
-  for (const type of terrainTypes) {
-    const color = changes.terrainColors?.[type];
+  if (material !== colors.material) {
+    const candidates = [...catalog.values()].filter(
+      (filament) =>
+        filament.material === material && filament.available !== false,
+    );
 
-    if (color !== undefined) {
-      terrainColors[type] = color.toLowerCase();
+    for (const slot of colorSlots) {
+      if (changes.filaments?.[slot] !== undefined) {
+        continue;
+      }
+
+      const current = catalog.get(filaments[slot]);
+      const match = current
+        ? MatchFilament(current, candidates)
+        : (candidates[0] ?? null);
+
+      if (!match) {
+        throw new FilamentChangeError('material', material);
+      }
+
+      filaments[slot] = match.id;
     }
   }
 
+  for (const slot of colorSlots) {
+    const id = changes.filaments?.[slot];
+
+    if (id === undefined) {
+      continue;
+    }
+
+    const filament = catalog.get(id);
+    const usable =
+      filament !== undefined &&
+      filament.material === material &&
+      (filament.available !== false || id === colors.filaments[slot]);
+
+    if (!usable) {
+      throw new FilamentChangeError(slot, id);
+    }
+
+    filaments[slot] = id;
+  }
+
   return {
-    baseColor: changes.baseColor?.toLowerCase() ?? colors.baseColor,
-    routeColor: changes.routeColor?.toLowerCase() ?? colors.routeColor,
-    buildingColor: changes.buildingColor?.toLowerCase() ?? colors.buildingColor,
-    terrainColors,
+    material,
+    filaments,
     maxColors: changes.maxColors ?? colors.maxColors,
   };
 }
@@ -280,17 +341,19 @@ export function WorsensColorLimit(
  * when the shape or the padding changes; a size-only change keeps the area.
  * The route width is stored rounded to 0.1 mm so no float noise reaches the
  * config hash. The buildings toggle and the colors never refit the area.
+ * Color changes are checked against the catalog (see `ApplyColorChanges`).
  */
 export function ApplyProjectChanges(
   project: ProjectRecord,
   routeBbox: Bbox,
   changes: ProjectChanges,
   now: string,
+  catalog: ReadonlyMap<string, Filament>,
 ): ProjectRecord {
   const frame = { ...project.frame, ...changes.frame };
   const terrain = { ...project.terrain, ...changes.terrain };
   const buildings = { ...project.buildings, ...changes.buildings };
-  const colors = ApplyColorChanges(project.colors, changes.colors);
+  const colors = ApplyColorChanges(project.colors, changes.colors, catalog);
   const route =
     changes.route?.widthMm === undefined
       ? project.route

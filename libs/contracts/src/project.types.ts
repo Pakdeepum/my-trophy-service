@@ -1,10 +1,12 @@
 import type {
   ColorLimit,
+  ColorSlot,
   ExaggerationMode,
+  FilamentMaterial,
   FrameShape,
   FrameSizeMm,
-  TerrainType,
 } from './domain.js';
+import type { Filament } from './filament.types.js';
 import type { Bbox, FrameOutlineFeature, LonLat } from './geo.types.js';
 
 /**
@@ -45,11 +47,6 @@ export interface ProjectRouteSettings {
 }
 
 /**
- * Color per terrain type. Types with the same color print as one part.
- */
-export type TerrainColors = Record<TerrainType, string>;
-
-/**
  * OSM buildings settings. When enabled, buildings are drawn on the map and
  * printed as their own color part.
  */
@@ -58,28 +55,36 @@ export interface ProjectBuildingSettings {
 }
 
 /**
- * Colors of the model. Base color is for the preview only.
- * `maxColors` caps the distinct print colors: the six terrain colors, the
- * route, and the buildings while on. The base color does not count.
+ * Filament id per color slot. Slots with the same filament print as one part.
+ */
+export type SlotFilaments = Record<ColorSlot, string>;
+
+/**
+ * Colors of the model: one material, a catalog filament per slot, and
+ * `maxColors`, the cap on distinct print filaments (the six terrain slots,
+ * the route, and the buildings while on; the base is printed separately).
  */
 export interface ProjectColors {
-  baseColor: string;
-  routeColor: string;
-  buildingColor: string;
-  terrainColors: TerrainColors;
+  material: FilamentMaterial;
+  filaments: SlotFilaments;
   maxColors: ColorLimit;
 }
 
 /**
- * Color changes (PATCH). Terrain colors can be changed one type at a time.
+ * Color changes (PATCH). Slots can be changed one at a time. A material
+ * change moves slots that were not sent to matching filaments of the new
+ * material.
  */
 export interface ProjectColorChanges {
-  baseColor?: string;
-  routeColor?: string;
-  buildingColor?: string;
-  terrainColors?: Partial<TerrainColors>;
+  material?: FilamentMaterial;
+  filaments?: Partial<SlotFilaments>;
   maxColors?: ColorLimit;
 }
+
+/**
+ * Catalog filament of each slot, looked up when the project is read.
+ */
+export type SlotPalette = Record<ColorSlot, Filament>;
 
 /**
  * One row of `db/projects.json`.
@@ -134,11 +139,15 @@ export interface RouteSummary {
 }
 
 /**
- * Project as returned to the frontend. `frameOutline` is the cut outline on the map.
+ * Project as returned to the frontend. `frameOutline` is the cut outline on
+ * the map, `palette` the catalog filament of each color slot, and
+ * `configHash` the hash a model of the current settings gets.
  */
 export type ProjectView = ProjectRecord & {
   routeSummary: RouteSummary;
   frameOutline: FrameOutlineFeature;
+  palette: SlotPalette;
+  configHash: string;
 };
 
 /**

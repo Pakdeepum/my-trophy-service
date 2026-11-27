@@ -1,9 +1,12 @@
-import type {
-  ProjectArea,
-  ProjectColors,
-  ProjectFrame,
-  ProjectRouteSettings,
-  ProjectTerrainSettings,
+import {
+  colorSlots,
+  type Filament,
+  type ProjectArea,
+  type ProjectColors,
+  type ProjectFrame,
+  type ProjectRouteSettings,
+  type ProjectTerrainSettings,
+  type SlotPalette,
 } from '@app/contracts';
 import { ComputeModelConfigHash, PlanGridResolution } from './model-plan.js';
 
@@ -22,28 +25,73 @@ const terrain: ProjectTerrainSettings = {
   cellMm: 0.4,
 };
 const route: ProjectRouteSettings = { widthMm: 1.2, heightMm: 0.8 };
-const colors: ProjectColors = {
-  baseColor: '#3a3a3a',
-  routeColor: '#d32f2f',
-  buildingColor: '#e0e0e0',
-  terrainColors: {
-    terrain: '#c9b38f',
-    water: '#4a90d9',
-    forest: '#c9b38f',
-    green: '#c9b38f',
-    urban: '#c9b38f',
-    snow: '#c9b38f',
-  },
-  maxColors: 4,
+
+/**
+ * A test PLA filament.
+ */
+function Pla(name: string, hex: string): Filament {
+  return {
+    id: `test-pla-${name.toLowerCase()}`,
+    brand: 'Test',
+    group: 'PLA',
+    material: 'pla',
+    name,
+    hex,
+  };
+}
+
+const land = Pla('Beige', '#f7e6de');
+const blue = Pla('Blue', '#0056b8');
+const red = Pla('Red', '#c12e1f');
+const gray = Pla('Gray', '#d1d3d5');
+const black = Pla('Black', '#000000');
+const green = Pla('Green', '#3f8e43');
+const palette: SlotPalette = {
+  terrain: land,
+  water: blue,
+  forest: land,
+  green: land,
+  urban: land,
+  snow: land,
+  route: red,
+  buildings: gray,
+  base: black,
 };
+
+/**
+ * Project colors that match a palette.
+ */
+function ColorsOf(slots: SlotPalette): ProjectColors {
+  const filaments = Object.fromEntries(
+    colorSlots.map((slot) => [slot, slots[slot].id]),
+  ) as ProjectColors['filaments'];
+
+  return { material: 'pla', filaments, maxColors: 4 };
+}
+
 const project = {
   area,
   frame,
   terrain,
   route,
   buildings: { enabled: true },
-  colors,
+  colors: ColorsOf(palette),
+  palette,
 };
+
+/**
+ * Hash of the test project with some slots changed.
+ */
+function HashWith(slots: Partial<SlotPalette>, enabled = true): string {
+  const changed = { ...palette, ...slots };
+
+  return ComputeModelConfigHash({
+    ...project,
+    buildings: { enabled },
+    colors: ColorsOf(changed),
+    palette: changed,
+  });
+}
 
 describe('PlanGridResolution', () => {
   it('keeps 0.4 mm cells at 100 mm', () => {
@@ -85,7 +133,7 @@ describe('ComputeModelConfigHash', () => {
     expect(other).not.toBe(first);
   });
 
-  it('changes with route settings and route or terrain colors', () => {
+  it('changes with route settings and printed filaments', () => {
     const first = ComputeModelConfigHash(project);
 
     expect(
@@ -94,63 +142,44 @@ describe('ComputeModelConfigHash', () => {
     expect(
       ComputeModelConfigHash({ ...project, route: { ...route, widthMm: 0.4 } }),
     ).not.toBe(first);
-    expect(
-      ComputeModelConfigHash({
-        ...project,
-        colors: { ...colors, routeColor: '#0000ff' },
-      }),
-    ).not.toBe(first);
-    expect(
-      ComputeModelConfigHash({
-        ...project,
-        colors: {
-          ...colors,
-          terrainColors: { ...colors.terrainColors, forest: '#2e7d32' },
-        },
-      }),
-    ).not.toBe(first);
+    expect(HashWith({ route: blue })).not.toBe(first);
+    expect(HashWith({ forest: green })).not.toBe(first);
   });
 
-  it('ignores the color limit', () => {
-    expect(
-      ComputeModelConfigHash({ ...project, colors: { ...colors, maxColors: 7 } }),
-    ).toBe(ComputeModelConfigHash(project));
-  });
-
-  it('ignores the base color and the letter case of colors', () => {
+  it('changes when a used filament gets a new hex or name in the catalog', () => {
     const first = ComputeModelConfigHash(project);
 
+    expect(HashWith({ water: { ...blue, hex: '#0057b9' } })).not.toBe(first);
+    expect(HashWith({ water: { ...blue, name: 'Ocean Blue' } })).not.toBe(first);
+  });
+
+  it('changes with the material', () => {
     expect(
       ComputeModelConfigHash({
         ...project,
-        colors: { ...colors, baseColor: '#ffffff' },
+        colors: { ...project.colors, material: 'petg' },
       }),
-    ).toBe(first);
+    ).not.toBe(ComputeModelConfigHash(project));
+  });
+
+  it('ignores the base filament and the color limit', () => {
+    const first = ComputeModelConfigHash(project);
+
+    expect(HashWith({ base: gray })).toBe(first);
     expect(
       ComputeModelConfigHash({
         ...project,
-        colors: { ...colors, routeColor: '#D32F2F' },
+        colors: { ...project.colors, maxColors: 7 },
       }),
     ).toBe(first);
   });
 
-  it('changes with the buildings toggle, and with the building color only while on', () => {
-    const first = ComputeModelConfigHash(project);
-    const off = { ...project, buildings: { enabled: false } };
-    const recolored = { ...colors, buildingColor: '#808080' };
+  it('changes with the buildings toggle, and with the building filament only while on', () => {
+    const on = HashWith({});
+    const off = HashWith({}, false);
 
-    expect(ComputeModelConfigHash(off)).not.toBe(first);
-    expect(
-      ComputeModelConfigHash({ ...project, colors: recolored }),
-    ).not.toBe(first);
-    expect(ComputeModelConfigHash({ ...off, colors: recolored })).toBe(
-      ComputeModelConfigHash(off),
-    );
-    expect(
-      ComputeModelConfigHash({
-        ...project,
-        colors: { ...colors, buildingColor: '#E0E0E0' },
-      }),
-    ).toBe(first);
+    expect(off).not.toBe(on);
+    expect(HashWith({ buildings: black })).not.toBe(on);
+    expect(HashWith({ buildings: black }, false)).toBe(off);
   });
 });

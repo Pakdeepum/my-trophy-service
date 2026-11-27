@@ -42,6 +42,13 @@ export const modelPatterns = {
 } as const;
 
 /**
+ * TCP message patterns handled by project-service for the filament catalog.
+ */
+export const filamentPatterns = {
+  findAll: 'filament.findAll',
+} as const;
+
+/**
  * TCP message patterns handled by project-service for UI wordings.
  */
 export const wordingPatterns = {

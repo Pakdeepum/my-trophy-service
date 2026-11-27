@@ -25,9 +25,13 @@ describe('UpdateProjectDto', () => {
     { route: { widthMm: 1.5 } },
     { buildings: { enabled: false } },
     { buildings: { enabled: true } },
-    { colors: { buildingColor: '#A1B2C3' } },
-    { colors: { routeColor: '#ff0000', baseColor: '#000000' } },
-    { colors: { terrainColors: { forest: '#2e7d32', urban: '#9e9e9e' } } },
+    { colors: { material: 'petg' } },
+    { colors: { filaments: { buildings: 'bambu-pla-basic-light-gray' } } },
+    {
+      colors: {
+        filaments: { forest: 'bambu-pla-basic-mistletoe-green', base: 'x-1' },
+      },
+    },
     { colors: { maxColors: 7 } },
   ])('accepts %j', async (body) => {
     expect((await Check(body)).messages).toEqual([]);
@@ -49,9 +53,10 @@ describe('UpdateProjectDto', () => {
     [{ route: { widthMm: '1' } }, 'route.widthMm'],
     [{ buildings: { enabled: 'yes' } }, 'buildings.enabled'],
     [{ buildings: true }, 'buildings'],
-    [{ colors: { buildingColor: '#fff' } }, 'colors.buildingColor'],
-    [{ colors: { routeColor: 'red' } }, 'colors.routeColor'],
-    [{ colors: { terrainColors: { water: '#12345g' } } }, 'water'],
+    [{ colors: { material: 'abs' } }, 'colors.material'],
+    [{ colors: { filaments: { water: 'Bad Id' } } }, 'water'],
+    [{ colors: { filaments: { route: 'a'.repeat(65) } } }, 'route'],
+    [{ colors: { filaments: 'x' } }, 'colors.filaments'],
     [{ colors: { maxColors: 5 } }, 'colors.maxColors'],
     [{ colors: '#ffffff' }, 'colors'],
   ])('rejects %j', async (body, path) => {
@@ -72,14 +77,17 @@ describe('UpdateProjectDto', () => {
     });
   });
 
-  it('strips unknown terrain types (old vegetation key)', async () => {
+  it('strips unknown slots and the old hex color keys', async () => {
     const { messages, dto } = await Check({
-      colors: { terrainColors: { vegetation: '#00ff00', green: '#00ff00' } },
+      colors: {
+        buildingColor: '#e0e0e0',
+        filaments: { vegetation: 'x-green', green: 'x-green' },
+      },
     });
 
     expect(messages).toEqual([]);
     expect(JSON.parse(JSON.stringify(dto))).toEqual({
-      colors: { terrainColors: { green: '#00ff00' } },
+      colors: { filaments: { green: 'x-green' } },
     });
   });
 

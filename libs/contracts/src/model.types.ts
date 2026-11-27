@@ -13,6 +13,7 @@ import type {
   ProjectRouteSettings,
   ProjectTerrainSettings,
   RouteFileRef,
+  SlotPalette,
 } from './project.types.js';
 import type { BuildGridResult } from './terrain.types.js';
 
@@ -76,7 +77,8 @@ export interface ModelRecord {
 }
 
 /**
- * Project settings model-service needs.
+ * Project settings model-service needs. `palette` is the catalog filament of
+ * each color slot (part colors and part names come from it).
  */
 export interface ModelProjectConfig {
   projectId: string;
@@ -86,6 +88,7 @@ export interface ModelProjectConfig {
   route: ProjectRouteSettings;
   buildings: ProjectBuildingSettings;
   colors: ProjectColors;
+  palette: SlotPalette;
 }
 
 /**

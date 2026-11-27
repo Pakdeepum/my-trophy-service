@@ -8,23 +8,27 @@ import {
   IsOptional,
   Matches,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
 import {
   colorLimits,
   exaggerationModes,
+  filamentIdMaxLength,
+  filamentIdPattern,
+  filamentMaterials,
   frameShapes,
   frameSizesMm,
-  hexColorPattern,
   projectSettingLimits,
   type ColorLimit,
   type ExaggerationMode,
+  type FilamentMaterial,
   type FrameShape,
   type FrameSizeMm,
 } from '@app/contracts';
 
-const hexColorMessage = '$property must be a color like #a1b2c3';
+const filamentIdMessage = '$property must be a filament id';
 
 /**
  * Frame changes.
@@ -87,56 +91,70 @@ export class UpdateBuildingsDto {
 }
 
 /**
- * Terrain color changes, one `#rrggbb` color per type.
+ * Filament id changes, one per color slot. Only the id shape is checked
+ * here; project-service checks the catalog and the material.
  */
-export class UpdateTerrainColorsDto {
+export class UpdateSlotFilamentsDto {
   @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
   terrain?: string;
 
   @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
   water?: string;
 
   @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
   forest?: string;
 
   @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
   green?: string;
 
   @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
   urban?: string;
 
   @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
   snow?: string;
+
+  @IsOptional()
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
+  route?: string;
+
+  @IsOptional()
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
+  buildings?: string;
+
+  @IsOptional()
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
+  base?: string;
 }
 
 /**
- * Color changes: base, route, building and terrain colors, and the color
- * limit (4 or 7). project-service checks the limit itself.
+ * Color changes: the material, a filament per slot, and the color limit
+ * (4 or 7). project-service checks the catalog and the limit.
  */
 export class UpdateColorsDto {
   @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
-  baseColor?: string;
-
-  @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
-  routeColor?: string;
-
-  @IsOptional()
-  @Matches(hexColorPattern, { message: hexColorMessage })
-  buildingColor?: string;
+  @IsIn(filamentMaterials)
+  material?: FilamentMaterial;
 
   @IsOptional()
   @IsObject()
   @ValidateNested()
-  @Type(() => UpdateTerrainColorsDto)
-  terrainColors?: UpdateTerrainColorsDto;
+  @Type(() => UpdateSlotFilamentsDto)
+  filaments?: UpdateSlotFilamentsDto;
 
   @IsOptional()
   @IsIn(colorLimits)

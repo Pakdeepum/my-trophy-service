@@ -3,6 +3,7 @@ import {
   BuildFrameOutlineMm,
   CountPrintColors,
   CreateRpcError,
+  FilamentLabel,
   ModelDownloadName,
   ModelFilePath,
   StorageService,
@@ -11,13 +12,15 @@ import {
 import {
   apiErrorCodes,
   colorLimits,
+  colorSlots,
+  filamentMaterials,
   frameShapes,
   frameSizesMm,
   generationLimits,
   hexColorPattern,
   projectSettingLimits,
   routeGeometry,
-  terrainTypes,
+  type Filament,
   type GenerateModelPayload,
   type GenerateModelResult,
   type ModelFile,
@@ -62,7 +65,7 @@ const uuidV4Pattern =
 const maxRouteHeightMm = 10;
 
 /**
- * Part name shown in slicers.
+ * Part name shown in slicers, followed by the filament label.
  */
 const partNames: Record<ModelPartRole, string> = {
   body: 'Terrain',
@@ -76,11 +79,12 @@ const partNames: Record<ModelPartRole, string> = {
 };
 
 /**
- * A finished part: its mesh and display color.
+ * A finished part: its mesh, display color and 3MF name.
  */
 interface BuiltPart {
   role: ModelPartRole;
   color: string;
+  name: string;
   mesh: SolidMesh;
 }
 
@@ -101,24 +105,14 @@ function InRange(value: unknown, min: number, max: number): boolean {
 }
 
 /**
- * Display color of a part from the project colors.
+ * Catalog filament of a part: the body prints in the `terrain` slot, every
+ * other part in the slot of the same name.
  */
-function PartColor(role: ModelPartRole, project: ModelProjectConfig): string {
-  const { colors } = project;
-
-  if (role === 'route') {
-    return colors.routeColor;
-  }
-
-  if (role === 'buildings') {
-    return colors.buildingColor;
-  }
-
-  if (role === 'body') {
-    return colors.terrainColors.terrain;
-  }
-
-  return colors.terrainColors[role];
+function PartFilament(
+  role: ModelPartRole,
+  project: ModelProjectConfig,
+): Filament {
+  return project.palette[role === 'body' ? 'terrain' : role];
 }
 
 /**
@@ -263,9 +257,12 @@ export class ModelGeneratorService {
       builtParts = assembled.map((part) => {
         this.CheckPart(part.role, part.solid);
 
+        const filament = PartFilament(part.role, project);
+
         return {
           role: part.role,
-          color: PartColor(part.role, project),
+          color: filament.hex,
+          name: `${partNames[part.role]} - ${FilamentLabel(filament)}`,
           mesh: ToSolidMesh(part.solid),
         };
       });
@@ -396,7 +393,7 @@ export class ModelGeneratorService {
     );
     const threeMf = EncodeThreeMf(
       builtParts.map((part) => ({
-        name: partNames[part.role],
+        name: part.name,
         color: part.color,
         vertProperties: part.mesh.vertProperties,
         triVerts: part.mesh.triVerts,
@@ -461,23 +458,29 @@ export class ModelGeneratorService {
   private ValidatePayload(payload: GenerateModelPayload): void {
     const project = payload?.project;
     const colors = project?.colors;
-    const terrainColors: Record<string, unknown> = colors?.terrainColors ?? {};
-    const colorsValid =
-      typeof colors?.routeColor === 'string' &&
-      hexColorPattern.test(colors.routeColor) &&
-      terrainTypes.every(
-        (type) =>
-          typeof terrainColors[type] === 'string' &&
-          hexColorPattern.test(terrainColors[type]),
-      ) &&
-      (colorLimits as readonly unknown[]).includes(colors.maxColors);
+    const palette: Partial<Record<string, Partial<Filament>>> =
+      project?.palette ?? {};
 
-    // With buildings on, a layer and a building color are required; off means no layer
+    // Every slot needs its catalog filament: the same id, the project's material, a hex color
+    const colorsValid =
+      (filamentMaterials as readonly unknown[]).includes(colors?.material) &&
+      (colorLimits as readonly unknown[]).includes(colors.maxColors) &&
+      colorSlots.every((slot) => {
+        const filament = palette[slot];
+
+        return (
+          typeof filament?.id === 'string' &&
+          filament.id === colors.filaments?.[slot] &&
+          filament.material === colors.material &&
+          typeof filament.hex === 'string' &&
+          hexColorPattern.test(filament.hex)
+        );
+      });
+
+    // With buildings on, a layer is required; off means no layer
     const buildingsValid =
       project?.buildings?.enabled === true
-        ? IsBuildingLayerRef(payload.buildings) &&
-          typeof colors?.buildingColor === 'string' &&
-          hexColorPattern.test(colors.buildingColor)
+        ? IsBuildingLayerRef(payload.buildings)
         : project?.buildings?.enabled === false &&
           (payload.buildings === null || payload.buildings === undefined);
     const valid =

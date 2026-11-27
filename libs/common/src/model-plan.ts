@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import {
   generationLimits,
-  terrainTypes,
   type ProjectArea,
   type ProjectBuildingSettings,
   type ProjectColors,
   type ProjectFrame,
   type ProjectRouteSettings,
   type ProjectTerrainSettings,
+  type SlotPalette,
 } from '@app/contracts';
+import { FilamentLabel } from './filament-label.js';
+import { PrintSlots } from './print-colors.js';
 
 /**
  * Bump when the mesh pipeline changes output for the same settings.
@@ -16,8 +18,9 @@ import {
  * 4: route cleanup scales with the route width; finer footprint simplify.
  * 5: buildings part.
  * 6: hairline gap between parts; sliver pieces dropped.
+ * 7: part colors and 3MF part names come from catalog filaments.
  */
-export const modelPipelineVersion = 6;
+export const modelPipelineVersion = 7;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -50,10 +53,11 @@ export function PlanGridResolution(input: {
 
 /**
  * Short stable hash of the settings that affect the generated files.
- * Route, building and the six terrain colors count (they are written into
- * the 3MF); the base color and the color limit do not (they do not change
- * the print). The building color counts only while buildings are on. The
- * OSM data itself is not part of the hash.
+ * The material and the filament of every printed slot count (id, hex and
+ * name are written into the 3MF), so a catalog edit marks models outdated.
+ * The base filament and the color limit do not (they do not change the
+ * print). The building filament counts only while buildings are on. The OSM
+ * data itself is not part of the hash.
  */
 export function ComputeModelConfigHash(project: {
   area: ProjectArea;
@@ -62,8 +66,9 @@ export function ComputeModelConfigHash(project: {
   route: ProjectRouteSettings;
   buildings: ProjectBuildingSettings;
   colors: ProjectColors;
+  palette: SlotPalette;
 }): string {
-  const { area, frame, terrain, route, buildings, colors } = project;
+  const { area, frame, terrain, route, buildings, colors, palette } = project;
 
   // Fixed key order so the hash does not depend on how the record was built
   const canonical = JSON.stringify({
@@ -78,13 +83,14 @@ export function ComputeModelConfigHash(project: {
       terrain.cellMm,
     ],
     route: [route.widthMm, route.heightMm],
-    buildings: buildings.enabled
-      ? [true, colors.buildingColor.toLowerCase()]
-      : [false],
-    colors: [
-      colors.routeColor.toLowerCase(),
-      ...terrainTypes.map((type) => colors.terrainColors[type].toLowerCase()),
-    ],
+    buildings: [buildings.enabled],
+    material: colors.material,
+    filaments: PrintSlots(buildings).map((slot) => [
+      slot,
+      palette[slot].id,
+      palette[slot].hex.toLowerCase(),
+      FilamentLabel(palette[slot]),
+    ]),
   });
 
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16);

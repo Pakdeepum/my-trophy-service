@@ -3,12 +3,26 @@ import path from 'node:path';
 import { RpcException } from '@nestjs/microservices';
 import type { StorageService } from '@app/common';
 import type { GpxFileRecord, ProjectRecord } from '@app/contracts';
+import { ParseFilaments } from '../filaments/filament-catalog.js';
+import type { FilamentsService } from '../filaments/filaments.service.js';
 import type { Repository } from '../persistence/repository.js';
+import { DefaultSlotFilaments } from './project-defaults.js';
 import { ProjectsService } from './projects.service.js';
 
 const sampleGpx = readFileSync(
   path.join(process.cwd(), 'test', 'fixtures', 'sample.gpx'),
 );
+const seedFilaments = ParseFilaments(
+  JSON.parse(
+    readFileSync(path.join(process.cwd(), 'seed', 'filaments.json'), 'utf8'),
+  ),
+).filaments;
+const filamentsService = {
+  Catalog: () =>
+    Promise.resolve(
+      new Map(seedFilaments.map((filament) => [filament.id, filament])),
+    ),
+} as unknown as FilamentsService;
 const storedPath = 'gpx/0b6e3b4a-1111-4222-8333-944455556666.gpx';
 
 /**
@@ -100,7 +114,7 @@ describe('ProjectsService', () => {
       },
     } as unknown as StorageService;
 
-    service = new ProjectsService(projects, gpxFiles, storage);
+    service = new ProjectsService(projects, gpxFiles, storage, filamentsService);
   });
 
   it('creates a GPX record and a project with defaults', async () => {
@@ -245,17 +259,18 @@ describe('ProjectsService', () => {
     });
 
     expect(loaded.buildings).toEqual({ enabled: true });
-    expect(loaded.colors.buildingColor).toBe('#e0e0e0');
+    expect(loaded.colors.filaments).toEqual(DefaultSlotFilaments('pla'));
     expect(loaded.colors.maxColors).toBe(4);
+    expect(loaded.palette.buildings.id).toBe('bambu-pla-basic-light-gray');
     expect(listed.buildings).toEqual({ enabled: true });
     expect(updated.buildings).toEqual({ enabled: false });
     expect(projects.rows[0].buildings).toEqual({ enabled: false });
-    expect(projects.rows[0].colors.buildingColor).toBe('#e0e0e0');
-    expect(projects.rows[0].colors.terrainColors.forest).toBe('#c9b38f');
-    expect(projects.rows[0].colors.maxColors).toBe(4);
+    expect(projects.rows[0].colors.filaments).toEqual(
+      DefaultSlotFilaments('pla'),
+    );
   });
 
-  it('starts new projects with buildings off', async () => {
+  it('starts new projects with buildings off and returns the palette and config hash', async () => {
     const view = await service.CreateFromGpx({
       originalName: 'moat.gpx',
       storedPath,
@@ -264,6 +279,66 @@ describe('ProjectsService', () => {
 
     expect(view.buildings).toEqual({ enabled: false });
     expect(projects.rows[0].buildings).toEqual({ enabled: false });
+    expect(view.palette.water.hex).toBe('#0056b8');
+    expect(view.configHash).toHaveLength(16);
+  });
+
+  it('changes the config hash with a printed filament, not with the base', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const base = await service.Update({
+      id: view.id,
+      changes: { colors: { filaments: { base: 'bambu-pla-basic-dark-gray' } } },
+    });
+    const route = await service.Update({
+      id: view.id,
+      changes: { colors: { filaments: { route: 'bambu-pla-basic-orange' } } },
+    });
+
+    expect(base.configHash).toBe(view.configHash);
+    expect(route.configHash).not.toBe(view.configHash);
+  });
+
+  it('rejects a filament of another material with INVALID_PAYLOAD', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    await expect(
+      service.Update({
+        id: view.id,
+        changes: { colors: { filaments: { water: 'bambu-petg-hf-blue' } } },
+      }),
+    ).rejects.toMatchObject({
+      error: {
+        code: 'INVALID_PAYLOAD',
+        details: { slot: 'water', filamentId: 'bambu-petg-hf-blue' },
+      },
+    });
+  });
+
+  it('moves every slot to PETG when the material changes', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const updated = await service.Update({
+      id: view.id,
+      changes: { colors: { material: 'petg' } },
+    });
+
+    expect(updated.colors.material).toBe('petg');
+    expect(
+      Object.values(updated.palette).every(
+        (filament) => filament.material === 'petg',
+      ),
+    ).toBe(true);
   });
 
   it('rejects a color change over the limit with TOO_MANY_COLORS', async () => {
@@ -275,13 +350,15 @@ describe('ProjectsService', () => {
 
     await service.Update({
       id: view.id,
-      changes: { colors: { terrainColors: { forest: '#2e7d32' } } },
+      changes: {
+        colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } },
+      },
     });
 
     await expect(
       service.Update({
         id: view.id,
-        changes: { colors: { terrainColors: { urban: '#9e9e9e' } } },
+        changes: { colors: { filaments: { urban: 'bambu-pla-basic-gray' } } },
       }),
     ).rejects.toMatchObject({
       error: {
@@ -289,20 +366,22 @@ describe('ProjectsService', () => {
         details: { colorCount: 5, maxColors: 4 },
       },
     });
-    expect(projects.rows[0].colors.terrainColors.urban).toBe('#c9b38f');
+    expect(projects.rows[0].colors.filaments.urban).toBe(
+      'bambu-pla-basic-beige',
+    );
 
     const updated = await service.Update({
       id: view.id,
       changes: {
-        colors: { terrainColors: { urban: '#9e9e9e' }, maxColors: 7 },
+        colors: { filaments: { urban: 'bambu-pla-basic-gray' }, maxColors: 7 },
       },
     });
 
-    expect(updated.colors.terrainColors.urban).toBe('#9e9e9e');
+    expect(updated.colors.filaments.urban).toBe('bambu-pla-basic-gray');
     expect(updated.colors.maxColors).toBe(7);
   });
 
-  it('rejects turning buildings on when their color goes over the limit', async () => {
+  it('rejects turning buildings on when their filament goes over the limit', async () => {
     const view = await service.CreateFromGpx({
       originalName: 'moat.gpx',
       storedPath,
@@ -311,7 +390,9 @@ describe('ProjectsService', () => {
 
     await service.Update({
       id: view.id,
-      changes: { colors: { terrainColors: { forest: '#2e7d32' } } },
+      changes: {
+        colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } },
+      },
     });
 
     await expect(
@@ -322,7 +403,7 @@ describe('ProjectsService', () => {
       id: view.id,
       changes: {
         buildings: { enabled: true },
-        colors: { buildingColor: '#2e7d32' },
+        colors: { filaments: { buildings: 'bambu-pla-basic-mistletoe-green' } },
       },
     });
 

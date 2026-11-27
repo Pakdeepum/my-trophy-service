@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ResolveFromCwd } from '@app/common';
 import type { GpxFileRecord, ModelRecord, ProjectRecord } from '@app/contracts';
+import { JsonFilamentRepository } from './filament-repository.js';
 import { JsonFileRepository } from './json-file-repository.js';
 import { repositoryTokens } from './repository-tokens.js';
 import { JsonWordingRepository } from './wording-repository.js';
@@ -51,12 +52,19 @@ function DbFile(configService: ConfigService, fileName: string): string {
       useFactory: (configService: ConfigService) =>
         new JsonWordingRepository(DbFile(configService, 'wordings.json')),
     },
+    {
+      provide: repositoryTokens.filament,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) =>
+        new JsonFilamentRepository(DbFile(configService, 'filaments.json')),
+    },
   ],
   exports: [
     repositoryTokens.project,
     repositoryTokens.gpxFile,
     repositoryTokens.model,
     repositoryTokens.wording,
+    repositoryTokens.filament,
   ],
 })
 export class PersistenceModule {}
