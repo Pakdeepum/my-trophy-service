@@ -25,6 +25,7 @@ function Road(id: number, roadClass: RoadClass, y: number, x0: number, x1: numbe
   return {
     osmId: `way/${id}`,
     roadClass,
+    bridge: false,
     coordinates: [
       LocalMetersToLonLat([x0, y], center),
       LocalMetersToLonLat([x1, y], center),
@@ -37,14 +38,16 @@ function Road(id: number, roadClass: RoadClass, y: number, x0: number, x1: numbe
  */
 function Osm(roads: OsmRoad[]): StoredOsmData {
   return {
-    version: 2,
+    version: 3,
     queryId: 'q'.repeat(32),
     bbox: [98, 18, 99, 19],
     minPerimeterM: null,
     roadClasses: ['motorway', 'primary', 'tertiary'],
+    waterwayClasses: [],
     fetchedAt: '2026-11-27T00:00:00.000Z',
     buildings: [],
     roads,
+    waterways: [],
   };
 }
 
@@ -66,11 +69,11 @@ describe('BuildRoadLayer', () => {
     });
 
     expect(layer.features.map((feature) => feature.properties)).toEqual([
-      { osmId: 'way/2', roadClass: 'motorway' },
-      { osmId: 'way/1', roadClass: 'tertiary' },
+      { osmId: 'way/2', roadClass: 'motorway', bridge: false },
+      { osmId: 'way/1', roadClass: 'tertiary', bridge: false },
     ]);
     expect(layer.meta).toMatchObject({
-      version: 2,
+      version: 3,
       keptCount: 2,
       droppedShortCount: 1,
       droppedLimitCount: 0,

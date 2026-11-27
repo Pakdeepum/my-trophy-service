@@ -47,7 +47,13 @@ function Building(
     rings.push(SquareRing(x, y, holeSide).reverse());
   }
 
-  return { osmId: `way/${id}`, rings, heightM: 9, heightSource: 'levels' };
+  return {
+    osmId: `way/${id}`,
+    rings,
+    heightM: 9,
+    heightSource: 'levels',
+    tags: {},
+  };
 }
 
 /**
@@ -68,14 +74,16 @@ function Area(sizeMeters: number, sizeMm: 100 | 150 | 200): BuildingLayerArea {
  */
 function Osm(buildings: OsmBuilding[]): StoredOsmData {
   return {
-    version: 2,
+    version: 3,
     queryId: 'q'.repeat(32),
     bbox: [98, 18, 99, 19],
     minPerimeterM: 0,
     roadClasses: [],
+    waterwayClasses: [],
     fetchedAt: '2026-11-27T00:00:00.000Z',
     buildings,
     roads: [],
+    waterways: [],
   };
 }
 

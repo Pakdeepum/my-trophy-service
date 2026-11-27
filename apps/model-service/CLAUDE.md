@@ -4,9 +4,9 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 ## Message pattern
 
-- `model.generate { modelId, project: { projectId, area, frame, terrain, route, buildings, roads, colors, palette }, grid: BuildGridResult, route: RouteFileRef, buildings: BuildingLayerRef | null, roads: RoadLayerRef | null }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
+- `model.generate { modelId, project: { projectId, area, frame, terrain, route, buildings, roads, colors, palette }, grid: BuildGridResult, route: RouteFileRef, buildings: BuildingLayerRef | null, roads: RoadLayerRef | null, waterways: WaterwayLayerRef }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
   - `palette` holds the catalog filament of every color slot. Each must have the slot's id, the project's material and a hex color.
-  - With `project.buildings.enabled`, `buildings` must be a layer ref; with it off, null. The same for `roads`.
+  - With `project.buildings.enabled`, `buildings` must be a layer ref; with it off, null. The same for `roads`. `waterways` is always a layer ref (it may have no features).
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
@@ -16,6 +16,16 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 - Always use `DecomposeSection` (2D) and `DecomposeSolid` (3D), never `.decompose()`.
 - Up to `nativeDecomposeMaxPieces` (1000) pieces they call the native `decompose()`, so normal models keep the same output.
 - More pieces: `DecomposeSection` builds the pieces from `toPolygons()` (outlines counter-clockwise, each hole to the smallest outline around it); `DecomposeSolid` groups the mesh triangles by shared vertices (union-find, merge pairs included) and builds one manifold per group from its mesh.
+
+## Implemented (D3, waterways and bridges)
+
+- **Waterways** (`waterways/waterway-layer-reader.ts`): `ReadWaterwayLayer` checks the version (1), the id, the count, the area, shape and size, and every feature (`river` or `canal`). `ProjectWaterwaysMm` projects the pieces like the roads. `BuildWaterwayFootprint` strokes rivers 1.0 mm and canals 0.8 mm wide (`waterwayLimits.widthMm`).
+- **Water region:** the cleaned WorldCover water region (`BuildRegionSection`) unioned with the waterway footprint, before `CleanLevelStrips`. So the water cap exists even when WorldCover has no water, and rivers print in every model: as their own part, or as a groove in "Terrain + Water" when water shares the terrain filament. Rivers are not flattened (`FlattenWater` works on the grid labels only).
+- **Line footprint** (`roads/road-footprint.ts`): `BuildLineFootprint(lines[{ points, widthMm }], outline, cleanupWidthMm)` is the stroke, closing, clip, opening and simplify that roads used; `BuildRoadFootprint`, `BuildBridgeFootprint` and `BuildWaterwayFootprint` call it.
+- **Bridges:** road layer version 3 has `bridge` on every feature (`ReadRoadLayer` rejects version 2). `BuildBridgeFootprint` strokes the bridge pieces, each lengthened 0.5 mm at both ends (`ExtendLineEnds`, `waterwayLimits.bridgeExtendMm`), so the deck reaches over the water edge. Bridges print flush (level 0), in the road filament.
+- **Level strips:** `CleanLevelStrips` takes `{ water, roads, bridges }`. Bridges are cut back from the route core and opened first; then water and roads are cut back from the route core and from the bridges, then opened. The bridges join the closing union of step 2, and are finished like the roads.
+- **Road claim:** the road cap (−0.1 mm) and the bridge cap (flush) are built separately and their cutters and clearances unioned into one `roads` claim (`ClaimCaps`), so they stay one part. Buildings are also cleared from the bridges.
+- `stats.waterwayCount`: waterway pieces when the model has a water member (0 otherwise). The OSM attribution line is added when there is a buildings or roads part or any waterway.
 
 ## Implemented (D2, minor roads)
 
@@ -96,7 +106,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 
 **Parts:** (before D1) claims were `[color caps…, roads, buildings, route]`, so the priority was route > buildings > roads > color caps > body. Every part is checked on its own first (`CheckPart`), then `parts/part-merge.ts` (`MergePartsByFilament`) joins parts that share a filament with `Manifold.compose` (they are disjoint, so no union). Parts come out in `modelPartOrder`; a merged part takes the first role of its members and lists them all in `members`.
 
-**Export:** the attribution names OSM (buildings and roads) only when there is a buildings or roads part (ESA WorldCover always since D1).
+**Export:** the attribution names OSM (buildings, roads and, since D3, waterways) only when the model prints OSM data (ESA WorldCover always since D1).
 
 ## Implemented (P4.5, buildings)
 

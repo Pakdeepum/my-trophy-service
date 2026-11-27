@@ -141,7 +141,8 @@ export const modelPartOrder: readonly ModelPartRole[] = [
  * - `minLengthMm`: shorter pieces (inside the outline) are dropped.
  * - `maxTotalVertices`: the most important roads are kept up to this cap.
  * Roads print as an inlay `landCoverGeometry.capDepthMm` thick, recessed
- * `landCoverGeometry.levelMm.roads`.
+ * `landCoverGeometry.levelMm.roads`; bridges print flush (see
+ * `waterwayLimits.bridgeExtendMm`). Roads in a tunnel or culvert are left out.
  */
 export const roadLimits = {
   widthMm: {
@@ -161,6 +162,34 @@ export const roadLimits = {
   simplifyMm: 0.2,
   minLengthMm: 2,
   maxTotalVertices: 100_000,
+} as const;
+
+/**
+ * OSM waterways (rivers and canals), printed as part of the water region.
+ * - `widthMm`: printed width per class.
+ * - `maxMetersPerMm`: a class is asked for only when the area is at most
+ *   this much ground per mm of print (rivers 40 / 60 / 80 km, canals 10 /
+ *   15 / 20 km at 100 / 150 / 200 mm). Wider areas get no waterways.
+ * - `simplifyMm`: Douglas-Peucker tolerance at print scale.
+ * - `minLengthMm`: shorter pieces (inside the outline) are dropped.
+ * - `maxTotalVertices`: rivers first, then the longest, up to this cap.
+ * - `bridgeExtendMm`: a road bridge (OSM `bridge`, any value but `no`)
+ *   prints flush with the terrain, not recessed; it is lengthened this much
+ *   at each end, so its deck reaches over the water edge.
+ */
+export const waterwayLimits = {
+  widthMm: {
+    river: 1,
+    canal: 0.8,
+  },
+  maxMetersPerMm: {
+    river: 400,
+    canal: 100,
+  },
+  simplifyMm: 0.2,
+  minLengthMm: 2,
+  maxTotalVertices: 50_000,
+  bridgeExtendMm: 0.5,
 } as const;
 
 /**

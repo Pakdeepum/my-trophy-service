@@ -1,6 +1,11 @@
 import type { LonLat } from '@app/contracts';
 import { RingArea } from './footprint-geometry.js';
-import { AssembleRings, ParseOverpassBuildings } from './osm-parser.js';
+import {
+  AssembleRings,
+  ParseOverpassBuildings,
+  ParseOverpassRoads,
+  ParseOverpassWaterways,
+} from './osm-parser.js';
 
 /**
  * Overpass geometry from [lon, lat] points.
@@ -44,6 +49,31 @@ describe('ParseOverpassBuildings', () => {
     });
     expect(building.rings).toHaveLength(1);
     expect(building.rings[0]).toHaveLength(5);
+  });
+
+  it('keeps only the prominence tags', () => {
+    const [building] = ParseOverpassBuildings({
+      elements: [
+        {
+          type: 'way',
+          id: 5,
+          tags: {
+            building: 'temple',
+            name: 'Wat Chedi Luang',
+            wikidata: 'Q1',
+            'addr:street': 'Phra Pokklao',
+            source: 'survey',
+          },
+          geometry: Geometry(square),
+        },
+      ],
+    });
+
+    expect(building.tags).toEqual({
+      building: 'temple',
+      name: 'Wat Chedi Luang',
+      wikidata: 'Q1',
+    });
   });
 
   it('turns a clockwise way counter-clockwise', () => {
@@ -168,6 +198,102 @@ describe('ParseOverpassBuildings', () => {
     expect(buildings.map((building) => building.osmId)).toEqual([
       'relation/20',
       'relation/20',
+    ]);
+  });
+});
+
+describe('ParseOverpassRoads', () => {
+  it('marks bridges and leaves out tunnels and culverts', () => {
+    const line = Geometry([
+      [0, 0],
+      [0.01, 0],
+    ]);
+    const roads = ParseOverpassRoads(
+      {
+        elements: [
+          { type: 'way', id: 1, tags: { highway: 'primary' }, geometry: line },
+          {
+            type: 'way',
+            id: 2,
+            tags: { highway: 'primary', bridge: 'viaduct' },
+            geometry: line,
+          },
+          {
+            type: 'way',
+            id: 3,
+            tags: { highway: 'primary', bridge: 'no' },
+            geometry: line,
+          },
+          {
+            type: 'way',
+            id: 4,
+            tags: { highway: 'primary', tunnel: 'yes' },
+            geometry: line,
+          },
+          {
+            type: 'way',
+            id: 5,
+            tags: { highway: 'primary', tunnel: 'culvert' },
+            geometry: line,
+          },
+          {
+            type: 'way',
+            id: 6,
+            tags: { highway: 'primary', tunnel: 'building_passage' },
+            geometry: line,
+          },
+        ],
+      },
+      ['primary'],
+    );
+
+    expect(roads.map((road) => [road.osmId, road.bridge])).toEqual([
+      ['way/1', false],
+      ['way/2', true],
+      ['way/3', false],
+      ['way/6', false],
+    ]);
+  });
+});
+
+describe('ParseOverpassWaterways', () => {
+  it('keeps the asked classes and leaves out culverts', () => {
+    const line = Geometry([
+      [0, 0],
+      [0.01, 0],
+    ]);
+    const waterways = ParseOverpassWaterways(
+      {
+        elements: [
+          { type: 'way', id: 1, tags: { waterway: 'river' }, geometry: line },
+          { type: 'way', id: 2, tags: { waterway: 'canal' }, geometry: line },
+          { type: 'way', id: 3, tags: { waterway: 'stream' }, geometry: line },
+          {
+            type: 'way',
+            id: 4,
+            tags: { waterway: 'river', tunnel: 'culvert' },
+            geometry: line,
+          },
+          {
+            type: 'way',
+            id: 5,
+            tags: { waterway: 'canal' },
+            geometry: Geometry([[0, 0]]),
+          },
+        ],
+      },
+      ['river'],
+    );
+
+    expect(waterways).toEqual([
+      {
+        osmId: 'way/1',
+        waterwayClass: 'river',
+        coordinates: [
+          [0, 0],
+          [0.01, 0],
+        ],
+      },
     ]);
   });
 });

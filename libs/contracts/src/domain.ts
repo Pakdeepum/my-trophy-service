@@ -88,6 +88,14 @@ export const minorRoadStatuses = ['included', 'tooCoarse', 'tooDense'] as const;
 export type MinorRoadStatus = (typeof minorRoadStatuses)[number];
 
 /**
+ * OSM waterway classes (`waterway=*`) printed into the water region, most
+ * important first. Streams, ditches and drains are left out.
+ */
+export const waterwayClasses = ['river', 'canal'] as const;
+
+export type WaterwayClass = (typeof waterwayClasses)[number];
+
+/**
  * Tie-break order of terrain types (higher wins): water first, then snow,
  * urban, forest, green, and the default terrain last. Used when WorldCover is
  * resampled and when color regions are cleaned up.

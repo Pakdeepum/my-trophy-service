@@ -1,4 +1,11 @@
-import type { LonLat, OsmBuilding, OsmRoad, RoadClass } from '@app/contracts';
+import type {
+  LonLat,
+  OsmBuilding,
+  OsmRoad,
+  OsmWaterway,
+  RoadClass,
+  WaterwayClass,
+} from '@app/contracts';
 import {
   OpenRing,
   OrientRing,
@@ -45,6 +52,65 @@ export interface OverpassResponse {
 }
 
 const excludedBuildingValues = new Set(['no', 'roof']);
+
+/**
+ * `tunnel` values of ways that run underground (left out).
+ */
+const tunnelValues = new Set(['yes', 'culvert']);
+
+/**
+ * OSM tags kept per building: the ones that tell how prominent it is
+ * (landmarks mode).
+ */
+export const buildingTagKeys = [
+  'name',
+  'wikidata',
+  'wikipedia',
+  'historic',
+  'tourism',
+  'amenity',
+  'building',
+  'man_made',
+  'shop',
+  'leisure',
+] as const;
+
+/**
+ * The `buildingTagKeys` subset of a tag set.
+ */
+function BuildingTags(
+  tags: Record<string, string> | undefined,
+): Record<string, string> {
+  const kept: Record<string, string> = {};
+
+  for (const key of buildingTagKeys) {
+    const value = tags?.[key];
+
+    if (typeof value === 'string') {
+      kept[key] = value;
+    }
+  }
+
+  return kept;
+}
+
+/**
+ * True for a way in a tunnel or culvert.
+ */
+function IsTunnel(tags: Record<string, string> | undefined): boolean {
+  const value = tags?.tunnel;
+
+  return typeof value === 'string' && tunnelValues.has(value);
+}
+
+/**
+ * True for a bridge: any OSM `bridge` value except `no`.
+ */
+function IsBridge(tags: Record<string, string> | undefined): boolean {
+  const value = tags?.bridge;
+
+  return typeof value === 'string' && value !== 'no';
+}
 
 /**
  * True for a building tag that should print (not `building=no` or an open `roof`).
@@ -177,6 +243,7 @@ function ParseRelation(element: OverpassElement): {
   const outers = AssembleRings(outerPieces);
   const inners = AssembleRings(innerPieces);
   const height = ResolveBuildingHeight(element.tags ?? {});
+  const tags = BuildingTags(element.tags);
   const buildings = outers.map((outer): OsmBuilding => {
     const holes = inners.filter((inner) => PointInRing(inner[0], outer));
 
@@ -187,6 +254,7 @@ function ParseRelation(element: OverpassElement): {
         ...holes.map((hole) => CloseRing(OrientRing(hole, false))),
       ],
       ...height,
+      tags,
     };
   });
 
@@ -217,13 +285,14 @@ function ParseWay(element: OverpassElement): OsmBuilding | null {
     osmId: `way/${element.id}`,
     rings: [CloseRing(OrientRing(ring, true))],
     ...ResolveBuildingHeight(element.tags ?? {}),
+    tags: BuildingTags(element.tags),
   };
 }
 
 /**
  * Turn an Overpass `out geom` answer into roads: `highway` ways of the
- * given classes with at least 2 points. `_link` roads and other classes are
- * left out.
+ * given classes with at least 2 points. `_link` roads, other classes and
+ * roads in a tunnel or culvert are left out; bridges are marked.
  */
 export function ParseOverpassRoads(
   response: OverpassResponse,
@@ -240,7 +309,8 @@ export function ParseOverpassRoads(
       element?.type !== 'way' ||
       typeof element.id !== 'number' ||
       typeof highway !== 'string' ||
-      !wanted.includes(highway)
+      !wanted.includes(highway) ||
+      IsTunnel(element.tags)
     ) {
       continue;
     }
@@ -251,12 +321,53 @@ export function ParseOverpassRoads(
       roads.push({
         osmId: `way/${element.id}`,
         roadClass: highway as RoadClass,
+        bridge: IsBridge(element.tags),
         coordinates,
       });
     }
   }
 
   return roads;
+}
+
+/**
+ * Turn an Overpass `out geom` answer into waterways: `waterway` ways of the
+ * given classes with at least 2 points. Other classes and waterways in a
+ * tunnel or culvert are left out.
+ */
+export function ParseOverpassWaterways(
+  response: OverpassResponse,
+  classes: readonly WaterwayClass[],
+): OsmWaterway[] {
+  const wanted: readonly string[] = classes;
+  const waterways: OsmWaterway[] = [];
+
+  for (const item of response.elements ?? []) {
+    const element = item as OverpassElement | null;
+    const waterway = element?.tags?.waterway;
+
+    if (
+      element?.type !== 'way' ||
+      typeof element.id !== 'number' ||
+      typeof waterway !== 'string' ||
+      !wanted.includes(waterway) ||
+      IsTunnel(element.tags)
+    ) {
+      continue;
+    }
+
+    const coordinates = ToLonLat(element.geometry);
+
+    if (coordinates && coordinates.length >= 2) {
+      waterways.push({
+        osmId: `way/${element.id}`,
+        waterwayClass: waterway as WaterwayClass,
+        coordinates,
+      });
+    }
+  }
+
+  return waterways;
 }
 
 /**

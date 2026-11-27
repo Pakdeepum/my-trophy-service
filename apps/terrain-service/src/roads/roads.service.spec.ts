@@ -125,6 +125,7 @@ describe('RoadsService', () => {
     expect(layer.features[0].properties).toEqual({
       osmId: 'way/8',
       roadClass: 'primary',
+      bridge: false,
     });
   });
 

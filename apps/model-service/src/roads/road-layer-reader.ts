@@ -23,17 +23,19 @@ const layerIdPattern = /^[0-9a-f]{32}$/;
 const areaTolerance = 1e-9;
 
 /**
- * One road piece on the model: its class and its points in mm.
+ * One road piece on the model: its class, whether it is a bridge, and its
+ * points in mm.
  */
 export interface RoadMm {
   roadClass: RoadClass;
+  bridge: boolean;
   points: PlanePoint[];
 }
 
 /**
  * True for a [lon, lat] pair of finite numbers in range.
  */
-function IsLonLat(value: unknown): value is LonLat {
+export function IsLonLat(value: unknown): value is LonLat {
   return (
     Array.isArray(value) &&
     value.length === 2 &&
@@ -48,7 +50,7 @@ function IsLonLat(value: unknown): value is LonLat {
 
 /**
  * True for a stored road feature: a LineString of at least 2 [lon, lat]
- * points and a known class.
+ * points, a known class and a bridge flag.
  */
 function IsRoadFeature(value: unknown): value is RoadFeature {
   const feature = value as RoadFeature | undefined;
@@ -60,7 +62,8 @@ function IsRoadFeature(value: unknown): value is RoadFeature {
     Array.isArray(feature.geometry.coordinates) &&
     feature.geometry.coordinates.length >= 2 &&
     feature.geometry.coordinates.every(IsLonLat) &&
-    classes.includes(feature.properties?.roadClass)
+    classes.includes(feature.properties?.roadClass) &&
+    typeof feature.properties.bridge === 'boolean'
   );
 }
 
@@ -117,7 +120,7 @@ export async function ReadRoadLayer(
   const statuses: readonly unknown[] = minorRoadStatuses;
   const valid =
     layer?.type === 'FeatureCollection' &&
-    meta?.version === 2 &&
+    meta?.version === 3 &&
     meta.layerId === ref.layerId &&
     statuses.includes(meta.minorRoads) &&
     Array.isArray(layer.features) &&
@@ -152,6 +155,7 @@ export function ProjectRoadsMm(
 
   return features.map((feature) => ({
     roadClass: feature.properties.roadClass,
+    bridge: feature.properties.bridge,
     points: ToLocalMeters(feature.geometry.coordinates, origin).map(
       ([x, y]): PlanePoint => [x * scaleMmPerMeter, y * scaleMmPerMeter],
     ),

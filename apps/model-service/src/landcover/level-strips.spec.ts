@@ -78,7 +78,7 @@ describe('CleanLevelStrips', () => {
     const route = Route([-30, 0.1], [30, 0.1], 0.8);
     const cleaned = CleanLevelStrips(
       wasm,
-      { water: null, roads: Region(Rect(-30, -0.6, 30, 0.6)) },
+      { water: null, bridges: null, roads: Region(Rect(-30, -0.6, 30, 0.6)) },
       route,
       outline,
     );
@@ -92,7 +92,7 @@ describe('CleanLevelStrips', () => {
     const route = Route([-30, 0], [30, 0], 0.8);
     const cleaned = CleanLevelStrips(
       wasm,
-      { water: null, roads: Region(Rect(-30, -0.6, 30, 3)) },
+      { water: null, bridges: null, roads: Region(Rect(-30, -0.6, 30, 3)) },
       route,
       outline,
     );
@@ -113,6 +113,7 @@ describe('CleanLevelStrips', () => {
     const cleaned = CleanLevelStrips(
       wasm,
       {
+        bridges: null,
         water: Region(Rect(-30, -10, 30, 0.5)),
         roads: Region(Rect(-30, 1, 30, 2)),
       },
@@ -134,7 +135,7 @@ describe('CleanLevelStrips', () => {
   it('fills a terrain strip between a road and the frame edge', () => {
     const cleaned = CleanLevelStrips(
       wasm,
-      { water: null, roads: Region(Rect(-30, 48.9, 30, 49.7)) },
+      { water: null, bridges: null, roads: Region(Rect(-30, 48.9, 30, 49.7)) },
       null,
       outline,
     );
@@ -151,7 +152,7 @@ describe('CleanLevelStrips', () => {
     const route = Route([-30, 0], [30, 0], 0.8);
     const cleaned = CleanLevelStrips(
       wasm,
-      { water: null, roads: Region(Rect(-30, 0.8, 30, 2)) },
+      { water: null, bridges: null, roads: Region(Rect(-30, 0.8, 30, 2)) },
       route,
       outline,
     );
@@ -164,10 +165,61 @@ describe('CleanLevelStrips', () => {
     expect(MiddleBounds(roads).min[1]).toBeCloseTo(0.35, 2);
   });
 
+  it('lets a bridge deck span the water and cut the road under it', () => {
+    const cleaned = CleanLevelStrips(
+      wasm,
+      {
+        water: Region(Rect(-30, -5, 30, 5)),
+        roads: Region(Rect(-1, -20, 1, 20)),
+        bridges: Region(Rect(-1, -5.5, 1, 5.5)),
+      },
+      null,
+      outline,
+    );
+    const water = Keep(cleaned.water);
+    const roads = Keep(cleaned.roads);
+    const bridges = Keep(cleaned.bridges);
+
+    if (!water || !roads || !bridges) {
+      throw new Error('regions expected');
+    }
+
+    expect(bridges.area()).toBeCloseTo(2 * 11, 2);
+    // Plus the corner fillets the 0.8 mm fill adds where the deck meets the bank
+    expect(water.area()).toBeCloseTo(60 * 10 - 2 * 10, 0);
+    expect(roads.area()).toBeCloseTo(2 * 40 - 2 * 11, 2);
+    expect(Keep(water.intersect(bridges)).area()).toBeCloseTo(0, 6);
+    expect(Keep(roads.intersect(bridges)).area()).toBeCloseTo(0, 6);
+  });
+
+  it('cuts a bridge back from the route', () => {
+    const route = Route([-30, 0], [30, 0], 0.8);
+    const cleaned = CleanLevelStrips(
+      wasm,
+      {
+        water: Region(Rect(-30, -5, 30, 5)),
+        roads: null,
+        bridges: Region(Rect(-1, -5.5, 1, 5.5)),
+      },
+      route,
+      outline,
+    );
+    const bridges = Keep(cleaned.bridges);
+    Keep(cleaned.water);
+
+    if (!bridges) {
+      throw new Error('bridges expected');
+    }
+
+    expect(Keep(bridges.intersect(route)).area()).toBeLessThan(2 * 0.8);
+    expect(bridges.area()).toBeLessThan(2 * 11 - 2 * 0.6);
+  });
+
   it('leaves wide terrain between regions and drops small water pieces', () => {
     const cleaned = CleanLevelStrips(
       wasm,
       {
+        bridges: null,
         water: Region(Rect(-30, -10, 30, 0), Rect(40, 40, 41, 41)),
         roads: Region(Rect(-30, 2, 30, 3)),
       },

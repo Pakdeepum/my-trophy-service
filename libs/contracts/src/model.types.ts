@@ -1,5 +1,6 @@
 import type { BuildingLayerRef } from './building.types.js';
 import type { RoadLayerRef } from './road.types.js';
+import type { WaterwayLayerRef } from './waterway.types.js';
 import type { FrameShape, MinorRoadStatus } from './domain.js';
 import type {
   ModelFileFormat,
@@ -60,7 +61,8 @@ export interface ModelBase {
  * Facts about a generated model. Route fields exist from P4 on.
  * `buildingCount` is set only when buildings were on, `roadCount` and
  * `minorRoads` (from D2 on) only when roads were on (a road count of 0 means
- * none printed).
+ * none printed). `waterwayCount` (from D3 on) is the number of OSM river and
+ * canal pieces printed in the water region.
  */
 export interface ModelStats {
   shape: FrameShape;
@@ -79,6 +81,7 @@ export interface ModelStats {
   buildingCount?: number;
   roadCount?: number;
   minorRoads?: MinorRoadStatus;
+  waterwayCount?: number;
 }
 
 export type ModelStatus = 'ready' | 'failed';
@@ -119,6 +122,7 @@ export interface ModelProjectConfig {
 /**
  * TCP payload of `modelPatterns.generate`. `buildings` is the building layer
  * when buildings are on, else null; `roads` likewise for the roads.
+ * `waterways` is always there (rivers print in every model).
  */
 export interface GenerateModelPayload {
   modelId: string;
@@ -127,6 +131,7 @@ export interface GenerateModelPayload {
   route: RouteFileRef;
   buildings: BuildingLayerRef | null;
   roads: RoadLayerRef | null;
+  waterways: WaterwayLayerRef;
 }
 
 /**

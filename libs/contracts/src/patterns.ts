@@ -33,6 +33,7 @@ export const terrainPatterns = {
   buildGrid: 'terrain.buildGrid',
   buildBuildings: 'terrain.buildBuildings',
   buildRoads: 'terrain.buildRoads',
+  buildWaterways: 'terrain.buildWaterways',
 } as const;
 
 /**

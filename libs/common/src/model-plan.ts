@@ -28,8 +28,10 @@ import { PrintSlots } from './print-colors.js';
  *     water always its own region, 0.6 mm route ribbon, 7.4 mm minimum
  *     thickness.
  * 13: minor roads (unclassified, residential) on areas of 50 m/mm or less.
+ * 14: OSM rivers and canals in the water region, flush road bridges, no
+ *     road tunnels.
  */
-export const modelPipelineVersion = 13;
+export const modelPipelineVersion = 14;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

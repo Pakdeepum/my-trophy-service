@@ -190,14 +190,16 @@ describe('BuildingsService', () => {
   it('uses a stale cache when the refetch fails', async () => {
     const query = BuildOverpassQuery(payload);
     const stale: StoredOsmData = {
-      version: 2,
+      version: 3,
       queryId: query.queryId,
       bbox: query.bbox,
       minPerimeterM: query.minPerimeterM,
       roadClasses: query.roadClasses,
+      waterwayClasses: query.waterwayClasses,
       fetchedAt: '2000-01-01T00:00:00.000Z',
       buildings: [],
       roads: [],
+      waterways: [],
     };
 
     await storageService.WriteFile(

@@ -6,6 +6,7 @@ import type { StoredOsmData } from '@app/contracts';
 import {
   ParseOverpassBuildings,
   ParseOverpassRoads,
+  ParseOverpassWaterways,
   type OverpassResponse,
 } from './osm-parser.js';
 import type { OverpassQuery } from './overpass-query.js';
@@ -45,7 +46,8 @@ function IsTimeout(error: unknown): boolean {
 
 /**
  * Overpass gave no usable answer, retry included. Each caller turns it into
- * its own error code (BUILDINGS_UNAVAILABLE, ROADS_UNAVAILABLE).
+ * its own error code (BUILDINGS_UNAVAILABLE, ROADS_UNAVAILABLE,
+ * WATERWAYS_UNAVAILABLE).
  */
 export class OverpassUnavailableError extends Error {
   constructor(readonly reason: string) {
@@ -81,9 +83,9 @@ function ConfigNumber(
 }
 
 /**
- * Loads OSM buildings and major roads from the Overpass API with a disk cache
- * (the query's `cachePath`: `buildings/osm/<queryId>.json` or
- * `roads/osm/<queryId>.json`).
+ * Loads OSM buildings, roads and waterways from the Overpass API with a disk
+ * cache (the query's `cachePath`: `buildings/osm/<queryId>.json`,
+ * `roads/osm/<queryId>.json` or `waterways/osm/<queryId>.json`).
  *
  * Fair use: one request at a time per process, at least `minIntervalMs`
  * between starts, one shared download per query, cache for `cacheDays`, and
@@ -128,7 +130,8 @@ export class OverpassClientService {
 
   /**
    * OSM data of a query: fresh cache, else download. Parallel calls for the
-   * same query share one download (the buildings and the roads of one area).
+   * same query share one download (the buildings, roads and waterways of one
+   * area).
    * Throws OverpassUnavailableError when there is no answer and no cache.
    */
   GetOsm(query: OverpassQuery): Promise<StoredOsmData> {
@@ -176,20 +179,22 @@ export class OverpassClientService {
     }
 
     const stored: StoredOsmData = {
-      version: 2,
+      version: 3,
       queryId: query.queryId,
       bbox: query.bbox,
       minPerimeterM: query.minPerimeterM,
       roadClasses: query.roadClasses,
+      waterwayClasses: query.waterwayClasses,
       fetchedAt: new Date().toISOString(),
       buildings:
         query.minPerimeterM === null ? [] : ParseOverpassBuildings(response),
       roads: ParseOverpassRoads(response, query.roadClasses),
+      waterways: ParseOverpassWaterways(response, query.waterwayClasses),
     };
 
     await this.storageService.WriteFile(cachePath, JSON.stringify(stored));
     this.logger.log(
-      `Overpass ${query.queryId}: ${stored.buildings.length} buildings, ${stored.roads.length} roads`,
+      `Overpass ${query.queryId}: ${stored.buildings.length} buildings, ${stored.roads.length} roads, ${stored.waterways.length} waterways`,
     );
 
     return stored;
@@ -211,10 +216,11 @@ export class OverpassClientService {
         (await this.storageService.ReadFile(cachePath)).toString('utf8'),
       ) as StoredOsmData;
       const valid =
-        stored.version === 2 &&
+        stored.version === 3 &&
         stored.queryId === query.queryId &&
         Array.isArray(stored.buildings) &&
         Array.isArray(stored.roads) &&
+        Array.isArray(stored.waterways) &&
         Number.isFinite(Date.parse(stored.fetchedAt));
 
       return valid ? stored : null;

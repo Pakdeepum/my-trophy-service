@@ -1,6 +1,6 @@
 # terrain-service
 
-TCP microservice (port 4002). Builds the height grid and the land-cover class grid for an area, and the printable OSM building and road layers. Read `../../CLAUDE.md` and the root `CLAUDE.md` first.
+TCP microservice (port 4002). Builds the height grid and the land-cover class grid for an area, and the printable OSM building, road and waterway layers. Read `../../CLAUDE.md` and the root `CLAUDE.md` first.
 
 ## Message patterns
 
@@ -15,25 +15,35 @@ TCP microservice (port 4002). Builds the height grid and the land-cover class gr
   - Returns `RoadLayerRef`: `layerId`, `path` (`roads/layers/<layerId>.geojson`), `count`, `cached`.
   - Never returns the features over TCP. Only model-service reads the file.
   - With `withBuildings` and an area of 40 km or less, the roads come from the buildings query (the map has usually loaded it already). Otherwise a roads-only query is used.
+- `terrain.buildWaterways { centerLat, centerLon, sizeMeters, shape, sizeMm, withBuildings, withRoads }`
+  - Returns `WaterwayLayerRef`: `layerId`, `path` (`waterways/layers/<layerId>.geojson`), `count`, `cached`.
+  - Never returns the features over TCP. Only model-service reads the file.
+  - Query choice (`WaterwaysQueryFor`), so a generation makes one request: the buildings query (buildings on and 40 km or less), else the roads-only query (roads on), else a waterways-only query (`BuildWaterwaysOverpassQuery`, cached in `waterways/osm`).
+  - No class for the area (`WaterwayClassesFor` empty, above 400 m/mm): no request, an empty layer.
+  - Overpass failure: `WATERWAYS_UNAVAILABLE`.
 
 ## Buildings and roads (OSM via Overpass)
 
 Code in `src/buildings/`:
 - `overpass-query.ts`: Overpass QL with `out geom`.
-  - Buildings query (`BuildOverpassQuery`): building ways and building multipolygon relations (`building=no` and `building=roof` left out), plus the roads of the area's classes, so the roads need no second request. Cached in `buildings/osm`.
-  - Roads-only query (`BuildRoadsOverpassQuery`): `highway` ways of the road classes, no `_link` roads. Cached in `roads/osm`.
+  - Buildings query (`BuildOverpassQuery`): building ways and building multipolygon relations (`building=no` and `building=roof` left out), plus the roads and waterways of the area's classes, so they need no second request. Cached in `buildings/osm`.
+  - Roads-only query (`BuildRoadsOverpassQuery`): `highway` ways of the road classes, no `_link` roads, plus the waterways. Cached in `roads/osm`.
+  - Waterways-only query (`BuildWaterwaysOverpassQuery`): `waterway` ways only. Cached in `waterways/osm`.
+  - Roads and waterways in a tunnel or culvert (`tunnel=yes|culvert`) are left out on the server.
+  - Waterway classes (`WaterwayClassesFor`): `river` up to 400 m/mm, `canal` up to 100 m/mm (`waterwayLimits.maxMetersPerMm`). Streams, ditches and drains are never asked for.
   - Road classes (`RoadClassesFor`): only motorway, trunk and primary above 40 km; all 7 classes at 50 m/mm or less (`IncludesMinorRoads`: 5 / 7.5 / 10 km at 100 / 150 / 200 mm); otherwise the 5 major classes. The classes are in the query id, so a small area refetches once.
   - The bbox is the outline bbox snapped outward to 0.0025° (about 275 m), so small padding changes reuse the cache.
   - A server-side `length()` filter on building ways: pi × minimum width on the ground × 0.9, rounded down to a bucket {0, 10, 20, 40, 80, 160, 320, 640, 1280} m. A footprint whose hull is `w` wide has a perimeter of at least pi × w, so no printable building is dropped.
-  - `queryId` is a hash of the query version (2), the bbox, the bucket (null for roads-only) and the road classes.
+  - `queryId` is a hash of the query version (3), the bbox, the bucket (null for roads-only and waterways-only), the road classes and the waterway classes.
 - `overpass-client.service.ts` (`GetOsm`): fetch with fair use.
   - One request at a time per process, at least `OVERPASS_MIN_INTERVAL_MS` between starts. Parallel calls for one query (the buildings and the roads of one area) share one download.
   - `OVERPASS_TIMEOUT_MS` (60 s) is one budget for the whole download; the retry gets what is left.
   - One retry for HTTP 429/502/503/504 and network errors. A timeout is not retried. `Retry-After` over 5 s means no retry. The public server answers 502 when its queue is full.
   - HTTP 200 with a `remark` saying runtime error, timed out or out of memory is a failure and is never cached (Overpass sends partial data then).
-  - Answers over 64 MB fail. Errors throw `OverpassUnavailableError`; the buildings service maps it to `BUILDINGS_UNAVAILABLE`, the roads service to `ROADS_UNAVAILABLE`.
+  - Answers over 64 MB fail. Errors throw `OverpassUnavailableError`; the buildings service maps it to `BUILDINGS_UNAVAILABLE`, the roads service to `ROADS_UNAVAILABLE`, the waterways service to `WATERWAYS_UNAVAILABLE`.
+  - The cache is `StoredOsmData` version 3: `waterwayClasses` and `waterways` were added; older files count as a miss (refetched once).
   - Disk cache at the query's `cachePath` for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
-- `osm-parser.ts`: closed ways become polygons. Relation rings are joined from their member ways; each outer ring is its own building with the inner rings that start inside it. Outer rings counter-clockwise, holes clockwise. A way that is also an outer of a parsed relation is skipped. `ParseOverpassRoads` keeps `highway` ways of the asked classes.
+- `osm-parser.ts`: closed ways become polygons. Relation rings are joined from their member ways; each outer ring is its own building with the inner rings that start inside it. Outer rings counter-clockwise, holes clockwise. A way that is also an outer of a parsed relation is skipped. `ParseOverpassRoads` keeps `highway` ways of the asked classes, drops tunnels and culverts, and sets `bridge` for any `bridge` value but `no`. `ParseOverpassWaterways` keeps `waterway` ways of the asked classes (no culverts). Each building keeps a subset of its tags (`buildingTagKeys`: name, wikidata, wikipedia, historic, tourism, amenity, building, man_made, shop, leisure) for the landmarks mode.
 - `osm-height.ts`: `height` (m, ft, feet + inches, decimal comma, first of a `;` list), else `building:levels` × 3 m, else 6 m.
 - `footprint-geometry.ts`: ring area, orientation, Sutherland–Hodgman clip to the convex outline, convex hull, hull minimum width.
 - `building-layer.ts`: the printable layer. Simplify (0.05 mm at print scale), project to local meters, clip to the outline from `frame-outline.ts`, drop footprints under 0.8 mm wide or 1 mm² (fill such holes), keep the largest 5000 / 60k vertices, back to lon/lat (7 decimals). `layerId` hashes the area, the OSM fetch and the limits.
@@ -44,8 +54,12 @@ Code in `src/roads/`:
 - `road-layer.ts`:
   - `SelectRoadPieces`: keep the asked classes, simplify (0.2 mm at print scale), project to local meters, clip to the outline, drop pieces under 2 mm, then the density guard, then keep the most important class first (then the longest) up to 100k vertices.
   - Density guard: when the minor pieces (length × width) would cover more than 25 % of the outline (`minorCoverage`), all of them are dropped (`minorRoads: 'tooDense'`). Without minor classes asked for, `minorRoads` is `tooCoarse`; else `included`.
-  - `BuildRoadLayer`: the pieces back to lon/lat (7 decimals), layer version 2. `layerId` hashes the version, the area, the OSM fetch, the classes and the limits.
+  - `BuildRoadLayer`: the pieces back to lon/lat (7 decimals), layer version 3 (each feature has `bridge`). `layerId` hashes the version, the area, the OSM fetch, the classes and the limits.
 - `roads.service.ts`: validation, the query choice (`RoadsQueryFor`), cache reuse, one shared build per `layerId`.
+
+Code in `src/waterways/`:
+- `waterway-layer.ts`: keep the asked classes, simplify (0.2 mm at print scale), project to local meters, clip to the outline (`ClipPolylineToConvex`), drop pieces under 2 mm, keep rivers first (then the longest) up to 50k vertices, back to lon/lat (7 decimals). Layer version 1. Without OSM data the layer is empty (`fetchedAt` null).
+- `waterways.service.ts`: validation, the query choice (`WaterwaysQueryFor`), cache reuse, one shared build per `layerId`.
 
 Grids are written to `storage/grids`. Never return grid data over TCP.
 
@@ -96,4 +110,4 @@ Code in `src/landcover/`:
 
 - Terrain Tiles sources (see the AWS Terrain Tiles attribution doc).
 - ESA WorldCover, CC-BY 4.0.
-- OpenStreetMap buildings and roads, ODbL. Every building and road layer carries `meta.attribution`.
+- OpenStreetMap buildings, roads and waterways, ODbL. Every building, road and waterway layer carries `meta.attribution`.

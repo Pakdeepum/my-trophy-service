@@ -19,6 +19,7 @@ export const storageAreas = {
   roads: 'roads',
   routes: 'routes',
   tileCache: 'tile-cache',
+  waterways: 'waterways',
 } as const;
 
 /**

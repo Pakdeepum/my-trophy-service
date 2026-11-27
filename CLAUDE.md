@@ -8,7 +8,7 @@ NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. 
 |---|---|---|---|
 | `apps/api-gateway` | HTTP | The only HTTP entry point. REST, upload, download, orchestrates generation. | 4000 |
 | `apps/project-service` | TCP | Projects, GPX parsing, filament catalog, wordings. The only owner of `db/`. | 4001 |
-| `apps/terrain-service` | TCP | Elevation tiles, land cover (ESA WorldCover), height and class grids, OSM building and road layers (Overpass). | 4002 |
+| `apps/terrain-service` | TCP | Elevation tiles, land cover (ESA WorldCover), height and class grids, OSM building, road and waterway layers (Overpass). | 4002 |
 | `apps/model-service` | TCP | Mesh generation (body with magnet holes, color caps, roads, buildings, route, base tray), 3MF and STL export. | 4003 |
 | `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `ColorSlot`, `RoadClass`, `FrameSizeMm`). | — |
 | `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash. | — |
@@ -26,7 +26,7 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
 **Gitignored:**
 - `db/` (`DB_DIR`): JSON collections, one file per collection.
-- `storage/` (`STORAGE_DIR`): `bases`, `buildings`, `gpx`, `grids`, `models`, `roads`, `routes`, `tile-cache` for uploaded and generated files.
+- `storage/` (`STORAGE_DIR`): `bases`, `buildings`, `gpx`, `grids`, `models`, `roads`, `routes`, `tile-cache`, `waterways` for uploaded and generated files.
 
 **Committed:**
 - `seed/wordings.json` (`WORDINGS_SEED_PATH`): source of wording keys.
@@ -50,7 +50,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `OVERPASS_TIMEOUT_MS`: default 60000. One budget for a whole download, retry included.
 - `OVERPASS_MIN_INTERVAL_MS`: default 1000, the shortest time between two request starts.
 - `OVERPASS_RETRY_DELAY_MS`: default 2000.
-- `BUILDINGS_CACHE_DAYS`: default 30. Applies to the buildings and the roads-only caches.
+- `BUILDINGS_CACHE_DAYS`: default 30. Applies to the buildings, roads-only and waterways-only caches.
 
 **Storage layout:**
 - `gpx/<uuid>.gpx`: uploaded GPX files.
@@ -59,10 +59,12 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `grids/<gridId>.json` + `grids/<gridId>.f32`: height grids. The id comes from the grid layout, so the same area reuses the grid.
 - `grids/<gridId>.lc1.u8`: land-cover class grid, one byte per height-grid node in the same layout: an index into `terrainTypes`, or 255 for no data. The `lc1` tag covers the WorldCover version, the class mapping and the resample method; change it when any of those change.
 - `routes/<gpxFileId>.json`: route points for model-service, written once by project-service (`project.exportRoute`) and reused.
-- `buildings/osm/<queryId>.json`: parsed OSM buildings and major roads of one Overpass query (snapped bbox + perimeter filter + road classes). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
+- `buildings/osm/<queryId>.json`: parsed OSM buildings, roads and waterways of one Overpass query (snapped bbox + perimeter filter + road and waterway classes; `StoredOsmData` version 3). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
 - `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size and OSM fetch (`BuildingLayer`). Immutable. The map and model-service read this same file.
-- `roads/osm/<queryId>.json`: parsed OSM roads of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
-- `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer` v2, LineString features with `osmId` and `roadClass`; the meta has `minorRoads` and `minorCoverage`). Immutable. Only model-service reads it.
+- `roads/osm/<queryId>.json`: parsed OSM roads and waterways of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
+- `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer` v3, LineString features with `osmId`, `roadClass` and `bridge`; the meta has `minorRoads` and `minorCoverage`). Immutable. Only model-service reads it.
+- `waterways/osm/<queryId>.json`: parsed OSM waterways of one waterways-only Overpass query (buildings and roads off). Same cache rules.
+- `waterways/layers/<layerId>.geojson`: printable waterway layer (`WaterwayLayer` v1, LineString features with `osmId` and `waterwayClass`). Immutable. Only model-service reads it.
 - `models/<modelId>/`: generated files. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), `base.stl` (from P6 on), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member.
 - `bases/mytrophy-base-<shape>-<size>mm.stl` + `bases/bases.json`: the 15 standalone base trays, written by `npm run build:bases`. Not committed; rebuild them after a base constant changes.
 
@@ -87,7 +89,9 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall.
 - `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
-**Roads:** `roadLimits` in the same file: width per class (motorway and trunk 1.2, primary 1.0, every other class 0.8 mm), only motorway, trunk and primary above 40 km, minor classes (`unclassified`, `residential`) only at 50 m/mm or less and dropped when they would cover more than 25 % of the outline, simplify 0.2 mm, pieces under 2 mm dropped, at most 100k vertices. `minorRoadStatuses` (`domain.ts`): `included`, `tooCoarse`, `tooDense`. `libs/common/src/road-files.ts` holds the layer and cache paths and `roadLayerPathPattern`.
+**Roads:** `roadLimits` in the same file: width per class (motorway and trunk 1.2, primary 1.0, every other class 0.8 mm), only motorway, trunk and primary above 40 km, minor classes (`unclassified`, `residential`) only at 50 m/mm or less and dropped when they would cover more than 25 % of the outline, simplify 0.2 mm, pieces under 2 mm dropped, at most 100k vertices. Roads in a tunnel or culvert are left out; bridges print flush. `minorRoadStatuses` (`domain.ts`): `included`, `tooCoarse`, `tooDense`. `libs/common/src/road-files.ts` holds the layer and cache paths and `roadLayerPathPattern`.
+
+**Waterways:** `waterwayLimits` in the same file: rivers 1.0 mm and canals 0.8 mm wide, rivers up to 400 m/mm and canals up to 100 m/mm, simplify 0.2 mm, pieces under 2 mm dropped, at most 50k vertices, bridges lengthened 0.5 mm at each end. `waterwayClasses` (`domain.ts`): `river`, `canal`. `libs/common/src/waterway-files.ts` holds the layer and cache paths and `waterwayLayerPathPattern`.
 
 **Terrain colors:** `landCoverGeometry` in the same file: cap depth 1 mm, smallest patch 2 mm², narrowest strip 0.8 mm, water flat range 10 m, region simplify 0.01 mm, cap floor 20 part gaps above the pocket floor (holds the gap on slopes up to 19:1), levels water −0.2 mm and roads −0.1 mm, route inset 0.05 mm. `modelPartOrder` is the part order (body, water, forest, green, urban, snow, roads, buildings, route); a merged part takes the first role of its members.
 
@@ -97,7 +101,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (13). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (14). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
@@ -118,6 +122,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 | LANDCOVER_UNAVAILABLE | 502 |
 | BUILDINGS_UNAVAILABLE | 502 |
 | ROADS_UNAVAILABLE | 502 |
+| WATERWAYS_UNAVAILABLE | 502 |
 | MODEL_FAILED | 500 |
 | timeout | 504 |
 | connection refused | 503 |

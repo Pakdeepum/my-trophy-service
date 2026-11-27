@@ -90,7 +90,10 @@ import {
   type PartClaim,
 } from '../parts/part-assembler.js';
 import { MergePartsByFilament } from '../parts/part-merge.js';
-import { BuildRoadFootprint } from '../roads/road-footprint.js';
+import {
+  BuildBridgeFootprint,
+  BuildRoadFootprint,
+} from '../roads/road-footprint.js';
 import {
   IsRoadLayerRef,
   ProjectRoadsMm,
@@ -103,6 +106,12 @@ import {
   ProjectRouteMm,
   ReadStoredRoute,
 } from '../route/route-path.js';
+import {
+  BuildWaterwayFootprint,
+  IsWaterwayLayerRef,
+  ProjectWaterwaysMm,
+  ReadWaterwayLayer,
+} from '../waterways/waterway-layer-reader.js';
 
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -172,7 +181,7 @@ function PartFilament(
 /**
  * Data attribution written into the 3MF and the STL ZIP. WorldCover is always
  * read (water is always its own region); the OSM line is added only when the
- * model has a buildings or a roads part.
+ * model prints OSM data (buildings, roads or waterways).
  */
 function AttributionText(hasOsm: boolean): string {
   const lines = [
@@ -182,7 +191,7 @@ function AttributionText(hasOsm: boolean): string {
 
   if (hasOsm) {
     lines.push(
-      'Building and road data © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)',
+      'Building, road and waterway data © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)',
     );
   }
 
@@ -191,8 +200,9 @@ function AttributionText(hasOsm: boolean): string {
 
 /**
  * Generates model files from a height grid, the land-cover class grid, the
- * route, the OSM buildings and roads, and project settings: terrain body,
- * terrain color caps, a road inlay, a raised route part and a buildings part,
+ * route, the OSM buildings, roads and waterways, and project settings:
+ * terrain body, terrain color caps (rivers and canals join the water), a
+ * road inlay with flush bridges, a raised route part and a buildings part,
  * merged by filament, with magnet holes in the body's underside; plus the
  * base tray for the frame shape and size. Writes part STLs, the base STL, a
  * 3MF and an STL ZIP.
@@ -224,7 +234,7 @@ export class ModelGeneratorService {
     const { shape, sizeMm } = project.frame;
     const buildingsEnabled = project.buildings.enabled;
     const roadsEnabled = project.roads.enabled;
-    const [grid, routeCoordinates, buildingFeatures, roadLayer] =
+    const [grid, routeCoordinates, buildingFeatures, roadLayer, waterwayLayer] =
       await Promise.all([
         ReadHeightGrid(this.storageService, gridResult),
         ReadStoredRoute(this.storageService, payload.route),
@@ -234,6 +244,7 @@ export class ModelGeneratorService {
         roadsEnabled && payload.roads
           ? ReadRoadLayer(this.storageService, payload.roads, project)
           : Promise.resolve(null),
+        ReadWaterwayLayer(this.storageService, payload.waterways, project),
       ]);
     const roadFeatures = roadLayer?.features ?? [];
     const classes = await ReadClassGrid(
@@ -285,6 +296,11 @@ export class ModelGeneratorService {
       scaleMmPerMeter,
     );
     const roadsMm = ProjectRoadsMm(roadFeatures, project.area, scaleMmPerMeter);
+    const waterwaysMm = ProjectWaterwaysMm(
+      waterwayLayer.features,
+      project.area,
+      scaleMmPerMeter,
+    );
     const wasm = this.manifoldService.GetToplevel();
     const scope = new WasmScope();
     let builtParts: BuiltPart[];
@@ -313,7 +329,7 @@ export class ModelGeneratorService {
       }
 
       // Claim order sets the priority (later wins):
-      // route > roads > water > buildings > other color caps > body
+      // route > roads (bridges first) > water > buildings > other color caps > body
       const waterGroup = landCover.grouping.groups.find((group) =>
         group.types.includes('water'),
       );
@@ -330,8 +346,23 @@ export class ModelGeneratorService {
         .filter((group) => group !== waterGroup)
         .map((group) => ({ group, region: RegionOf(group.label) }));
 
-      // Water and roads are recessed: clean their steps against each other and the route
-      const waterInput = RegionOf(waterGroup?.label);
+      // Water is the WorldCover water plus the OSM rivers and canals
+      const waterParts = [
+        RegionOf(waterGroup?.label),
+        waterwaysMm.length > 0
+          ? BuildWaterwayFootprint(wasm, waterwaysMm, outlineMm)
+          : null,
+      ]
+        .filter((section): section is CrossSection => section !== null)
+        .map((section) => scope.Track(section));
+      let waterInput: CrossSection | null = waterParts[0] ?? null;
+
+      if (waterParts.length > 1) {
+        waterInput = scope.Track(wasm.CrossSection.union(waterParts));
+      }
+
+      // Water and roads are recessed and bridges flush: clean their steps
+      // against each other and the route
       const levels = CleanLevelStrips(
         wasm,
         {
@@ -340,49 +371,81 @@ export class ModelGeneratorService {
             roadsMm.length > 0
               ? BuildRoadFootprint(wasm, roadsMm, outlineMm)
               : null,
+          bridges:
+            roadsMm.length > 0
+              ? BuildBridgeFootprint(wasm, roadsMm, outlineMm)
+              : null,
         },
         footprint,
         outlineMm,
       );
       const waterRegion = levels.water ? scope.Track(levels.water) : null;
       const roadRegion = levels.roads ? scope.Track(levels.roads) : null;
+      const bridgeRegion = levels.bridges ? scope.Track(levels.bridges) : null;
       const capFloor =
-        flatRegions.some((item) => item.region) || waterRegion || roadRegion
+        flatRegions.some((item) => item.region) ||
+        waterRegion ||
+        roadRegion ||
+        bridgeRegion
           ? scope.Track(BuildCapFloor(wasm, sampler, outlineMm, cellMm))
           : null;
 
       /**
-       * Claim the cap of one region (the region is freed).
+       * Claim the caps of one or more regions as one part (the regions are
+       * freed). Caps of one role at different levels (roads and bridges)
+       * are unioned into one claim.
        */
-      const ClaimCap = (
+      const ClaimCaps = (
         role: ModelPartRole,
-        region: CrossSection | null,
-        options: ColorCapOptions,
+        items: Array<{ region: CrossSection | null; options: ColorCapOptions }>,
       ): void => {
-        if (!region || !capFloor) {
+        const cutters: Manifold[] = [];
+        const clearances: Manifold[] = [];
+
+        for (const { region, options } of items) {
+          if (!region || !capFloor) {
+            continue;
+          }
+
+          const cap = BuildColorCap(wasm, region, body, capFloor, options);
+
+          scope.Free(region);
+
+          if (cap) {
+            cutters.push(scope.Track(cap.cutter));
+            clearances.push(scope.Track(cap.clearance));
+          }
+        }
+
+        if (cutters.length === 0) {
           return;
         }
 
-        const cap = BuildColorCap(wasm, region, body, capFloor, options);
-
-        scope.Free(region);
-
-        if (cap) {
-          claims.push({
-            role,
-            cutter: scope.Track(cap.cutter),
-            clearance: scope.Track(cap.clearance),
-          });
-        }
+        claims.push({
+          role,
+          cutter:
+            cutters.length === 1
+              ? cutters[0]
+              : scope.Track(wasm.Manifold.union(cutters)),
+          clearance:
+            clearances.length === 1
+              ? clearances[0]
+              : scope.Track(wasm.Manifold.union(clearances)),
+        });
       };
 
       for (const { group, region } of flatRegions) {
-        ClaimCap(group.types[0], region, {});
+        ClaimCaps(group.types[0], [{ region, options: {} }]);
         membersByRole.set(group.types[0], [...group.types]);
       }
 
-      // Buildings give way to the route, water and roads
-      const obstacleParts = [footprint, waterRegion, roadRegion].filter(
+      // Buildings give way to the route, water, roads and bridges
+      const obstacleParts = [
+        footprint,
+        waterRegion,
+        roadRegion,
+        bridgeRegion,
+      ].filter(
         (section): section is CrossSection => section !== null,
       );
       const obstacles =
@@ -413,14 +476,19 @@ export class ModelGeneratorService {
         ? buildings.cutter.boundingBox().max[2]
         : undefined;
 
-      ClaimCap('water', waterRegion, {
-        levelMm: landCoverGeometry.levelMm.water,
-        clearanceTopZ,
-      });
-      ClaimCap('roads', roadRegion, {
-        levelMm: landCoverGeometry.levelMm.roads,
-        clearanceTopZ,
-      });
+      ClaimCaps('water', [
+        {
+          region: waterRegion,
+          options: { levelMm: landCoverGeometry.levelMm.water, clearanceTopZ },
+        },
+      ]);
+      ClaimCaps('roads', [
+        {
+          region: roadRegion,
+          options: { levelMm: landCoverGeometry.levelMm.roads, clearanceTopZ },
+        },
+        { region: bridgeRegion, options: { clearanceTopZ } },
+      ]);
 
       if (capFloor) {
         scope.Free(capFloor);
@@ -521,6 +589,7 @@ export class ModelGeneratorService {
     const hasRoute = HasMember(['route']);
     const hasBuildings = HasMember(['buildings']);
     const hasRoads = HasMember(['roads']);
+    const waterwayCount = HasMember(['water']) ? waterwaysMm.length : 0;
 
     if (!hasRoute) {
       this.logger.warn(`Model ${modelId}: route left no printable part`);
@@ -537,7 +606,7 @@ export class ModelGeneratorService {
       modelId,
       builtParts,
       base,
-      AttributionText(hasBuildings || hasRoads),
+      AttributionText(hasBuildings || hasRoads || waterwayCount > 0),
     );
     const bodyBox = builtParts[0].mesh.boundingBox;
     const minZ = Math.min(
@@ -588,6 +657,7 @@ export class ModelGeneratorService {
               minorRoads: roadLayer?.meta.minorRoads ?? 'tooCoarse',
             }
           : {}),
+        waterwayCount,
       },
     };
   }
@@ -775,7 +845,8 @@ export class ModelGeneratorService {
   /**
    * Reject payloads that cannot be built. Throws INVALID_PAYLOAD, or
    * TOO_MANY_COLORS when the print needs more colors than the project allows.
-   * The grid must always carry its class grid (water is always a region).
+   * The grid must always carry its class grid (water is always a region),
+   * and the waterway layer is always required.
    */
   private ValidatePayload(payload: GenerateModelPayload): void {
     const project = payload?.project;
@@ -827,6 +898,7 @@ export class ModelGeneratorService {
       IsClassGridRef(payload.grid) &&
       buildingsValid &&
       roadsValid &&
+      IsWaterwayLayerRef(payload.waterways) &&
       IsRouteFileRef(payload.route);
 
     if (!valid) {

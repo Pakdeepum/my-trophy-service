@@ -27,6 +27,7 @@ import {
   type BuildGridPayload,
   type BuildGridResult,
   type BuildRoadsPayload,
+  type BuildWaterwaysPayload,
   type GenerateModelPayload,
   type GenerateModelResult,
   type ModelIdPayload,
@@ -37,6 +38,7 @@ import {
   type RoadLayerRef,
   type RouteFileRef,
   type SaveModelPayload,
+  type WaterwayLayerRef,
 } from '@app/contracts';
 import { BuildingsGatewayService } from '../buildings/buildings-gateway.service.js';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
@@ -131,12 +133,12 @@ export class ModelsGatewayService {
   }
 
   /**
-   * Orchestration: project -> terrain grid, route file and (when on) the
-   * building and road layers, in parallel -> mesh parts -> save record.
-   * The grid includes the land-cover class grid only when some terrain type
-   * prints with its own filament.
+   * Orchestration: project -> terrain grid (with the land-cover class grid),
+   * route file, the waterway layer and (when on) the building and road
+   * layers, in parallel -> mesh parts -> save record.
    * The map usually built the building layer already, so it comes from cache;
-   * with buildings on, the roads come from the same Overpass answer.
+   * the roads and waterways come from the same Overpass answer, so a
+   * generation makes at most one Overpass request.
    * All steps share one 120 s deadline. Generated files are removed if saving fails.
    */
   private async RunGeneration(projectId: string): Promise<ModelRecord> {
@@ -157,7 +159,7 @@ export class ModelsGatewayService {
       project.frame.shape,
       project.area.sizeMeters,
     );
-    const [grid, route, buildings, roads] = await Promise.all([
+    const [grid, route, buildings, roads, waterways] = await Promise.all([
       SendRpc<BuildGridResult, BuildGridPayload>(
         this.terrainClient,
         terrainPatterns.buildGrid,
@@ -187,6 +189,7 @@ export class ModelsGatewayService {
       project.roads.enabled
         ? this.RequestRoads(project, this.Remaining(deadline))
         : Promise.resolve(null),
+      this.RequestWaterways(project, this.Remaining(deadline)),
     ]);
     const modelId = randomUUID();
     const generated = await SendRpc<GenerateModelResult, GenerateModelPayload>(
@@ -209,6 +212,7 @@ export class ModelsGatewayService {
         route,
         buildings,
         roads,
+        waterways,
       },
       this.Remaining(deadline),
     );
@@ -264,6 +268,31 @@ export class ModelsGatewayService {
         shape: project.frame.shape,
         sizeMm: project.frame.sizeMm,
         withBuildings: project.buildings.enabled,
+      },
+      timeoutMs,
+    );
+  }
+
+  /**
+   * Ask terrain-service for the waterway layer (rivers, canals) of a
+   * project's area. It reads them from the query the buildings or the roads
+   * already use, else from a waterways-only query.
+   */
+  private RequestWaterways(
+    project: ProjectView,
+    timeoutMs: number,
+  ): Promise<WaterwayLayerRef> {
+    return SendRpc<WaterwayLayerRef, BuildWaterwaysPayload>(
+      this.terrainClient,
+      terrainPatterns.buildWaterways,
+      {
+        centerLat: project.area.centerLat,
+        centerLon: project.area.centerLon,
+        sizeMeters: project.area.sizeMeters,
+        shape: project.frame.shape,
+        sizeMm: project.frame.sizeMm,
+        withBuildings: project.buildings.enabled,
+        withRoads: project.roads.enabled,
       },
       timeoutMs,
     );

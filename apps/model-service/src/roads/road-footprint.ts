@@ -4,6 +4,7 @@ import {
   landCoverGeometry,
   roadLimits,
   routeGeometry,
+  waterwayLimits,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
 import { WasmScope } from '../manifold/wasm-scope.js';
@@ -43,33 +44,41 @@ export function CapsulePoints(
 }
 
 /**
- * 2D footprint of the roads (mm), or null when nothing printable is left.
- * Returns a live CrossSection the caller must delete.
- * 1. Stroke: one capsule per segment at the width of the road class, all
- *    unioned in one pass (Positive fill rule).
+ * One line to stroke: its points (mm) and printed width.
+ */
+export interface StrokeLine {
+  points: PlanePoint[];
+  widthMm: number;
+}
+
+/**
+ * 2D footprint of stroked lines (mm), or null when nothing printable is
+ * left. Returns a live CrossSection the caller must delete.
+ * 1. Stroke: one capsule per segment at the line's width, all unioned in one
+ *    pass (Positive fill rule).
  * 2. Closing (grow then shrink by half the minimum feature): fills gaps
  *    narrower than 0.8 mm, e.g. between the two halves of a dual carriageway.
  * 3. Clip to the outline.
- * 4. Opening (shrink then grow) at the cleanup radius of the narrowest road:
- *    removes slivers the clip leaves along the frame edge.
+ * 4. Opening (shrink then grow) at the cleanup radius of a line
+ *    `cleanupWidthMm` wide (the narrowest width the caller prints): removes
+ *    slivers the clip leaves along the frame edge.
  * 5. Simplify.
  */
-export function BuildRoadFootprint(
+export function BuildLineFootprint(
   wasm: ManifoldToplevel,
-  roads: RoadMm[],
+  lines: StrokeLine[],
   outlineMm: PlanePoint[],
+  cleanupWidthMm: number,
 ): CrossSection | null {
   const capsules: PlanePoint[][] = [];
 
-  for (const road of roads) {
-    const radius = roadLimits.widthMm[road.roadClass] / 2;
-
-    for (let index = 1; index < road.points.length; index++) {
+  for (const line of lines) {
+    for (let index = 1; index < line.points.length; index++) {
       capsules.push(
         CapsulePoints(
-          road.points[index - 1],
-          road.points[index],
-          radius,
+          line.points[index - 1],
+          line.points[index],
+          line.widthMm / 2,
           routeGeometry.circleSegments,
         ),
       );
@@ -83,9 +92,7 @@ export function BuildRoadFootprint(
   const scope = new WasmScope();
   const segments = routeGeometry.circleSegments;
   const closeRadius = generationLimits.minFeatureMm / 2;
-  const { openRadius } = RouteCleanupRadii(
-    Math.min(...Object.values(roadLimits.widthMm)),
-  );
+  const { openRadius } = RouteCleanupRadii(cleanupWidthMm);
 
   try {
     const stroke = scope.Track(wasm.CrossSection.ofPolygons(capsules, 'Positive'));
@@ -111,4 +118,82 @@ export function BuildRoadFootprint(
   } finally {
     scope.Dispose();
   }
+}
+
+/**
+ * 2D footprint of the roads (mm) at the width of each road class
+ * (`BuildLineFootprint`), or null when nothing printable is left. Bridges
+ * are in it too. Returns a live CrossSection the caller must delete.
+ */
+export function BuildRoadFootprint(
+  wasm: ManifoldToplevel,
+  roads: RoadMm[],
+  outlineMm: PlanePoint[],
+): CrossSection | null {
+  return BuildLineFootprint(
+    wasm,
+    roads.map((road) => ({
+      points: road.points,
+      widthMm: roadLimits.widthMm[road.roadClass],
+    })),
+    outlineMm,
+    Math.min(...Object.values(roadLimits.widthMm)),
+  );
+}
+
+/**
+ * A polyline lengthened by `lengthMm` at both ends, along its first and last
+ * segments.
+ */
+export function ExtendLineEnds(
+  points: readonly PlanePoint[],
+  lengthMm: number,
+): PlanePoint[] {
+  /**
+   * `from` moved `lengthMm` further along the direction from `toward` to it.
+   */
+  const Push = (from: PlanePoint, toward: PlanePoint): PlanePoint => {
+    const dx = from[0] - toward[0];
+    const dy = from[1] - toward[1];
+    const length = Math.hypot(dx, dy);
+
+    return length === 0
+      ? from
+      : [from[0] + (dx / length) * lengthMm, from[1] + (dy / length) * lengthMm];
+  };
+  const last = points.length - 1;
+
+  return [
+    Push(points[0], points[1]),
+    ...points.slice(1, last),
+    Push(points[last], points[last - 1]),
+  ];
+}
+
+/**
+ * 2D footprint of the road bridges (mm), or null when there is none. Each
+ * bridge is lengthened by `waterwayLimits.bridgeExtendMm` at both ends, so
+ * its deck reaches over the water edge. Returns a live CrossSection the
+ * caller must delete.
+ */
+export function BuildBridgeFootprint(
+  wasm: ManifoldToplevel,
+  roads: RoadMm[],
+  outlineMm: PlanePoint[],
+): CrossSection | null {
+  const bridges = roads.filter((road) => road.bridge);
+
+  if (bridges.length === 0) {
+    return null;
+  }
+
+  return BuildLineFootprint(
+    wasm,
+    bridges.map((road) => ({
+      points: ExtendLineEnds(road.points, waterwayLimits.bridgeExtendMm),
+      widthMm: roadLimits.widthMm[road.roadClass],
+    })),
+    outlineMm,
+    Math.min(...Object.values(roadLimits.widthMm)),
+  );
 }

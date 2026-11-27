@@ -12,6 +12,8 @@ import { RoadsService } from './roads/roads.service.js';
 import { TerrainServiceController } from './terrain-service.controller.js';
 import { TerrainServiceService } from './terrain-service.service.js';
 import { TileSourceService } from './tiles/tile-source.service.js';
+import { WaterwaysController } from './waterways/waterways.controller.js';
+import { WaterwaysService } from './waterways/waterways.service.js';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],
@@ -20,6 +22,7 @@ import { TileSourceService } from './tiles/tile-source.service.js';
     GridController,
     BuildingsController,
     RoadsController,
+    WaterwaysController,
   ],
   providers: [
     TerrainServiceService,
@@ -30,6 +33,7 @@ import { TileSourceService } from './tiles/tile-source.service.js';
     OverpassClientService,
     BuildingsService,
     RoadsService,
+    WaterwaysService,
   ],
 })
 export class TerrainServiceModule {}

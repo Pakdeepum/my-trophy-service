@@ -10,11 +10,13 @@ import { WasmScope } from '../manifold/wasm-scope.js';
 import { RouteCleanupRadii } from '../route/route-footprint.js';
 
 /**
- * The recessed regions (2D, mm): water and roads. Null means none.
+ * The regions with their own level (2D, mm): water and roads are recessed,
+ * road bridges are flush with the terrain. Null means none.
  */
 export interface LevelRegions {
   water: CrossSection | null;
   roads: CrossSection | null;
+  bridges: CrossSection | null;
 }
 
 /**
@@ -41,15 +43,17 @@ const minFillAreaMm2 = 1e-6;
 const sliverHalfWidthMm = 0.005;
 
 /**
- * Clean the recessed regions so their steps leave no unprintable strip.
+ * Clean the level regions so their steps leave no unprintable strip.
  * Takes ownership of `regions`; returns live CrossSections the caller must
  * delete. `route` is only read.
- * 1. Cut water and roads back from the route footprint shrunk by
- *    `routeInsetMm` (their pocket walls then stay under the ribbon), then
- *    open them by the cleanup radius of a minimum-feature ribbon (0.32 mm):
- *    recessed strips narrower than about 0.64 mm beside the ribbon, e.g. a
- *    road under a route that runs along it, go back to terrain.
- * 2. Fill terrain strips narrower than `minFeatureMm` between the recessed
+ * 1. Cut the bridges back from the route footprint shrunk by
+ *    `routeInsetMm`, then cut water and roads back from it and from the
+ *    bridges (the route wins, then the bridges, so a bridge deck spans the
+ *    water). Their pocket walls then stay under the ribbon. Then open each
+ *    by the cleanup radius of a minimum-feature ribbon (0.32 mm): strips
+ *    narrower than about 0.64 mm, e.g. a road under a route that runs along
+ *    it, go back to terrain.
+ * 2. Fill terrain strips narrower than `minFeatureMm` between the level
  *    regions, the route and the frame edge (closing of their union). A fill
  *    piece that touches water becomes water; else one that touches a road
  *    becomes road; the others, and slivers under 0.01 mm, stay terrain.
@@ -77,26 +81,38 @@ export function CleanLevelStrips(
     const core = route ? Offset(route, -landCoverGeometry.routeInsetMm) : null;
 
     /**
-     * Step 1 for one region: cut back from the route core, then open.
+     * Step 1 for one region: cut back from what wins over it, then open.
      */
-    const CutAndOpen = (region: CrossSection | null): CrossSection | null => {
+    const CutAndOpen = (
+      region: CrossSection | null,
+      winners: Array<CrossSection | null>,
+    ): CrossSection | null => {
       if (!region) {
         return null;
       }
 
       scope.Track(region);
 
+      const cutters = winners.filter(
+        (section): section is CrossSection => section !== null,
+      );
+      let cut = region;
+
+      for (const cutter of cutters) {
+        cut = scope.Track(cut.subtract(cutter));
+      }
+
       // Miter joins restore convex corners exactly (Round would pull the
       // region off the outline's vertices and leave micron slivers there)
-      const cut = core ? scope.Track(region.subtract(core)) : region;
       const shrunk = scope.Track(cut.offset(-openRadius, 'Miter', 2));
       const opened = scope.Track(shrunk.offset(openRadius, 'Miter', 2));
 
       return opened.isEmpty() ? null : opened;
     };
 
-    let water = CutAndOpen(regions.water);
-    let roads = CutAndOpen(regions.roads);
+    const bridges = CutAndOpen(regions.bridges, [core]);
+    let water = CutAndOpen(regions.water, [core, bridges]);
+    let roads = CutAndOpen(regions.roads, [core, bridges]);
 
     // Step 2: fill narrow terrain strips between steps
     if (water || roads) {
@@ -106,7 +122,7 @@ export function CleanLevelStrips(
           .Track(outline.offset(outsideRingMm, 'Miter', 2))
           .subtract(outline),
       );
-      const members = [water, roads, core, ring].filter(
+      const members = [water, roads, bridges, core, ring].filter(
         (section): section is CrossSection => section !== null,
       );
       const all = scope.Track(wasm.CrossSection.union(members));
@@ -184,6 +200,7 @@ export function CleanLevelStrips(
     return {
       water: Finish(water, landCoverGeometry.minPatchMm2),
       roads: Finish(roads, minFillAreaMm2),
+      bridges: Finish(bridges, minFillAreaMm2),
     };
   } finally {
     scope.Dispose();

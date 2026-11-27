@@ -1,6 +1,12 @@
-import type { FrameShape, FrameSizeMm, RoadClass } from './domain.js';
+import type {
+  FrameShape,
+  FrameSizeMm,
+  RoadClass,
+  WaterwayClass,
+} from './domain.js';
 import type { Bbox, LonLat, PolygonGeometry } from './geo.types.js';
 import type { OsmRoad } from './road.types.js';
+import type { OsmWaterway } from './waterway.types.js';
 
 /**
  * Where a building height came from: the OSM `height` tag, `building:levels`
@@ -88,28 +94,36 @@ export interface BuildingLayerRef {
 
 /**
  * One OSM building before clipping and filtering. Rings are closed [lon, lat]
- * rings: outer counter-clockwise first, then holes clockwise.
+ * rings: outer counter-clockwise first, then holes clockwise. `tags` keeps
+ * only the OSM tags that tell how prominent a building is (name, wikidata,
+ * historic, tourism and so on), for the landmarks mode.
  */
 export interface OsmBuilding {
   osmId: string;
   rings: LonLat[][];
   heightM: number;
   heightSource: BuildingHeightSource;
+  tags: Record<string, string>;
 }
 
 /**
- * Cached result of one Overpass query: `buildings/osm/<queryId>.json` for a
- * buildings query (it also asks for the major roads, so the roads need no
- * second request), `roads/osm/<queryId>.json` for a roads-only query.
- * `minPerimeterM` is null and `buildings` empty for a roads-only query.
+ * Cached result of one Overpass query:
+ * - `buildings/osm/<queryId>.json`: a buildings query. It also asks for the
+ *   roads and the waterways, so they need no second request.
+ * - `roads/osm/<queryId>.json`: a roads-only query (it also asks for the
+ *   waterways). `minPerimeterM` is null and `buildings` empty.
+ * - `waterways/osm/<queryId>.json`: a waterways-only query. `buildings` and
+ *   `roads` are empty.
  */
 export interface StoredOsmData {
-  version: 2;
+  version: 3;
   queryId: string;
   bbox: Bbox;
   minPerimeterM: number | null;
   roadClasses: RoadClass[];
+  waterwayClasses: WaterwayClass[];
   fetchedAt: string;
   buildings: OsmBuilding[];
   roads: OsmRoad[];
+  waterways: OsmWaterway[];
 }

@@ -15,6 +15,7 @@ const statusByCode: Partial<Record<ApiErrorCode, number>> = {
   [apiErrorCodes.terrainUnavailable]: HttpStatus.BAD_GATEWAY,
   [apiErrorCodes.buildingsUnavailable]: HttpStatus.BAD_GATEWAY,
   [apiErrorCodes.roadsUnavailable]: HttpStatus.BAD_GATEWAY,
+  [apiErrorCodes.waterwaysUnavailable]: HttpStatus.BAD_GATEWAY,
   [apiErrorCodes.landCoverUnavailable]: HttpStatus.BAD_GATEWAY,
   [apiErrorCodes.tooManyColors]: HttpStatus.BAD_REQUEST,
   [apiErrorCodes.modelFailed]: HttpStatus.INTERNAL_SERVER_ERROR,

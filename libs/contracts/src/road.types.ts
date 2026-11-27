@@ -4,17 +4,20 @@ import type { LineStringGeometry, LonLat } from './geo.types.js';
 
 /**
  * One OSM road way before clipping and filtering. `osmId` is `way/<id>`.
+ * `bridge` is true for an OSM `bridge` tag other than `no`. Tunnels
+ * (`tunnel=yes|culvert`) are left out.
  */
 export interface OsmRoad {
   osmId: string;
   roadClass: RoadClass;
+  bridge: boolean;
   coordinates: LonLat[];
 }
 
 /**
  * One printable road piece inside the frame outline (GeoJSON LineString
  * Feature). A way that leaves and enters the outline gives several pieces
- * with the same id.
+ * with the same id. A bridge prints flush with the terrain, not recessed.
  */
 export interface RoadFeature {
   type: 'Feature';
@@ -22,6 +25,7 @@ export interface RoadFeature {
   properties: {
     osmId: string;
     roadClass: RoadClass;
+    bridge: boolean;
   };
 }
 
@@ -37,7 +41,7 @@ export interface RoadFeature {
  * - `droppedLimitCount`: pieces left out by the vertex cap.
  */
 export interface RoadLayerMeta {
-  version: 2;
+  version: 3;
   layerId: string;
   fetchedAt: string;
   area: BuildingLayerArea;

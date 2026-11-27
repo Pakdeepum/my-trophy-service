@@ -26,8 +26,9 @@ import { ClipPolylineToConvex, PolylineLength } from './road-geometry.js';
  * Format version of a stored road layer. Bump when the output changes for
  * the same OSM data.
  * 2: minor roads and the density guard (`minorRoads`, `minorCoverage`).
+ * 3: `bridge` on every feature; roads in a tunnel are left out.
  */
-export const roadLayerVersion = 2;
+export const roadLayerVersion = 3;
 
 /**
  * Attribution stored in every layer (ODbL).
@@ -214,7 +215,7 @@ export function SelectRoadPieces(
 
 /**
  * Build the printable road layer for an area (`SelectRoadPieces`, then back
- * to lon/lat with 7 decimals).
+ * to lon/lat with 7 decimals). Each piece keeps its way's `bridge` flag.
  */
 export function BuildRoadLayer(input: RoadLayerInput): RoadLayer {
   const { area, osm } = input;
@@ -231,6 +232,7 @@ export function BuildRoadLayer(input: RoadLayerInput): RoadLayer {
     properties: {
       osmId: piece.source.osmId,
       roadClass: piece.source.roadClass,
+      bridge: piece.source.bridge,
     },
   }));
 

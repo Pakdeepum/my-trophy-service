@@ -41,11 +41,11 @@ function Layer(): RoadLayer {
             LocalMetersToLonLat([500, 0], origin),
           ],
         },
-        properties: { osmId: 'way/1', roadClass: 'residential' },
+        properties: { osmId: 'way/1', roadClass: 'residential', bridge: true },
       },
     ],
     meta: {
-      version: 2,
+      version: 3,
       layerId,
       fetchedAt: '2026-11-27T00:00:00.000Z',
       area: {
@@ -80,15 +80,22 @@ describe('ReadRoadLayer', () => {
     const layer = await ReadRoadLayer(Storage(Layer()), ref, { area, frame });
 
     expect(layer.features[0].properties.roadClass).toBe('residential');
+    expect(layer.features[0].properties.bridge).toBe(true);
     expect(layer.meta.minorRoads).toBe('included');
   });
 
-  it('rejects a version 1 layer and an unknown minor-road status', async () => {
+  it('rejects a version 2 layer, an unknown minor-road status and a missing bridge flag', async () => {
     const old = Layer() as unknown as { meta: Record<string, unknown> };
     const unknown = Layer() as unknown as { meta: Record<string, unknown> };
+    const noBridge = Layer();
 
-    old.meta.version = 1;
+    old.meta.version = 2;
     unknown.meta.minorRoads = 'maybe';
+    delete (noBridge.features[0].properties as { bridge?: boolean }).bridge;
+
+    await expect(
+      ReadRoadLayer(Storage(noBridge), ref, { area, frame }),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
 
     await expect(
       ReadRoadLayer(Storage(old), ref, { area, frame }),

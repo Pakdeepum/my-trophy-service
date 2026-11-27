@@ -60,6 +60,8 @@ The following endpoints exist; the rest come in later phases:
 
 **Generation:** `terrain.buildGrid` always gets `withLandCover: true`: water is always its own recessed region, so every model needs the class grid. While `project.roads.enabled`, `terrain.buildRoads` runs in parallel with the grid, the route file and the buildings, with `withBuildings: project.buildings.enabled` (with buildings on, the roads come from the same Overpass answer). Its ref goes into `model.generate` as `roads` (null when off), plus `project.roads` and `project.palette`. The roads call gets the time left before the 120 s deadline.
 
+**Waterways (D3):** every generation also calls `terrain.buildWaterways` in the same `Promise.all`, with `withBuildings` and `withRoads` from the project. terrain-service reads the rivers and canals from the Overpass query the buildings or roads already use, so a generation makes at most one Overpass request. The ref goes into `model.generate` as `waterways` (always set). `WATERWAYS_UNAVAILABLE` maps to 502.
+
 **Errors:** `TOO_MANY_COLORS` is 400. `LANDCOVER_UNAVAILABLE` and `ROADS_UNAVAILABLE` are 502.
 
 ## Implemented (P4.5, buildings)

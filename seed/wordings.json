@@ -228,6 +228,10 @@
     "th": "ถนนซอยในพื้นที่นี้หนาแน่นเกินไป ถ้าพิมพ์จะเป็นสีถนนทึบทั้งผืน จึงพิมพ์เฉพาะถนนสายหลัก",
     "en": "Minor streets are too dense in this area and would print as solid road color, so only the major roads are printed."
   },
+  "generate.waterwayCount": {
+    "th": "จำนวนช่วงแม่น้ำและคลองบนโมเดล",
+    "en": "River and canal pieces on the model"
+  },
   "generate.buildingCount": {
     "th": "จำนวนตึกบนโมเดล",
     "en": "Buildings on the model"
@@ -308,6 +312,10 @@
   "error.roadsUnavailable": {
     "th": "ดึงข้อมูลถนนจาก OpenStreetMap ไม่สำเร็จ",
     "en": "Could not load roads from OpenStreetMap"
+  },
+  "error.waterwaysUnavailable": {
+    "th": "ดึงข้อมูลแม่น้ำและคลองจาก OpenStreetMap ไม่สำเร็จ",
+    "en": "Could not load rivers and canals from OpenStreetMap"
   },
   "error.invalidInput": {
     "th": "ค่าที่กรอกไม่ถูกต้อง",
