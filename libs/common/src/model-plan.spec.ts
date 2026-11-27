@@ -55,6 +55,7 @@ const palette: SlotPalette = {
   snow: land,
   route: red,
   buildings: gray,
+  roads: gray,
   base: black,
 };
 
@@ -75,6 +76,7 @@ const project = {
   terrain,
   route,
   buildings: { enabled: true },
+  roads: { enabled: false },
   colors: ColorsOf(palette),
   palette,
 };
@@ -181,5 +183,24 @@ describe('ComputeModelConfigHash', () => {
     expect(off).not.toBe(on);
     expect(HashWith({ buildings: black })).not.toBe(on);
     expect(HashWith({ buildings: black }, false)).toBe(off);
+  });
+
+  it('changes with the roads toggle, and with the road filament only while on', () => {
+    const RoadsHash = (slots: Partial<SlotPalette>, enabled: boolean) => {
+      const changed = { ...palette, ...slots };
+
+      return ComputeModelConfigHash({
+        ...project,
+        roads: { enabled },
+        colors: ColorsOf(changed),
+        palette: changed,
+      });
+    };
+    const off = RoadsHash({}, false);
+    const on = RoadsHash({}, true);
+
+    expect(on).not.toBe(off);
+    expect(RoadsHash({ roads: black }, true)).not.toBe(on);
+    expect(RoadsHash({ roads: black }, false)).toBe(off);
   });
 });

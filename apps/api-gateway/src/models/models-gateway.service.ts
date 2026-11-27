@@ -27,6 +27,7 @@ import {
   terrainPatterns,
   type BuildGridPayload,
   type BuildGridResult,
+  type BuildRoadsPayload,
   type GenerateModelPayload,
   type GenerateModelResult,
   type ModelIdPayload,
@@ -34,6 +35,7 @@ import {
   type ProjectIdPayload,
   type ProjectModelsPayload,
   type ProjectView,
+  type RoadLayerRef,
   type RouteFileRef,
   type SaveModelPayload,
 } from '@app/contracts';
@@ -131,10 +133,11 @@ export class ModelsGatewayService {
 
   /**
    * Orchestration: project -> terrain grid, route file and (when on) the
-   * building layer, in parallel -> mesh parts -> save record.
+   * building and road layers, in parallel -> mesh parts -> save record.
    * The grid includes the land-cover class grid only when some terrain type
    * prints with its own filament.
-   * The map usually built the building layer already, so it comes from cache.
+   * The map usually built the building layer already, so it comes from cache;
+   * with buildings on, the roads come from the same Overpass answer.
    * All steps share one 120 s deadline. Generated files are removed if saving fails.
    */
   private async RunGeneration(projectId: string): Promise<ModelRecord> {
@@ -155,7 +158,7 @@ export class ModelsGatewayService {
       project.frame.shape,
       project.area.sizeMeters,
     );
-    const [grid, route, buildings] = await Promise.all([
+    const [grid, route, buildings, roads] = await Promise.all([
       SendRpc<BuildGridResult, BuildGridPayload>(
         this.terrainClient,
         terrainPatterns.buildGrid,
@@ -181,6 +184,9 @@ export class ModelsGatewayService {
             this.Remaining(deadline),
           )
         : Promise.resolve(null),
+      project.roads.enabled
+        ? this.RequestRoads(project, this.Remaining(deadline))
+        : Promise.resolve(null),
     ]);
     const modelId = randomUUID();
     const generated = await SendRpc<GenerateModelResult, GenerateModelPayload>(
@@ -195,12 +201,14 @@ export class ModelsGatewayService {
           terrain: project.terrain,
           route: project.route,
           buildings: project.buildings,
+          roads: project.roads,
           colors: project.colors,
           palette: project.palette,
         },
         grid,
         route,
         buildings,
+        roads,
       },
       this.Remaining(deadline),
     );
@@ -235,6 +243,29 @@ export class ModelsGatewayService {
 
       throw error;
     }
+  }
+
+  /**
+   * Ask terrain-service for the road layer of a project's area. With
+   * buildings on, it reads the roads from the buildings query.
+   */
+  private RequestRoads(
+    project: ProjectView,
+    timeoutMs: number,
+  ): Promise<RoadLayerRef> {
+    return SendRpc<RoadLayerRef, BuildRoadsPayload>(
+      this.terrainClient,
+      terrainPatterns.buildRoads,
+      {
+        centerLat: project.area.centerLat,
+        centerLon: project.area.centerLon,
+        sizeMeters: project.area.sizeMeters,
+        shape: project.frame.shape,
+        sizeMm: project.frame.sizeMm,
+        withBuildings: project.buildings.enabled,
+      },
+      timeoutMs,
+    );
   }
 
   /**

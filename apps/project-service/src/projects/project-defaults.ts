@@ -31,6 +31,7 @@ interface DefaultFilamentRoles {
   water: string;
   route: string;
   buildings: string;
+  roads: string;
   base: string;
 }
 
@@ -43,10 +44,13 @@ const defaultColorLimit: ColorLimit = 4;
 const defaultBuildingsEnabled = false;
 const legacyBuildingsEnabled = true;
 
+// Roads start off, also on rows stored before the toggle existed
+const defaultRoadsEnabled = false;
+
 /**
  * Default filaments per material. A new project prints 3 filaments (land,
- * water, route), and turning buildings on adds a 4th, so it stays within the
- * 4-color limit. Every id must exist in `seed/filaments.json`.
+ * water, route); buildings and roads share a 4th, so turning both on stays
+ * within the 4-color limit. Every id must exist in `seed/filaments.json`.
  */
 export const defaultFilamentIds: Record<FilamentMaterial, DefaultFilamentRoles> =
   {
@@ -55,6 +59,7 @@ export const defaultFilamentIds: Record<FilamentMaterial, DefaultFilamentRoles> 
       water: 'bambu-pla-basic-blue',
       route: 'bambu-pla-basic-red',
       buildings: 'bambu-pla-basic-light-gray',
+      roads: 'bambu-pla-basic-light-gray',
       base: 'bambu-pla-basic-black',
     },
     petg: {
@@ -62,6 +67,7 @@ export const defaultFilamentIds: Record<FilamentMaterial, DefaultFilamentRoles> 
       water: 'bambu-petg-hf-blue',
       route: 'bambu-petg-hf-red',
       buildings: 'bambu-petg-hf-gray',
+      roads: 'bambu-petg-hf-gray',
       base: 'bambu-petg-hf-black',
     },
   };
@@ -81,13 +87,15 @@ export function DefaultSlotFilaments(material: FilamentMaterial): SlotFilaments 
     snow: ids.land,
     route: ids.route,
     buildings: ids.buildings,
+    roads: ids.roads,
     base: ids.base,
   };
 }
 
 /**
  * Build a new project with default settings. The area auto-fits the route
- * bbox plus padding. Buildings start off; colors are the PLA defaults.
+ * bbox plus padding. Buildings and roads start off; colors are the PLA
+ * defaults.
  */
 export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
   return {
@@ -109,6 +117,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
     },
     route: { widthMm: defaultRouteWidthMm, heightMm: 0.8 },
     buildings: { enabled: defaultBuildingsEnabled },
+    roads: { enabled: defaultRoadsEnabled },
     colors: {
       material: defaultMaterial,
       filaments: DefaultSlotFilaments(defaultMaterial),
@@ -121,8 +130,8 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
 
 /**
  * Fill settings added after a project was stored, so old rows read like new
- * ones: the buildings toggle (on for old rows), the material (PLA), the color
- * limit (4), and a catalog filament per slot. A slot whose stored id is not
+ * ones: the buildings toggle (on for old rows), the roads toggle (off), the
+ * material (PLA), the color limit (4), and a catalog filament per slot. A slot whose stored id is not
  * in the catalog with the project's material gets that slot's default; rows
  * with hex colors from before the catalog therefore read as the defaults.
  * Nothing is written back here; the next update stores the result.
@@ -131,8 +140,12 @@ export function WithProjectDefaults(
   project: ProjectRecord,
   catalog: ReadonlyMap<string, Filament>,
 ): ProjectRecord {
-  const stored = project as Omit<ProjectRecord, 'buildings' | 'colors'> & {
+  const stored = project as Omit<
+    ProjectRecord,
+    'buildings' | 'roads' | 'colors'
+  > & {
     buildings?: { enabled?: unknown };
+    roads?: { enabled?: unknown };
     colors?: {
       material?: unknown;
       filaments?: Record<string, unknown>;
@@ -174,6 +187,12 @@ export function WithProjectDefaults(
         typeof stored.buildings?.enabled === 'boolean'
           ? stored.buildings.enabled
           : legacyBuildingsEnabled,
+    },
+    roads: {
+      enabled:
+        typeof stored.roads?.enabled === 'boolean'
+          ? stored.roads.enabled
+          : defaultRoadsEnabled,
     },
     colors,
   };

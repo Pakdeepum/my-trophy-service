@@ -200,8 +200,8 @@ export class ProjectsService {
   }
 
   /**
-   * Change frame, padding, exaggeration, route width, the buildings toggle or
-   * the colors. Updates of one project run one at a time so two quick PATCHes
+   * Change frame, padding, exaggeration, route width, the buildings and roads
+   * toggles or the colors. Updates of one project run one at a time so two quick PATCHes
    * cannot overwrite each other. The stored row gets the filled-in defaults too.
    * Throws INVALID_PAYLOAD (also for a filament that is unknown, of another
    * material or no longer available), NOT_FOUND, or TOO_MANY_COLORS when the
@@ -236,6 +236,7 @@ export class ProjectsService {
         terrain: changed.terrain,
         route: changed.route,
         buildings: changed.buildings,
+        roads: changed.roads,
         colors: changed.colors,
         updatedAt: changed.updatedAt,
       });

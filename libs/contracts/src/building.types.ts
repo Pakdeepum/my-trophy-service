@@ -1,5 +1,6 @@
-import type { FrameShape, FrameSizeMm } from './domain.js';
+import type { FrameShape, FrameSizeMm, RoadClass } from './domain.js';
 import type { Bbox, LonLat, PolygonGeometry } from './geo.types.js';
+import type { OsmRoad } from './road.types.js';
 
 /**
  * Where a building height came from: the OSM `height` tag, `building:levels`
@@ -97,13 +98,18 @@ export interface OsmBuilding {
 }
 
 /**
- * Cached result of one Overpass query, stored as `buildings/osm/<queryId>.json`.
+ * Cached result of one Overpass query: `buildings/osm/<queryId>.json` for a
+ * buildings query (it also asks for the major roads, so the roads need no
+ * second request), `roads/osm/<queryId>.json` for a roads-only query.
+ * `minPerimeterM` is null and `buildings` empty for a roads-only query.
  */
-export interface StoredOsmBuildings {
-  version: 1;
+export interface StoredOsmData {
+  version: 2;
   queryId: string;
   bbox: Bbox;
-  minPerimeterM: number;
+  minPerimeterM: number | null;
+  roadClasses: RoadClass[];
   fetchedAt: string;
   buildings: OsmBuilding[];
+  roads: OsmRoad[];
 }

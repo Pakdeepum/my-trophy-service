@@ -1,4 +1,4 @@
-import type { LonLat, OsmBuilding } from '@app/contracts';
+import type { LonLat, OsmBuilding, OsmRoad, RoadClass } from '@app/contracts';
 import {
   OpenRing,
   OrientRing,
@@ -218,6 +218,45 @@ function ParseWay(element: OverpassElement): OsmBuilding | null {
     rings: [CloseRing(OrientRing(ring, true))],
     ...ResolveBuildingHeight(element.tags ?? {}),
   };
+}
+
+/**
+ * Turn an Overpass `out geom` answer into major roads: `highway` ways of the
+ * given classes with at least 2 points. `_link` roads and other classes are
+ * left out.
+ */
+export function ParseOverpassRoads(
+  response: OverpassResponse,
+  classes: readonly RoadClass[],
+): OsmRoad[] {
+  const wanted: readonly string[] = classes;
+  const roads: OsmRoad[] = [];
+
+  for (const item of response.elements ?? []) {
+    const element = item as OverpassElement | null;
+    const highway = element?.tags?.highway;
+
+    if (
+      element?.type !== 'way' ||
+      typeof element.id !== 'number' ||
+      typeof highway !== 'string' ||
+      !wanted.includes(highway)
+    ) {
+      continue;
+    }
+
+    const coordinates = ToLonLat(element.geometry);
+
+    if (coordinates && coordinates.length >= 2) {
+      roads.push({
+        osmId: `way/${element.id}`,
+        roadClass: highway as RoadClass,
+        coordinates,
+      });
+    }
+  }
+
+  return roads;
 }
 
 /**

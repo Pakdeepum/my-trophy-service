@@ -11,6 +11,7 @@ export const rpcTimeouts = {
   generate: 120000,
 
   // Overpass download budget (60 s, retry included) plus building the layer
+  // (buildings and roads)
   buildings: 75000,
 } as const;
 

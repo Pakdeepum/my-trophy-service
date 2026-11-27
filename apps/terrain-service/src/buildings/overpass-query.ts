@@ -3,22 +3,30 @@ import {
   BuildUnitFrameOutline,
   ComputeBbox,
   LocalMetersToLonLat,
+  OsmBuildingCachePath,
+  OsmRoadCachePath,
 } from '@app/common';
 import {
   buildingLimits,
+  roadClasses,
+  roadLimits,
   type Bbox,
   type BuildingLayerArea,
   type LonLat,
+  type RoadClass,
 } from '@app/contracts';
 
 /**
- * One Overpass request: the snapped bbox, the server-side perimeter filter,
- * the query text and its cache id.
+ * One Overpass request: the snapped bbox, the server-side perimeter filter
+ * for buildings (null when the query asks for no buildings), the road
+ * classes, the query text, its cache id and cache path.
  */
 export interface OverpassQuery {
   bbox: Bbox;
-  minPerimeterM: number;
+  minPerimeterM: number | null;
+  roadClasses: RoadClass[];
   queryId: string;
+  cachePath: string;
   text: string;
 }
 
@@ -41,7 +49,8 @@ export const perimeterBucketsM = [
  */
 const perimeterSafety = 0.9;
 
-const queryVersion = 1;
+// 2: buildings queries also ask for the major roads
+const queryVersion = 2;
 
 /**
  * Bbox of the frame outline on the map, [minLon, minLat, maxLon, maxLat].
@@ -101,45 +110,104 @@ export function MinPerimeterBucket(area: BuildingLayerArea): number {
 }
 
 /**
- * Overpass QL for building ways and building multipolygon relations in a bbox.
- * `building=no` and open `building=roof` are left out. `out geom` returns the
- * full geometry of ways and relation members.
+ * Road classes asked for in an area: all major classes, or only motorway,
+ * trunk and primary on areas wider than `roadLimits.largeAreaMeters`.
  */
-export function BuildOverpassQueryText(
-  bbox: Bbox,
-  minPerimeterM: number,
-): string {
-  const box = `${bbox[1]},${bbox[0]},${bbox[3]},${bbox[2]}`;
-  const filter = '["building"]["building"!~"^(no|roof)$"]';
-  const lengthFilter =
-    minPerimeterM > 0 ? `(if: length() >= ${minPerimeterM})` : '';
-
-  return [
-    '[out:json][timeout:25][maxsize:134217728];',
-    '(',
-    `  way${filter}(${box})${lengthFilter};`,
-    `  relation${filter}["type"="multipolygon"](${box});`,
-    ');',
-    'out geom qt;',
-  ].join('\n');
+export function RoadClassesFor(area: BuildingLayerArea): RoadClass[] {
+  return area.sizeMeters > roadLimits.largeAreaMeters
+    ? [...roadLimits.largeAreaClasses]
+    : [...roadClasses];
 }
 
 /**
- * Build the Overpass request for an area: snapped outline bbox, perimeter
- * bucket, query text and a cache id from both.
+ * Overpass QL for a bbox.
+ * - Buildings (when `minPerimeterM` is not null): building ways and building
+ *   multipolygon relations; `building=no` and open `building=roof` are left
+ *   out, and ways shorter than `minPerimeterM` are skipped on the server.
+ * - Roads: `highway` ways of the given classes (no `_link` roads).
+ * `out geom` returns the full geometry of ways and relation members.
+ */
+export function BuildOverpassQueryText(
+  bbox: Bbox,
+  minPerimeterM: number | null,
+  classes: readonly RoadClass[],
+): string {
+  const box = `${bbox[1]},${bbox[0]},${bbox[3]},${bbox[2]}`;
+  const lines = ['[out:json][timeout:40][maxsize:134217728];', '('];
+
+  if (minPerimeterM !== null) {
+    const filter = '["building"]["building"!~"^(no|roof)$"]';
+    const lengthFilter =
+      minPerimeterM > 0 ? `(if: length() >= ${minPerimeterM})` : '';
+
+    lines.push(
+      `  way${filter}(${box})${lengthFilter};`,
+      `  relation${filter}["type"="multipolygon"](${box});`,
+    );
+  }
+
+  if (classes.length > 0) {
+    lines.push(`  way["highway"~"^(${classes.join('|')})$"](${box});`);
+  }
+
+  lines.push(');', 'out geom qt;');
+
+  return lines.join('\n');
+}
+
+/**
+ * Cache id of a query from everything that changes its answer.
+ */
+function QueryId(
+  bbox: Bbox,
+  minPerimeterM: number | null,
+  classes: readonly RoadClass[],
+): string {
+  return createHash('sha256')
+    .update(JSON.stringify([queryVersion, bbox, minPerimeterM, classes]))
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/**
+ * Build the buildings request for an area: snapped outline bbox, perimeter
+ * bucket, and the major roads too, so the roads need no second request (the
+ * map loads this query before a model is generated). Cached in
+ * `buildings/osm`.
  */
 export function BuildOverpassQuery(area: BuildingLayerArea): OverpassQuery {
   const bbox = SnapBbox(OutlineBbox(area));
   const minPerimeterM = MinPerimeterBucket(area);
-  const queryId = createHash('sha256')
-    .update(JSON.stringify([queryVersion, bbox, minPerimeterM]))
-    .digest('hex')
-    .slice(0, 32);
+  const classes = RoadClassesFor(area);
+  const queryId = QueryId(bbox, minPerimeterM, classes);
 
   return {
     bbox,
     minPerimeterM,
+    roadClasses: classes,
     queryId,
-    text: BuildOverpassQueryText(bbox, minPerimeterM),
+    cachePath: OsmBuildingCachePath(queryId),
+    text: BuildOverpassQueryText(bbox, minPerimeterM, classes),
+  };
+}
+
+/**
+ * Build the roads-only request for an area (buildings off, or an area too
+ * wide for buildings). Cached in `roads/osm`.
+ */
+export function BuildRoadsOverpassQuery(
+  area: BuildingLayerArea,
+): OverpassQuery {
+  const bbox = SnapBbox(OutlineBbox(area));
+  const classes = RoadClassesFor(area);
+  const queryId = QueryId(bbox, null, classes);
+
+  return {
+    bbox,
+    minPerimeterM: null,
+    roadClasses: classes,
+    queryId,
+    cachePath: OsmRoadCachePath(queryId),
+    text: BuildOverpassQueryText(bbox, null, classes),
   };
 }

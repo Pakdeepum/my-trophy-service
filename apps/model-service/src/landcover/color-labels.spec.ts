@@ -14,6 +14,7 @@ const filaments: SlotFilaments = {
   snow: 'white',
   route: 'red',
   buildings: 'gray',
+  roads: 'gray',
   base: 'black',
 };
 

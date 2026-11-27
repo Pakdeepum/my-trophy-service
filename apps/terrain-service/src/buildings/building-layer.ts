@@ -16,7 +16,7 @@ import {
   type BuildingSkipReason,
   type LonLat,
   type OsmBuilding,
-  type StoredOsmBuildings,
+  type StoredOsmData,
 } from '@app/contracts';
 import {
   ClipRingToConvex,
@@ -58,7 +58,7 @@ interface BuildingCandidate {
 export interface BuildingLayerInput {
   layerId: string;
   area: BuildingLayerArea;
-  osm: StoredOsmBuildings | null;
+  osm: StoredOsmData | null;
   skippedReason: BuildingSkipReason | null;
 }
 
@@ -76,7 +76,7 @@ interface FootprintSize {
  */
 export function ComputeBuildingLayerId(
   area: BuildingLayerArea,
-  osm: Pick<StoredOsmBuildings, 'queryId' | 'fetchedAt'> | null,
+  osm: Pick<StoredOsmData, 'queryId' | 'fetchedAt'> | null,
   skippedReason: BuildingSkipReason | null,
 ): string {
   const canonical = JSON.stringify([

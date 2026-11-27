@@ -59,6 +59,11 @@
     "th": "ตึกปิดอยู่ จึงไม่นับสีนี้",
     "en": "Buildings are off, so this color is not counted"
   },
+  "colors.roads": { "th": "ถนน", "en": "Roads" },
+  "colors.roadsOff": {
+    "th": "ถนนปิดอยู่ จึงไม่นับสีนี้",
+    "en": "Roads are off, so this color is not counted"
+  },
   "colors.baseFilament": {
     "th": "ฐาน (พิมพ์แยก ไม่นับในจำนวนสี)",
     "en": "Base (printed separately, not counted)"
@@ -106,6 +111,19 @@
   "buildings.tooManyColors": {
     "th": "เปิดตึกแล้วจะใช้สีเกินจำนวนสูงสุด ในส่วนสี ให้เปลี่ยนสีตึกให้ซ้ำกับสีที่ใช้อยู่ หรือเพิ่มจำนวนสีสูงสุด",
     "en": "Turning buildings on would go over the color limit. In Colors, give buildings a color already in use or raise the maximum."
+  },
+  "roads.title": { "th": "ถนน", "en": "Roads" },
+  "roads.enabled": {
+    "th": "พิมพ์ถนนสายหลักจาก OpenStreetMap เป็นสีบนผิว",
+    "en": "Print major roads from OpenStreetMap as a color on the surface"
+  },
+  "roads.colorHint": {
+    "th": "ถนนเป็นชิ้นแยกที่เรียบเสมอผิว สีถนนนับรวมในจำนวนสีสูงสุด พื้นที่กว้างเกิน 40 กม. ใส่เฉพาะทางหลวงและถนนสายหลัก",
+    "en": "Roads are a separate part, flush with the surface. Their color counts toward the color limit. Areas wider than 40 km keep only motorways, trunk and primary roads."
+  },
+  "roads.tooManyColors": {
+    "th": "เปิดถนนแล้วจะใช้สีเกินจำนวนสูงสุด ในส่วนสี ให้เปลี่ยนสีถนนให้ซ้ำกับสีที่ใช้อยู่ หรือเพิ่มจำนวนสีสูงสุด",
+    "en": "Turning roads on would go over the color limit. In Colors, give roads a color already in use or raise the maximum."
   },
   "buildings.loading": { "th": "กำลังโหลดตึก…", "en": "Loading buildings…" },
   "buildings.count": { "th": "ตึกที่พิมพ์ได้", "en": "Printable buildings" },
@@ -197,6 +215,15 @@
   "part.green": { "th": "ไม้พุ่ม ทุ่งหญ้า ไร่นา", "en": "Shrubs, grass and crops" },
   "part.urban": { "th": "เมือง", "en": "Urban" },
   "part.snow": { "th": "หิมะและน้ำแข็ง", "en": "Snow and ice" },
+  "part.roads": { "th": "ถนน", "en": "Roads" },
+  "generate.roadCount": {
+    "th": "จำนวนช่วงถนนบนโมเดล",
+    "en": "Road pieces on the model"
+  },
+  "generate.roadsMissing": {
+    "th": "ไม่มีถนนสายหลักที่พิมพ์ได้ในกรอบ โมเดลนี้จึงไม่มีชิ้นถนน",
+    "en": "No printable major roads are inside the frame, so this model has no roads part."
+  },
   "generate.buildingCount": {
     "th": "จำนวนตึกบนโมเดล",
     "en": "Buildings on the model"
@@ -226,6 +253,10 @@
   "attribution.osmBuildings": {
     "th": "ข้อมูลตึก © ผู้ร่วมพัฒนา OpenStreetMap (ODbL)",
     "en": "Building data © OpenStreetMap contributors (ODbL)"
+  },
+  "attribution.osmRoads": {
+    "th": "ข้อมูลถนน © ผู้ร่วมพัฒนา OpenStreetMap (ODbL)",
+    "en": "Road data © OpenStreetMap contributors (ODbL)"
   },
   "attribution.worldCover": {
     "th": "ข้อมูลพื้นที่ © ESA WorldCover project 2021 (CC BY 4.0)",
@@ -268,6 +299,10 @@
   "error.buildingsUnavailable": {
     "th": "ดึงข้อมูลตึกจาก OpenStreetMap ไม่สำเร็จ",
     "en": "Could not load buildings from OpenStreetMap"
+  },
+  "error.roadsUnavailable": {
+    "th": "ดึงข้อมูลถนนจาก OpenStreetMap ไม่สำเร็จ",
+    "en": "Could not load roads from OpenStreetMap"
   },
   "error.invalidInput": {
     "th": "ค่าที่กรอกไม่ถูกต้อง",

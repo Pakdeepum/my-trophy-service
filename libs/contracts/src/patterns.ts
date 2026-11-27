@@ -32,6 +32,7 @@ export const modelRecordPatterns = {
 export const terrainPatterns = {
   buildGrid: 'terrain.buildGrid',
   buildBuildings: 'terrain.buildBuildings',
+  buildRoads: 'terrain.buildRoads',
 } as const;
 
 /**

@@ -11,7 +11,7 @@ import type {
   BuildBuildingsPayload,
   BuildingLayer,
   LonLat,
-  StoredOsmBuildings,
+  StoredOsmData,
 } from '@app/contracts';
 import { BuildingsService } from './buildings.service.js';
 import { OverpassClientService } from './overpass-client.service.js';
@@ -189,13 +189,15 @@ describe('BuildingsService', () => {
 
   it('uses a stale cache when the refetch fails', async () => {
     const query = BuildOverpassQuery(payload);
-    const stale: StoredOsmBuildings = {
-      version: 1,
+    const stale: StoredOsmData = {
+      version: 2,
       queryId: query.queryId,
       bbox: query.bbox,
       minPerimeterM: query.minPerimeterM,
+      roadClasses: query.roadClasses,
       fetchedAt: '2000-01-01T00:00:00.000Z',
       buildings: [],
+      roads: [],
     };
 
     await storageService.WriteFile(

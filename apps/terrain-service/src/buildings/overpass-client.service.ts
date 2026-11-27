@@ -1,13 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RpcException } from '@nestjs/microservices';
+import { StorageService } from '@app/common';
+import type { StoredOsmData } from '@app/contracts';
 import {
-  CreateRpcError,
-  OsmBuildingCachePath,
-  StorageService,
-} from '@app/common';
-import { apiErrorCodes, type StoredOsmBuildings } from '@app/contracts';
-import { ParseOverpassBuildings, type OverpassResponse } from './osm-parser.js';
+  ParseOverpassBuildings,
+  ParseOverpassRoads,
+  type OverpassResponse,
+} from './osm-parser.js';
 import type { OverpassQuery } from './overpass-query.js';
 
 const defaultUrl = 'https://overpass-api.de/api/interpreter';
@@ -44,6 +44,17 @@ function IsTimeout(error: unknown): boolean {
 }
 
 /**
+ * Overpass gave no usable answer, retry included. Each caller turns it into
+ * its own error code (BUILDINGS_UNAVAILABLE, ROADS_UNAVAILABLE).
+ */
+export class OverpassUnavailableError extends Error {
+  constructor(readonly reason: string) {
+    super(`Overpass gave no answer: ${reason}`);
+    this.name = 'OverpassUnavailableError';
+  }
+}
+
+/**
  * Wait for a number of milliseconds.
  */
 function Sleep(ms: number): Promise<void> {
@@ -70,8 +81,9 @@ function ConfigNumber(
 }
 
 /**
- * Loads OSM buildings from the Overpass API with a disk cache
- * (`buildings/osm/<queryId>.json`).
+ * Loads OSM buildings and major roads from the Overpass API with a disk cache
+ * (the query's `cachePath`: `buildings/osm/<queryId>.json` or
+ * `roads/osm/<queryId>.json`).
  *
  * Fair use: one request at a time per process, at least `minIntervalMs`
  * between starts, one shared download per query, cache for `cacheDays`, and
@@ -80,7 +92,7 @@ function ConfigNumber(
 @Injectable()
 export class OverpassClientService {
   private readonly logger = new Logger(OverpassClientService.name);
-  private readonly inFlight = new Map<string, Promise<StoredOsmBuildings>>();
+  private readonly inFlight = new Map<string, Promise<StoredOsmData>>();
   private readonly url: string;
   private readonly timeoutMs: number;
   private readonly cacheMs: number;
@@ -115,10 +127,11 @@ export class OverpassClientService {
   }
 
   /**
-   * OSM buildings of a query: fresh cache, else download. Parallel calls for
-   * the same query share one download.
+   * OSM data of a query: fresh cache, else download. Parallel calls for the
+   * same query share one download (the buildings and the roads of one area).
+   * Throws OverpassUnavailableError when there is no answer and no cache.
    */
-  GetBuildings(query: OverpassQuery): Promise<StoredOsmBuildings> {
+  GetOsm(query: OverpassQuery): Promise<StoredOsmData> {
     const existing = this.inFlight.get(query.queryId);
 
     if (existing) {
@@ -138,8 +151,8 @@ export class OverpassClientService {
    * Fresh cache hit, or download, parse and cache. A failed download falls
    * back to a stale cache copy when there is one.
    */
-  private async Load(query: OverpassQuery): Promise<StoredOsmBuildings> {
-    const cachePath = OsmBuildingCachePath(query.queryId);
+  private async Load(query: OverpassQuery): Promise<StoredOsmData> {
+    const cachePath = query.cachePath;
     const cached = await this.ReadCache(cachePath, query);
 
     if (cached && Date.now() - Date.parse(cached.fetchedAt) < this.cacheMs) {
@@ -162,18 +175,21 @@ export class OverpassClientService {
       throw error;
     }
 
-    const stored: StoredOsmBuildings = {
-      version: 1,
+    const stored: StoredOsmData = {
+      version: 2,
       queryId: query.queryId,
       bbox: query.bbox,
       minPerimeterM: query.minPerimeterM,
+      roadClasses: query.roadClasses,
       fetchedAt: new Date().toISOString(),
-      buildings: ParseOverpassBuildings(response),
+      buildings:
+        query.minPerimeterM === null ? [] : ParseOverpassBuildings(response),
+      roads: ParseOverpassRoads(response, query.roadClasses),
     };
 
     await this.storageService.WriteFile(cachePath, JSON.stringify(stored));
     this.logger.log(
-      `Overpass ${query.queryId}: ${stored.buildings.length} buildings`,
+      `Overpass ${query.queryId}: ${stored.buildings.length} buildings, ${stored.roads.length} roads`,
     );
 
     return stored;
@@ -185,7 +201,7 @@ export class OverpassClientService {
   private async ReadCache(
     cachePath: string,
     query: OverpassQuery,
-  ): Promise<StoredOsmBuildings | null> {
+  ): Promise<StoredOsmData | null> {
     if (!(await this.storageService.Stat(cachePath))) {
       return null;
     }
@@ -193,16 +209,17 @@ export class OverpassClientService {
     try {
       const stored = JSON.parse(
         (await this.storageService.ReadFile(cachePath)).toString('utf8'),
-      ) as StoredOsmBuildings;
+      ) as StoredOsmData;
       const valid =
-        stored.version === 1 &&
+        stored.version === 2 &&
         stored.queryId === query.queryId &&
         Array.isArray(stored.buildings) &&
+        Array.isArray(stored.roads) &&
         Number.isFinite(Date.parse(stored.fetchedAt));
 
       return valid ? stored : null;
     } catch {
-      this.logger.warn(`Damaged building cache ${cachePath}; ignoring it`);
+      this.logger.warn(`Damaged OSM cache ${cachePath}; ignoring it`);
 
       return null;
     }
@@ -418,13 +435,9 @@ export class OverpassClientService {
   }
 
   /**
-   * BUILDINGS_UNAVAILABLE error with the last reason.
+   * Error with the last reason.
    */
-  private Unavailable(reason: string): RpcException {
-    return CreateRpcError(
-      apiErrorCodes.buildingsUnavailable,
-      `OSM buildings could not be downloaded: ${reason}`,
-      { reason },
-    );
+  private Unavailable(reason: string): OverpassUnavailableError {
+    return new OverpassUnavailableError(reason);
   }
 }

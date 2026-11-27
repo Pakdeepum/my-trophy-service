@@ -64,6 +64,8 @@ describe('ValidateProjectChanges', () => {
     { route: { widthMm: 2 } },
     { route: { widthMm: 0.7 } },
     { buildings: { enabled: false } },
+    { roads: { enabled: true } },
+    { colors: { filaments: { roads: 'bambu-pla-basic-black' } } },
     { colors: { material: 'petg' } },
     { colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } } },
     { colors: { filaments: { base: 'any-id' }, maxColors: 7 } },
@@ -92,6 +94,9 @@ describe('ValidateProjectChanges', () => {
     { buildings: {} },
     { buildings: { enabled: 'yes' } },
     { buildings: { enabled: true, color: '#fff' } },
+    { roads: {} },
+    { roads: { enabled: 1 } },
+    { roads: { enabled: true, classes: ['motorway'] } },
     { colors: {} },
     { colors: { filaments: {} } },
     { colors: { buildingColor: '#ffffff' } },
@@ -166,6 +171,35 @@ describe('buildings', () => {
     expect(changed.buildings).toEqual({ enabled: true });
     expect(changed.area).toBe(project.area);
     expect(changed.updatedAt).toBe(now);
+  });
+});
+
+describe('roads', () => {
+  it('starts new projects with roads off, in the building filament', () => {
+    const project = Project();
+
+    expect(project.roads).toEqual({ enabled: false });
+    expect(project.colors.filaments.roads).toBe(
+      project.colors.filaments.buildings,
+    );
+  });
+
+  it('merges the toggle and does not refit the area', () => {
+    const project = Project();
+    const changed = Apply(project, { roads: { enabled: true } });
+
+    expect(changed.roads).toEqual({ enabled: true });
+    expect(changed.area).toBe(project.area);
+  });
+
+  it('counts the road filament only while roads are on', () => {
+    const project = Apply(Project(), {
+      colors: { filaments: { roads: 'bambu-pla-basic-black' } },
+    });
+    const withRoads = Apply(project, { roads: { enabled: true } });
+
+    expect(CountPrintColors(project)).toBe(3);
+    expect(CountPrintColors(withRoads)).toBe(4);
   });
 });
 
@@ -295,15 +329,15 @@ describe('colors', () => {
 
 describe('WithProjectDefaults', () => {
   /**
-   * A stored row with the given colors and no buildings toggle.
+   * A stored row with the given colors and no buildings or roads toggle.
    */
   function OldRow(colors: Record<string, unknown>): ProjectRecord {
-    const { buildings: _buildings, ...row } = Project();
+    const { buildings: _buildings, roads: _roads, ...row } = Project();
 
     return { ...row, colors } as never;
   }
 
-  it('reads rows with hex colors as the PLA defaults, buildings on, limit 4', () => {
+  it('reads rows with hex colors as the PLA defaults, buildings on, roads off, limit 4', () => {
     const project = WithProjectDefaults(
       OldRow({
         baseColor: '#3a3a3a',
@@ -314,6 +348,7 @@ describe('WithProjectDefaults', () => {
     );
 
     expect(project.buildings).toEqual({ enabled: true });
+    expect(project.roads).toEqual({ enabled: false });
     expect(project.colors).toEqual({
       material: 'pla',
       filaments: DefaultSlotFilaments('pla'),

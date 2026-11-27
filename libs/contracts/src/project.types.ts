@@ -55,6 +55,14 @@ export interface ProjectBuildingSettings {
 }
 
 /**
+ * OSM major road settings. When enabled, major roads print as a flush color
+ * inlay in the terrain surface (their own color part).
+ */
+export interface ProjectRoadSettings {
+  enabled: boolean;
+}
+
+/**
  * Filament id per color slot. Slots with the same filament print as one part.
  */
 export type SlotFilaments = Record<ColorSlot, string>;
@@ -62,7 +70,8 @@ export type SlotFilaments = Record<ColorSlot, string>;
 /**
  * Colors of the model: one material, a catalog filament per slot, and
  * `maxColors`, the cap on distinct print filaments (the six terrain slots,
- * the route, and the buildings while on; the base is printed separately).
+ * the route, and the buildings and the roads while on; the base is printed
+ * separately).
  */
 export interface ProjectColors {
   material: FilamentMaterial;
@@ -98,6 +107,7 @@ export interface ProjectRecord {
   terrain: ProjectTerrainSettings;
   route: ProjectRouteSettings;
   buildings: ProjectBuildingSettings;
+  roads: ProjectRoadSettings;
   colors: ProjectColors;
   createdAt: string;
   updatedAt: string;
@@ -161,6 +171,7 @@ export interface ProjectChanges {
   >;
   route?: Partial<Pick<ProjectRouteSettings, 'widthMm'>>;
   buildings?: Partial<ProjectBuildingSettings>;
+  roads?: Partial<ProjectRoadSettings>;
   colors?: ProjectColorChanges;
 }
 

@@ -91,6 +91,15 @@ export class UpdateBuildingsDto {
 }
 
 /**
+ * OSM major road changes (on/off).
+ */
+export class UpdateRoadsDto {
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+}
+
+/**
  * Filament id changes, one per color slot. Only the id shape is checked
  * here; project-service checks the catalog and the material.
  */
@@ -134,6 +143,11 @@ export class UpdateSlotFilamentsDto {
   @MaxLength(filamentIdMaxLength)
   @Matches(filamentIdPattern, { message: filamentIdMessage })
   buildings?: string;
+
+  @IsOptional()
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
+  roads?: string;
 
   @IsOptional()
   @MaxLength(filamentIdMaxLength)
@@ -194,6 +208,12 @@ export class UpdateProjectDto {
   @ValidateNested()
   @Type(() => UpdateBuildingsDto)
   buildings?: UpdateBuildingsDto;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateRoadsDto)
+  roads?: UpdateRoadsDto;
 
   @IsOptional()
   @IsObject()

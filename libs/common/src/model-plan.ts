@@ -5,6 +5,7 @@ import {
   type ProjectBuildingSettings,
   type ProjectColors,
   type ProjectFrame,
+  type ProjectRoadSettings,
   type ProjectRouteSettings,
   type ProjectTerrainSettings,
   type SlotPalette,
@@ -20,8 +21,9 @@ import { PrintSlots } from './print-colors.js';
  * 6: hairline gap between parts; sliver pieces dropped.
  * 7: part colors and 3MF part names come from catalog filaments.
  * 8: terrain color parts from WorldCover, flat water, parts merged by filament.
+ * 9: OSM major roads part.
  */
-export const modelPipelineVersion = 8;
+export const modelPipelineVersion = 9;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -57,8 +59,8 @@ export function PlanGridResolution(input: {
  * The material and the filament of every printed slot count (id, hex and
  * name are written into the 3MF), so a catalog edit marks models outdated.
  * The base filament and the color limit do not (they do not change the
- * print). The building filament counts only while buildings are on. The OSM
- * data itself is not part of the hash.
+ * print). The building and road filaments count only while those are on.
+ * The OSM data itself is not part of the hash.
  */
 export function ComputeModelConfigHash(project: {
   area: ProjectArea;
@@ -66,10 +68,12 @@ export function ComputeModelConfigHash(project: {
   terrain: ProjectTerrainSettings;
   route: ProjectRouteSettings;
   buildings: ProjectBuildingSettings;
+  roads: ProjectRoadSettings;
   colors: ProjectColors;
   palette: SlotPalette;
 }): string {
-  const { area, frame, terrain, route, buildings, colors, palette } = project;
+  const { area, frame, terrain, route, buildings, roads, colors, palette } =
+    project;
 
   // Fixed key order so the hash does not depend on how the record was built
   const canonical = JSON.stringify({
@@ -85,8 +89,9 @@ export function ComputeModelConfigHash(project: {
     ],
     route: [route.widthMm, route.heightMm],
     buildings: [buildings.enabled],
+    roads: [roads.enabled],
     material: colors.material,
-    filaments: PrintSlots(buildings).map((slot) => [
+    filaments: PrintSlots(project).map((slot) => [
       slot,
       palette[slot].id,
       palette[slot].hex.toLowerCase(),

@@ -1,4 +1,5 @@
 import type { BuildingLayerRef } from './building.types.js';
+import type { RoadLayerRef } from './road.types.js';
 import type { FrameShape } from './domain.js';
 import type {
   ModelFileFormat,
@@ -10,6 +11,7 @@ import type {
   ProjectBuildingSettings,
   ProjectColors,
   ProjectFrame,
+  ProjectRoadSettings,
   ProjectRouteSettings,
   ProjectTerrainSettings,
   RouteFileRef,
@@ -42,7 +44,8 @@ export interface ModelPart {
 
 /**
  * Facts about a generated model. Route fields exist from P4 on.
- * `buildingCount` is set only when buildings were on (0 means none printed).
+ * `buildingCount` is set only when buildings were on and `roadCount` only
+ * when roads were on (0 means none printed).
  */
 export interface ModelStats {
   shape: FrameShape;
@@ -59,6 +62,7 @@ export interface ModelStats {
   routeLengthMm?: number;
   routePointCount?: number;
   buildingCount?: number;
+  roadCount?: number;
 }
 
 export type ModelStatus = 'ready' | 'failed';
@@ -90,13 +94,14 @@ export interface ModelProjectConfig {
   terrain: ProjectTerrainSettings;
   route: ProjectRouteSettings;
   buildings: ProjectBuildingSettings;
+  roads: ProjectRoadSettings;
   colors: ProjectColors;
   palette: SlotPalette;
 }
 
 /**
  * TCP payload of `modelPatterns.generate`. `buildings` is the building layer
- * when buildings are on, else null.
+ * when buildings are on, else null; `roads` likewise for the roads.
  */
 export interface GenerateModelPayload {
   modelId: string;
@@ -104,6 +109,7 @@ export interface GenerateModelPayload {
   grid: BuildGridResult;
   route: RouteFileRef;
   buildings: BuildingLayerRef | null;
+  roads: RoadLayerRef | null;
 }
 
 /**

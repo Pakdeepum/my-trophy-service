@@ -14,14 +14,17 @@ import {
   type BuildingLayerArea,
   type BuildingLayerRef,
   type BuildingSkipReason,
-  type StoredOsmBuildings,
+  type StoredOsmData,
 } from '@app/contracts';
 import {
   BuildBuildingLayer,
   buildingLayerVersion,
   ComputeBuildingLayerId,
 } from './building-layer.js';
-import { OverpassClientService } from './overpass-client.service.js';
+import {
+  OverpassClientService,
+  OverpassUnavailableError,
+} from './overpass-client.service.js';
 import { BuildOverpassQuery } from './overpass-query.js';
 
 const maxSizeMeters = 200_000;
@@ -86,7 +89,8 @@ export class BuildingsService {
 
   /**
    * Build (or reuse) the building layer of an area. Areas wider than
-   * `maxAreaMeters` get an empty layer without asking OSM.
+   * `maxAreaMeters` get an empty layer without asking OSM. Throws
+   * BUILDINGS_UNAVAILABLE when Overpass gives no answer and nothing is cached.
    */
   async BuildBuildings(
     payload: BuildBuildingsPayload,
@@ -97,9 +101,21 @@ export class BuildingsService {
       return this.EnsureLayer(area, null, 'areaTooLarge');
     }
 
-    const osm = await this.overpassClientService.GetBuildings(
-      BuildOverpassQuery(area),
-    );
+    let osm: StoredOsmData;
+
+    try {
+      osm = await this.overpassClientService.GetOsm(BuildOverpassQuery(area));
+    } catch (error) {
+      if (error instanceof OverpassUnavailableError) {
+        throw CreateRpcError(
+          apiErrorCodes.buildingsUnavailable,
+          `OSM buildings could not be downloaded: ${error.reason}`,
+          { reason: error.reason },
+        );
+      }
+
+      throw error;
+    }
 
     return this.EnsureLayer(area, osm, null);
   }
@@ -110,7 +126,7 @@ export class BuildingsService {
    */
   private EnsureLayer(
     area: BuildingLayerArea,
-    osm: StoredOsmBuildings | null,
+    osm: StoredOsmData | null,
     skippedReason: BuildingSkipReason | null,
   ): Promise<BuildingLayerRef> {
     const layerId = ComputeBuildingLayerId(area, osm, skippedReason);
@@ -137,7 +153,7 @@ export class BuildingsService {
   private async LoadOrBuild(
     layerId: string,
     area: BuildingLayerArea,
-    osm: StoredOsmBuildings | null,
+    osm: StoredOsmData | null,
     skippedReason: BuildingSkipReason | null,
   ): Promise<BuildingLayerRef> {
     const path = BuildingLayerPath(layerId);

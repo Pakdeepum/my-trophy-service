@@ -3,6 +3,7 @@ import {
   type ColorSlot,
   type ProjectBuildingSettings,
   type ProjectColors,
+  type ProjectRoadSettings,
 } from '@app/contracts';
 
 /**
@@ -10,20 +11,27 @@ import {
  */
 export interface PrintColorInput {
   buildings: ProjectBuildingSettings;
+  roads: ProjectRoadSettings;
   colors: ProjectColors;
 }
 
 /**
  * Color slots that are printed with the model: the six terrain types (counted
  * even when a type is not in the area, so the count does not depend on the
- * data), the route, and the buildings while they are on. The base is printed
- * separately and never counts.
+ * data), the route, and the buildings and the roads while they are on. The
+ * base is printed separately and never counts.
  */
-export function PrintSlots(buildings: ProjectBuildingSettings): ColorSlot[] {
+export function PrintSlots(
+  project: Pick<PrintColorInput, 'buildings' | 'roads'>,
+): ColorSlot[] {
   const slots: ColorSlot[] = [...terrainTypes, 'route'];
 
-  if (buildings.enabled) {
+  if (project.buildings.enabled) {
     slots.push('buildings');
+  }
+
+  if (project.roads.enabled) {
+    slots.push('roads');
   }
 
   return slots;
@@ -35,7 +43,7 @@ export function PrintSlots(buildings: ProjectBuildingSettings): ColorSlot[] {
 export function PrintFilaments(project: PrintColorInput): string[] {
   return [
     ...new Set(
-      PrintSlots(project.buildings).map((slot) => project.colors.filaments[slot]),
+      PrintSlots(project).map((slot) => project.colors.filaments[slot]),
     ),
   ];
 }

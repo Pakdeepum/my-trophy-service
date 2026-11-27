@@ -1,7 +1,10 @@
-import type { BuildingLayerArea } from '@app/contracts';
+import { roadClasses, type BuildingLayerArea } from '@app/contracts';
 import {
+  BuildOverpassQuery,
   BuildOverpassQueryText,
+  BuildRoadsOverpassQuery,
   MinPerimeterBucket,
+  RoadClassesFor,
   SnapBbox,
 } from './overpass-query.js';
 
@@ -40,9 +43,42 @@ describe('SnapBbox', () => {
 
 describe('BuildOverpassQueryText', () => {
   it('puts the bbox in S,W,N,E order and skips the length filter at 0', () => {
-    const text = BuildOverpassQueryText([100.315, 13.57, 100.685, 13.93], 0);
+    const text = BuildOverpassQueryText([100.315, 13.57, 100.685, 13.93], 0, []);
 
     expect(text).toContain('(13.57,100.315,13.93,100.685)');
     expect(text).not.toContain('length()');
+    expect(text).not.toContain('highway');
+  });
+
+  it('asks for the road classes, and for no buildings without a perimeter', () => {
+    const text = BuildOverpassQueryText([100, 13, 101, 14], null, [
+      'motorway',
+      'trunk',
+    ]);
+
+    expect(text).toContain('way["highway"~"^(motorway|trunk)$"](13,100,14,101);');
+    expect(text).not.toContain('building');
+  });
+});
+
+describe('BuildOverpassQuery and BuildRoadsOverpassQuery', () => {
+  it('adds every major road class to the buildings query', () => {
+    const query = BuildOverpassQuery(Area(5000, 100));
+
+    expect(query.roadClasses).toEqual([...roadClasses]);
+    expect(query.text).toContain('["building"]');
+    expect(query.cachePath).toBe(`buildings/osm/${query.queryId}.json`);
+  });
+
+  it('asks only for roads, and only the largest above 40 km', () => {
+    const small = BuildRoadsOverpassQuery(Area(5000, 100));
+    const large = BuildRoadsOverpassQuery(Area(60000, 100));
+
+    expect(small.minPerimeterM).toBeNull();
+    expect(small.text).not.toContain('building');
+    expect(small.cachePath).toBe(`roads/osm/${small.queryId}.json`);
+    expect(small.queryId).not.toBe(BuildOverpassQuery(Area(5000, 100)).queryId);
+    expect(large.roadClasses).toEqual(['motorway', 'trunk', 'primary']);
+    expect(RoadClassesFor(Area(40000, 100))).toEqual([...roadClasses]);
   });
 });

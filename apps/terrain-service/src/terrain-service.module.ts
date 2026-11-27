@@ -7,13 +7,20 @@ import { OverpassClientService } from './buildings/overpass-client.service.js';
 import { GridBuilderService } from './grid/grid-builder.service.js';
 import { GridController } from './grid/grid.controller.js';
 import { WorldCoverSourceService } from './landcover/worldcover-source.service.js';
+import { RoadsController } from './roads/roads.controller.js';
+import { RoadsService } from './roads/roads.service.js';
 import { TerrainServiceController } from './terrain-service.controller.js';
 import { TerrainServiceService } from './terrain-service.service.js';
 import { TileSourceService } from './tiles/tile-source.service.js';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],
-  controllers: [TerrainServiceController, GridController, BuildingsController],
+  controllers: [
+    TerrainServiceController,
+    GridController,
+    BuildingsController,
+    RoadsController,
+  ],
   providers: [
     TerrainServiceService,
     StorageService,
@@ -22,6 +29,7 @@ import { TileSourceService } from './tiles/tile-source.service.js';
     GridBuilderService,
     OverpassClientService,
     BuildingsService,
+    RoadsService,
   ],
 })
 export class TerrainServiceModule {}

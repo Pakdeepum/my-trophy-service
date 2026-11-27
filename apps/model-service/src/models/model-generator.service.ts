@@ -78,6 +78,12 @@ import {
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
 import { AssembleParts, type PartClaim } from '../parts/part-assembler.js';
 import { MergePartsByFilament } from '../parts/part-merge.js';
+import { BuildRoadFootprint } from '../roads/road-footprint.js';
+import {
+  IsRoadLayerRef,
+  ProjectRoadsMm,
+  ReadRoadLayer,
+} from '../roads/road-layer-reader.js';
 import { BuildRouteFootprint } from '../route/route-footprint.js';
 import {
   IsRouteFileRef,
@@ -102,6 +108,7 @@ const partNames: Record<ModelPartRole, string> = {
   green: 'Green',
   urban: 'Urban',
   snow: 'Snow',
+  roads: 'Roads',
 };
 
 /**
@@ -164,9 +171,9 @@ function PartFilament(
 /**
  * Data attribution written into the 3MF and the STL ZIP. The WorldCover line
  * is added only when the model has a terrain color part, the OSM line only
- * when it has a buildings part.
+ * when it has a buildings or a roads part.
  */
-function AttributionText(hasLandCover: boolean, hasBuildings: boolean): string {
+function AttributionText(hasLandCover: boolean, hasOsm: boolean): string {
   const lines = [
     'Elevation data: AWS Terrain Tiles (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)',
   ];
@@ -177,9 +184,9 @@ function AttributionText(hasLandCover: boolean, hasBuildings: boolean): string {
     );
   }
 
-  if (hasBuildings) {
+  if (hasOsm) {
     lines.push(
-      'Building data © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)',
+      'Building and road data © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)',
     );
   }
 
@@ -188,9 +195,9 @@ function AttributionText(hasLandCover: boolean, hasBuildings: boolean): string {
 
 /**
  * Generates model files from a height grid, the land-cover class grid, the
- * route, the OSM buildings and project settings: terrain body, terrain color
- * caps, a raised route part and a buildings part, merged by filament; part
- * STLs, a 3MF and an STL ZIP.
+ * route, the OSM buildings and roads, and project settings: terrain body,
+ * terrain color caps, a road inlay, a raised route part and a buildings part,
+ * merged by filament; part STLs, a 3MF and an STL ZIP.
  */
 @Injectable()
 export class ModelGeneratorService {
@@ -216,13 +223,18 @@ export class ModelGeneratorService {
     const { project, grid: gridResult, modelId } = payload;
     const { shape, sizeMm } = project.frame;
     const buildingsEnabled = project.buildings.enabled;
-    const [grid, routeCoordinates, buildingFeatures] = await Promise.all([
-      ReadHeightGrid(this.storageService, gridResult),
-      ReadStoredRoute(this.storageService, payload.route),
-      buildingsEnabled && payload.buildings
-        ? ReadBuildingLayer(this.storageService, payload.buildings, project)
-        : Promise.resolve([]),
-    ]);
+    const roadsEnabled = project.roads.enabled;
+    const [grid, routeCoordinates, buildingFeatures, roadFeatures] =
+      await Promise.all([
+        ReadHeightGrid(this.storageService, gridResult),
+        ReadStoredRoute(this.storageService, payload.route),
+        buildingsEnabled && payload.buildings
+          ? ReadBuildingLayer(this.storageService, payload.buildings, project)
+          : Promise.resolve([]),
+        roadsEnabled && payload.roads
+          ? ReadRoadLayer(this.storageService, payload.roads, project)
+          : Promise.resolve([]),
+      ]);
     const classes = NeedsLandCover(project.colors)
       ? await ReadClassGrid(
           this.storageService,
@@ -274,6 +286,7 @@ export class ModelGeneratorService {
       project.area,
       scaleMmPerMeter,
     );
+    const roadsMm = ProjectRoadsMm(roadFeatures, project.area, scaleMmPerMeter);
     const wasm = this.manifoldService.GetToplevel();
     const scope = new WasmScope();
     let builtParts: BuiltPart[];
@@ -294,15 +307,16 @@ export class ModelGeneratorService {
         ['body', ['body']],
         ['buildings', ['buildings']],
         ['route', ['route']],
+        ['roads', ['roads']],
       ]);
 
       if (footprint) {
         scope.Track(footprint);
       }
 
-      // Claim order sets the priority: route > buildings > color caps > body
+      // Claim order sets the priority: route > buildings > roads > color caps > body
       const capFloor =
-        regionPolygons.size > 0
+        regionPolygons.size > 0 || roadsMm.length > 0
           ? scope.Track(BuildCapFloor(wasm, sampler, outlineMm, cellMm))
           : null;
 
@@ -330,6 +344,28 @@ export class ModelGeneratorService {
             clearance: scope.Track(cap.clearance),
           });
           membersByRole.set(group.types[0], [...group.types]);
+        }
+      }
+
+      // Roads: a flush inlay, the same top layer as a color cap
+      const roadRegion =
+        capFloor && roadsMm.length > 0
+          ? BuildRoadFootprint(wasm, roadsMm, outlineMm)
+          : null;
+
+      if (roadRegion && capFloor) {
+        scope.Track(roadRegion);
+
+        const roadCap = BuildColorCap(wasm, roadRegion, body, capFloor);
+
+        scope.Free(roadRegion);
+
+        if (roadCap) {
+          claims.push({
+            role: 'roads',
+            cutter: scope.Track(roadCap.cutter),
+            clearance: scope.Track(roadCap.clearance),
+          });
         }
       }
 
@@ -423,6 +459,7 @@ export class ModelGeneratorService {
       );
     const hasRoute = HasMember(['route']);
     const hasBuildings = HasMember(['buildings']);
+    const hasRoads = HasMember(['roads']);
     const hasLandCover = HasMember(landCoverRoles);
 
     if (!hasRoute) {
@@ -438,7 +475,7 @@ export class ModelGeneratorService {
     const files = await this.WriteFiles(
       modelId,
       builtParts,
-      AttributionText(hasLandCover, hasBuildings),
+      AttributionText(hasLandCover, hasBuildings || hasRoads),
     );
     const bodyBox = builtParts[0].mesh.boundingBox;
     const minZ = Math.min(
@@ -482,6 +519,7 @@ export class ModelGeneratorService {
         ...(buildingsEnabled
           ? { buildingCount: hasBuildings ? buildingCount : 0 }
           : {}),
+        ...(roadsEnabled ? { roadCount: hasRoads ? roadsMm.length : 0 } : {}),
       },
     };
   }
@@ -662,12 +700,17 @@ export class ModelGeneratorService {
         );
       });
 
-    // With buildings on, a layer is required; off means no layer
+    // With buildings or roads on, a layer is required; off means no layer
     const buildingsValid =
       project?.buildings?.enabled === true
         ? IsBuildingLayerRef(payload.buildings)
         : project?.buildings?.enabled === false &&
           (payload.buildings === null || payload.buildings === undefined);
+    const roadsValid =
+      project?.roads?.enabled === true
+        ? IsRoadLayerRef(payload.roads)
+        : project?.roads?.enabled === false &&
+          (payload.roads === null || payload.roads === undefined);
     const valid =
       typeof payload?.modelId === 'string' &&
       uuidV4Pattern.test(payload.modelId) &&
@@ -685,6 +728,7 @@ export class ModelGeneratorService {
       colorsValid &&
       (!NeedsLandCover(colors) || IsClassGridRef(payload.grid)) &&
       buildingsValid &&
+      roadsValid &&
       IsRouteFileRef(payload.route);
 
     if (!valid) {

@@ -131,13 +131,14 @@ export function ValidateProjectChanges(
       'terrain',
       'route',
       'buildings',
+      'roads',
       'colors',
     ])
   ) {
     return false;
   }
 
-  const { frame, area, terrain, route, buildings, colors } = changes;
+  const { frame, area, terrain, route, buildings, roads, colors } = changes;
   let leafCount = 0;
 
   if (frame !== undefined) {
@@ -237,6 +238,19 @@ export function ValidateProjectChanges(
     }
 
     leafCount += Object.keys(buildings).length;
+  }
+
+  if (roads !== undefined) {
+    const validRoads =
+      IsPlainObject(roads) &&
+      HasOnlyKeys(roads, ['enabled']) &&
+      (roads.enabled === undefined || typeof roads.enabled === 'boolean');
+
+    if (!validRoads) {
+      return false;
+    }
+
+    leafCount += Object.keys(roads).length;
   }
 
   if (colors !== undefined) {
@@ -340,7 +354,8 @@ export function WorsensColorLimit(
  * Apply changes to a project. The area is fitted again from the route bbox
  * when the shape or the padding changes; a size-only change keeps the area.
  * The route width is stored rounded to 0.1 mm so no float noise reaches the
- * config hash. The buildings toggle and the colors never refit the area.
+ * config hash. The buildings and roads toggles and the colors never refit
+ * the area.
  * Color changes are checked against the catalog (see `ApplyColorChanges`).
  */
 export function ApplyProjectChanges(
@@ -353,6 +368,7 @@ export function ApplyProjectChanges(
   const frame = { ...project.frame, ...changes.frame };
   const terrain = { ...project.terrain, ...changes.terrain };
   const buildings = { ...project.buildings, ...changes.buildings };
+  const roads = { ...project.roads, ...changes.roads };
   const colors = ApplyColorChanges(project.colors, changes.colors, catalog);
   const route =
     changes.route?.widthMm === undefined
@@ -375,6 +391,7 @@ export function ApplyProjectChanges(
     terrain,
     route,
     buildings,
+    roads,
     colors,
     area,
     updatedAt: now,

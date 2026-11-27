@@ -98,14 +98,15 @@ export const modelPartRoles = [
   'green',
   'urban',
   'snow',
+  'roads',
 ] as const;
 
 export type ModelPartRole = (typeof modelPartRoles)[number];
 
 /**
- * Part order in a model: the body, the terrain types, the buildings, then the
- * route. Parts printed with one filament are merged; the merged part takes
- * the first role of its members in this order.
+ * Part order in a model: the body, the terrain types, the roads, the
+ * buildings, then the route. Parts printed with one filament are merged; the
+ * merged part takes the first role of its members in this order.
  */
 export const modelPartOrder: readonly ModelPartRole[] = [
   'body',
@@ -114,9 +115,34 @@ export const modelPartOrder: readonly ModelPartRole[] = [
   'green',
   'urban',
   'snow',
+  'roads',
   'buildings',
   'route',
 ];
+
+/**
+ * OSM major roads.
+ * - `widthMm`: printed width per class.
+ * - `largeAreaMeters` / `largeAreaClasses`: wider areas keep only these classes.
+ * - `simplifyMm`: Douglas-Peucker tolerance at print scale.
+ * - `minLengthMm`: shorter pieces (inside the outline) are dropped.
+ * - `maxTotalVertices`: the most important roads are kept up to this cap.
+ * Roads print as a flush inlay `landCoverGeometry.capDepthMm` deep.
+ */
+export const roadLimits = {
+  widthMm: {
+    motorway: 1.2,
+    trunk: 1.2,
+    primary: 1,
+    secondary: 0.8,
+    tertiary: 0.8,
+  },
+  largeAreaMeters: 40_000,
+  largeAreaClasses: ['motorway', 'trunk', 'primary'],
+  simplifyMm: 0.2,
+  minLengthMm: 2,
+  maxTotalVertices: 100_000,
+} as const;
 
 /**
  * Terrain color parts (caps) built from the land-cover class grid.

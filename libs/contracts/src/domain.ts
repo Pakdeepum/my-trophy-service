@@ -59,6 +59,20 @@ export const worldCoverTypeByClass: Readonly<Record<number, TerrainType>> = {
 export const landCoverNoData = 255;
 
 /**
+ * OSM major road classes (`highway=*`), most important first. `_link` roads
+ * are left out.
+ */
+export const roadClasses = [
+  'motorway',
+  'trunk',
+  'primary',
+  'secondary',
+  'tertiary',
+] as const;
+
+export type RoadClass = (typeof roadClasses)[number];
+
+/**
  * Tie-break order of terrain types (higher wins): water first, then snow,
  * urban, forest, green, and the default terrain last. Used when WorldCover is
  * resampled and when color regions are cleaned up.
@@ -95,10 +109,16 @@ export type FilamentMaterial = (typeof filamentMaterials)[number];
 
 /**
  * Color slots of a project, each set to one catalog filament: the six
- * terrain types, the route, the buildings and the base. The base is printed
- * separately, so it never counts toward the color limit.
+ * terrain types, the route, the buildings, the roads and the base. The base
+ * is printed separately, so it never counts toward the color limit.
  */
-export const colorSlots = [...terrainTypes, 'route', 'buildings', 'base'] as const;
+export const colorSlots = [
+  ...terrainTypes,
+  'route',
+  'buildings',
+  'roads',
+  'base',
+] as const;
 
 export type ColorSlot = (typeof colorSlots)[number];
 

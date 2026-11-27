@@ -18,25 +18,39 @@ const colors: ProjectColors = {
     snow: 'land',
     route: 'red',
     buildings: 'gray',
+    roads: 'gray',
     base: 'black',
   },
   maxColors: 4,
 };
 
+const off = { enabled: false };
+const on = { enabled: true };
+
 describe('PrintFilaments', () => {
   it('counts distinct terrain and route filaments, not the base', () => {
-    const project = { buildings: { enabled: false }, colors };
+    const project = { buildings: off, roads: off, colors };
 
-    expect(PrintSlots(project.buildings)).not.toContain('base');
+    expect(PrintSlots(project)).not.toContain('base');
     expect(PrintFilaments(project)).toEqual(['land', 'blue', 'red']);
     expect(CountPrintColors(project)).toBe(3);
   });
 
-  it('counts the building filament only while buildings are on', () => {
-    expect(CountPrintColors({ buildings: { enabled: true }, colors })).toBe(4);
+  it('counts the building and road filaments only while they are on', () => {
+    expect(CountPrintColors({ buildings: on, roads: off, colors })).toBe(4);
+    expect(CountPrintColors({ buildings: off, roads: on, colors })).toBe(4);
+    expect(CountPrintColors({ buildings: on, roads: on, colors })).toBe(4);
     expect(
       CountPrintColors({
-        buildings: { enabled: true },
+        buildings: on,
+        roads: on,
+        colors: { ...colors, filaments: { ...colors.filaments, roads: 'white' } },
+      }),
+    ).toBe(5);
+    expect(
+      CountPrintColors({
+        buildings: on,
+        roads: off,
         colors: { ...colors, filaments: { ...colors.filaments, buildings: 'red' } },
       }),
     ).toBe(3);
@@ -49,11 +63,12 @@ describe('PrintFilaments', () => {
     };
 
     expect(
-      ExcessPrintColors({ buildings: { enabled: true }, colors: many }),
+      ExcessPrintColors({ buildings: on, roads: off, colors: many }),
     ).toBe(2);
     expect(
       ExcessPrintColors({
-        buildings: { enabled: true },
+        buildings: on,
+        roads: off,
         colors: { ...many, maxColors: 7 },
       }),
     ).toBe(0);
