@@ -1,11 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { setTimeout as Delay } from 'node:timers/promises';
-import { IsErrnoCode } from '@app/common';
+import { IsErrnoCode, WriteFileAtomic } from '@app/common';
 
-const retryableRenameCodes = ['EPERM', 'EBUSY', 'EACCES'];
-const renameAttempts = 5;
 const writeChains = new Map<string, Promise<unknown>>();
 
 /**
@@ -45,51 +41,13 @@ export async function ReadJsonFile<T>(
 }
 
 /**
- * Rename a file, retrying briefly when Windows antivirus or indexer locks it.
+ * Write JSON atomically (temp file + rename, see `WriteFileAtomic`).
  */
-async function RenameWithRetry(
-  fromPath: string,
-  toPath: string,
-): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(fromPath, toPath);
-
-      return;
-    } catch (error) {
-      const retryable = retryableRenameCodes.some((code) =>
-        IsErrnoCode(error, code),
-      );
-
-      if (!retryable || attempt >= renameAttempts) {
-        throw error;
-      }
-
-      await Delay(50 * attempt);
-    }
-  }
-}
-
-/**
- * Write JSON atomically: write a temp file next to the target, then rename it.
- * Readers see either the old or the new file, never a partial one.
- */
-export async function WriteJsonAtomic(
+export function WriteJsonAtomic(
   filePath: string,
   data: unknown,
 ): Promise<void> {
-  const tempPath = `${filePath}.${randomUUID()}.tmp`;
-
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(tempPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-
-  try {
-    await RenameWithRetry(tempPath, filePath);
-  } catch (error) {
-    await unlink(tempPath).catch(() => undefined);
-
-    throw error;
-  }
+  return WriteFileAtomic(filePath, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 /**

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ResolveFromCwd } from '@app/common';
-import type { GpxFileRecord, ProjectRecord } from '@app/contracts';
+import type { GpxFileRecord, ModelRecord, ProjectRecord } from '@app/contracts';
 import { JsonFileRepository } from './json-file-repository.js';
 import { repositoryTokens } from './repository-tokens.js';
 import { JsonWordingRepository } from './wording-repository.js';
@@ -38,6 +38,14 @@ function DbFile(configService: ConfigService, fileName: string): string {
         ),
     },
     {
+      provide: repositoryTokens.model,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) =>
+        new JsonFileRepository<ModelRecord>(
+          DbFile(configService, 'models.json'),
+        ),
+    },
+    {
       provide: repositoryTokens.wording,
       inject: [ConfigService],
       useFactory: (configService: ConfigService) =>
@@ -47,6 +55,7 @@ function DbFile(configService: ConfigService, fileName: string): string {
   exports: [
     repositoryTokens.project,
     repositoryTokens.gpxFile,
+    repositoryTokens.model,
     repositoryTokens.wording,
   ],
 })

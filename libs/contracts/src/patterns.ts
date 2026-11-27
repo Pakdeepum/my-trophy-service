@@ -16,6 +16,29 @@ export const projectPatterns = {
 } as const;
 
 /**
+ * TCP message patterns handled by project-service for model records.
+ */
+export const modelRecordPatterns = {
+  save: 'model.save',
+  findByProject: 'model.findByProject',
+  findById: 'model.findById',
+} as const;
+
+/**
+ * TCP message patterns handled by terrain-service.
+ */
+export const terrainPatterns = {
+  buildGrid: 'terrain.buildGrid',
+} as const;
+
+/**
+ * TCP message patterns handled by model-service.
+ */
+export const modelPatterns = {
+  generate: 'model.generate',
+} as const;
+
+/**
  * TCP message patterns handled by project-service for UI wordings.
  */
 export const wordingPatterns = {

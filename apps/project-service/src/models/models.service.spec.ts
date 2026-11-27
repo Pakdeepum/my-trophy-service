@@ -1,0 +1,142 @@
+import type {
+  ModelRecord,
+  ProjectRecord,
+  SaveModelPayload,
+} from '@app/contracts';
+import type { Repository } from '../persistence/repository.js';
+import { ModelsService } from './models.service.js';
+
+const projectId = '0b6e3b4a-1111-4222-8333-944455556666';
+const modelId = '5c1a7f20-2222-4333-8444-a55566667777';
+
+/**
+ * Minimal in-memory repository.
+ */
+class MemoryRepository<T extends { id: string }> implements Repository<T> {
+  rows: T[] = [];
+
+  /**
+   * Find one row by id.
+   */
+  FindById(id: string): Promise<T | null> {
+    return Promise.resolve(this.rows.find((row) => row.id === id) ?? null);
+  }
+
+  /**
+   * Rows matching a shallow filter.
+   */
+  FindAll(filter?: Partial<T>): Promise<T[]> {
+    const entries = Object.entries(filter ?? {});
+
+    return Promise.resolve(
+      this.rows.filter((row) =>
+        entries.every(
+          ([key, value]) => (row as Record<string, unknown>)[key] === value,
+        ),
+      ),
+    );
+  }
+
+  /**
+   * Add a row.
+   */
+  Create(entity: T): Promise<T> {
+    this.rows.push(entity);
+
+    return Promise.resolve(entity);
+  }
+
+  /**
+   * Not used.
+   */
+  Update(): Promise<T | null> {
+    return Promise.resolve(null);
+  }
+
+  /**
+   * Not used.
+   */
+  Delete(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+}
+
+/**
+ * Valid save payload.
+ */
+function SavePayload(
+  overrides: Partial<SaveModelPayload> = {},
+): SaveModelPayload {
+  return {
+    id: modelId,
+    projectId,
+    configHash: 'abc',
+    files: [
+      {
+        role: 'body',
+        format: 'stl',
+        path: `models/${modelId}/body.stl`,
+        bytes: 10,
+      },
+    ],
+    triangleCount: 100,
+    stats: {
+      sizeMm: 100,
+      cellMm: 0.4,
+      exaggeration: 2,
+      reliefMm: 20,
+      heightMm: 25.5,
+      minElevationM: 200,
+      maxElevationM: 300,
+      elapsedMs: 1000,
+    },
+    ...overrides,
+  };
+}
+
+describe('ModelsService', () => {
+  let models: MemoryRepository<ModelRecord>;
+  let service: ModelsService;
+
+  beforeEach(() => {
+    const projects = new MemoryRepository<ProjectRecord>();
+
+    projects.rows.push({ id: projectId } as ProjectRecord);
+    models = new MemoryRepository<ModelRecord>();
+    service = new ModelsService(models, projects);
+  });
+
+  it('saves a ready model and lists it', async () => {
+    const saved = await service.Save(SavePayload());
+    const list = await service.FindByProject({ projectId });
+
+    expect(saved.status).toBe('ready');
+    expect(list.map((model) => model.id)).toEqual([modelId]);
+    await expect(service.FindById({ id: modelId })).resolves.toMatchObject({
+      id: modelId,
+    });
+  });
+
+  it('rejects a file path outside the model folder', async () => {
+    await expect(
+      service.Save(
+        SavePayload({
+          files: [
+            { role: 'body', format: 'stl', path: '../etc/body.stl', bytes: 1 },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+  });
+
+  it('returns NOT_FOUND for an unknown project or model', async () => {
+    await expect(
+      service.Save(
+        SavePayload({ projectId: '9b6e3b4a-1111-4222-8333-944455556666' }),
+      ),
+    ).rejects.toMatchObject({ error: { code: 'NOT_FOUND' } });
+    await expect(service.FindById({ id: 'missing' })).rejects.toMatchObject({
+      error: { code: 'NOT_FOUND' },
+    });
+  });
+});

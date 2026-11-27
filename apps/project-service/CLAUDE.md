@@ -13,7 +13,7 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 ## Message patterns
 
 - `project.create`, `project.findAll`, `project.findById`, `project.update`, `project.getRoute`
-- `model.save`, `model.findByProject`
+- `model.save`, `model.findByProject`, `model.findById`
 - `wording.findAll`
 
 ## Collections (`db/*.json`)
@@ -28,7 +28,10 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - `source` is `track` (trk/trkseg/trkpt) or `route` (rte/rtept fallback).
   - `bbox` is `[minLon, minLat, maxLon, maxLat]`. Coordinates are `[lon, lat]`.
   - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in `storage/gpx`.
-- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], triangleCount, status, error?, createdAt }`
+- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], triangleCount, stats, status, error?, createdAt }`
+  - `stats`: `{ sizeMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs }`.
+  - File paths must be `models/<id>/<role>.<format>`.
+  - Only successful generations are saved (P2).
   - `role` is `body`, `route` or a terrain type.
 - **`wordings.json`**: `{ "<key>": { "th": "...", "en": "..." } }`
 

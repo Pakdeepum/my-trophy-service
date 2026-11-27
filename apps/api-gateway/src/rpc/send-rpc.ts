@@ -8,6 +8,7 @@ import { MapRpcError } from './rpc-error-mapper.js';
 export const rpcTimeouts = {
   default: 15000,
   upload: 30000,
+  generate: 120000,
 } as const;
 
 /**

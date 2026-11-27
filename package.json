@@ -13,6 +13,7 @@
     "dev:terrain": "nest start terrain-service --watch",
     "dev:model": "nest start model-service --watch",
     "typecheck": "tsc -p tsconfig.spec.json",
+    "check:stl": "node scripts/check-stl.mjs",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",

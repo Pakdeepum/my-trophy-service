@@ -47,4 +47,39 @@ describe('StorageService', () => {
       storageService.Remove('gpx/missing.gpx'),
     ).resolves.toBeUndefined();
   });
+
+  it('writes, stats and streams a file', async () => {
+    const saved = await storageService.WriteFile(
+      'models/abc/body.stl',
+      new Uint8Array([1, 2, 3]),
+    );
+    const chunks: Buffer[] = [];
+
+    for await (const chunk of storageService.CreateReadStream(
+      saved.relativePath,
+    )) {
+      chunks.push(chunk as Buffer);
+    }
+
+    expect(saved.bytes).toBe(3);
+    await expect(storageService.Stat('models/abc/body.stl')).resolves.toEqual({
+      bytes: 3,
+    });
+    await expect(
+      storageService.Stat('models/abc/none.stl'),
+    ).resolves.toBeNull();
+    expect(Buffer.concat(chunks)).toEqual(Buffer.from([1, 2, 3]));
+  });
+
+  it('removes only folders directly under a storage area', async () => {
+    await storageService.WriteFile('models/abc/body.stl', 'x');
+    await storageService.RemoveDir('models/abc');
+
+    await expect(
+      storageService.Stat('models/abc/body.stl'),
+    ).resolves.toBeNull();
+    await expect(storageService.RemoveDir('models')).rejects.toThrow();
+    await expect(storageService.RemoveDir('other/abc')).rejects.toThrow();
+    await expect(storageService.RemoveDir('models/../gpx')).rejects.toThrow();
+  });
 });

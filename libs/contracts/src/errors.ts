@@ -9,6 +9,8 @@ export const apiErrorCodes = {
   serviceUnavailable: 'SERVICE_UNAVAILABLE',
   timeout: 'TIMEOUT',
   upstream: 'UPSTREAM_ERROR',
+  terrainUnavailable: 'TERRAIN_UNAVAILABLE',
+  modelFailed: 'MODEL_FAILED',
 } as const;
 
 export type ApiErrorCode = (typeof apiErrorCodes)[keyof typeof apiErrorCodes];

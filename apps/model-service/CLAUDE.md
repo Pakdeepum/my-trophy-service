@@ -4,7 +4,24 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 ## Message pattern
 
-- `model.generate { projectConfig, routePath, grid }` returns `{ files[], triangleCount }`.
+- `model.generate { modelId, project: { projectId, area, frame, terrain }, grid: BuildGridResult }` returns `{ modelId, files[], triangleCount, stats }`.
+
+## Implemented (P2)
+
+- Square frame only. Other shapes get `INVALID_PAYLOAD` until P3. Output is one `body.stl`.
+- `manifold/manifold.service.ts`: `LoadManifold()` loads the WASM once (`Module()` then `setup()`).
+- `mesh/vertical-scale.ts`:
+  - `scale = sizeMm / area.sizeMeters`
+  - auto exaggeration = `targetReliefMm / natural relief`, capped at 10×
+  - base = `max(minThicknessMm, 5.5)` mm under the lowest point
+- `mesh/terrain-solid.ts`:
+  - `CrossSection.square` → `extrude(1)` → `refineToLength(cellMm)`
+  - `warpBatch` sets top z = `z * TopZ(height)`, so the bottom stays at 0 and the walls stay vertical
+  - then `simplify(0.02)`
+  - checks: status `NoError`, genus 0, triangle cap
+  - Do not call manifold APIs inside the `warpBatch` callback.
+- `export/stl-writer.ts`: binary STL. `export/mesh-check.ts`: edge check after generation.
+- Generation blocks the event loop (about 1–5 s), so health pings to model-service can time out during it.
 
 Input grids are read from `storage/grids`. Output files are written to `storage/models`.
 

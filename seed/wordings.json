@@ -32,6 +32,36 @@
   "unit.km": { "th": "กม.", "en": "km" },
   "editor.back": { "th": "กลับไปหน้ารายการ", "en": "Back to projects" },
   "editor.section.map": { "th": "แผนที่และพื้นที่", "en": "Map and area" },
+  "editor.section.generate": {
+    "th": "สร้างโมเดลและดาวน์โหลด",
+    "en": "Generate and download"
+  },
+  "generate.button": { "th": "สร้างโมเดล 3 มิติ", "en": "Generate 3D model" },
+  "generate.again": { "th": "สร้างใหม่", "en": "Generate again" },
+  "generate.running": {
+    "th": "กำลังสร้างโมเดล… อาจใช้เวลาถึง 1 นาที",
+    "en": "Generating the model… this can take up to a minute"
+  },
+  "generate.empty": { "th": "ยังไม่มีโมเดล", "en": "No model yet" },
+  "generate.downloadStl": { "th": "ดาวน์โหลด STL", "en": "Download STL" },
+  "generate.triangles": { "th": "จำนวนสามเหลี่ยม", "en": "Triangles" },
+  "generate.size": { "th": "ขนาด", "en": "Size" },
+  "generate.height": { "th": "ความสูงรวม", "en": "Total height" },
+  "generate.exaggeration": {
+    "th": "การขยายความสูง",
+    "en": "Vertical exaggeration"
+  },
+  "generate.createdAt": { "th": "สร้างเมื่อ", "en": "Generated" },
+  "preview.title": { "th": "ตัวอย่าง 3 มิติ", "en": "3D preview" },
+  "preview.hint": {
+    "th": "ลากเพื่อหมุน เลื่อนล้อเพื่อซูม",
+    "en": "Drag to rotate, scroll to zoom"
+  },
+  "unit.mm": { "th": "มม.", "en": "mm" },
+  "attribution.terrainTiles": {
+    "th": "ข้อมูลความสูง: AWS Terrain Tiles",
+    "en": "Elevation data: AWS Terrain Tiles"
+  },
   "error.generic": { "th": "เกิดข้อผิดพลาด", "en": "Something went wrong" },
   "error.network": {
     "th": "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้",
@@ -57,5 +87,13 @@
   "error.timeout": {
     "th": "เซิร์ฟเวอร์ตอบช้าเกินไป",
     "en": "The server took too long"
+  },
+  "error.terrainUnavailable": {
+    "th": "ดึงข้อมูลความสูงไม่สำเร็จ",
+    "en": "Could not load elevation data"
+  },
+  "error.modelFailed": {
+    "th": "สร้างโมเดลไม่สำเร็จ",
+    "en": "Could not build the model"
   }
 }

@@ -1,0 +1,220 @@
+import { randomUUID } from 'node:crypto';
+import {
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  StreamableFile,
+} from '@nestjs/common';
+import { ClientProxy } from '@nestjs/microservices';
+import {
+  ComputeModelConfigHash,
+  PlanGridResolution,
+  StorageService,
+  storageAreas,
+} from '@app/common';
+import {
+  apiErrorCodes,
+  modelPatterns,
+  modelRecordPatterns,
+  projectPatterns,
+  serviceClients,
+  terrainPatterns,
+  type BuildGridPayload,
+  type BuildGridResult,
+  type GenerateModelPayload,
+  type GenerateModelResult,
+  type ModelIdPayload,
+  type ModelRecord,
+  type ProjectIdPayload,
+  type ProjectModelsPayload,
+  type ProjectView,
+  type SaveModelPayload,
+} from '@app/contracts';
+import { CreateApiError } from '../rpc/rpc-error-mapper.js';
+import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
+
+const fileNamePattern = /^(body|route|terrain|water|snow|vegetation)\.(stl)$/;
+const minStepTimeoutMs = 1000;
+const contentTypeByFormat: Record<string, string> = { stl: 'model/stl' };
+
+/**
+ * Gateway side of model generation and file downloads.
+ */
+@Injectable()
+export class ModelsGatewayService {
+  private readonly logger = new Logger(ModelsGatewayService.name);
+  private readonly running = new Map<string, Promise<ModelRecord>>();
+
+  constructor(
+    @Inject(serviceClients.project) private readonly projectClient: ClientProxy,
+    @Inject(serviceClients.terrain) private readonly terrainClient: ClientProxy,
+    @Inject(serviceClients.model) private readonly modelClient: ClientProxy,
+    private readonly storageService: StorageService,
+  ) {}
+
+  /**
+   * Generate a model for a project. A second request for the same project while
+   * one is running gets the same result (double-click safe).
+   */
+  Generate(projectId: string): Promise<ModelRecord> {
+    const existing = this.running.get(projectId);
+
+    if (existing) {
+      return existing;
+    }
+
+    const task = this.RunGeneration(projectId).finally(() => {
+      this.running.delete(projectId);
+    });
+
+    this.running.set(projectId, task);
+
+    return task;
+  }
+
+  /**
+   * Models of a project, newest first.
+   */
+  List(projectId: string): Promise<ModelRecord[]> {
+    return SendRpc<ModelRecord[], ProjectModelsPayload>(
+      this.projectClient,
+      modelRecordPatterns.findByProject,
+      { projectId },
+    );
+  }
+
+  /**
+   * Open a generated file for download. Unknown names or missing files give 404.
+   */
+  async OpenFile(modelId: string, fileName: string): Promise<StreamableFile> {
+    const match = fileNamePattern.exec(fileName);
+
+    if (!match) {
+      throw this.FileNotFound(fileName);
+    }
+
+    const [, role, format] = match;
+    const model = await SendRpc<ModelRecord, ModelIdPayload>(
+      this.projectClient,
+      modelRecordPatterns.findById,
+      { id: modelId },
+    );
+    const file = model.files.find(
+      (item) => item.role === role && item.format === format,
+    );
+
+    if (!file || !file.path.startsWith(`${storageAreas.models}/`)) {
+      throw this.FileNotFound(fileName);
+    }
+
+    // Stat first so a missing file becomes 404 before any headers are sent
+    const info = await this.storageService.Stat(file.path);
+
+    if (!info) {
+      throw this.FileNotFound(fileName);
+    }
+
+    return new StreamableFile(this.storageService.CreateReadStream(file.path), {
+      type: contentTypeByFormat[format] ?? 'application/octet-stream',
+      disposition: `attachment; filename="mytrophy-${modelId.slice(0, 8)}-${role}.${format}"`,
+      length: info.bytes,
+    });
+  }
+
+  /**
+   * Orchestration: project -> terrain grid -> mesh -> save record.
+   * All steps share one 120 s deadline. Generated files are removed if saving fails.
+   */
+  private async RunGeneration(projectId: string): Promise<ModelRecord> {
+    const deadline = Date.now() + rpcTimeouts.generate;
+    const project = await SendRpc<ProjectView, ProjectIdPayload>(
+      this.projectClient,
+      projectPatterns.findById,
+      { id: projectId },
+    );
+    const resolution = PlanGridResolution({
+      sizeMm: project.frame.sizeMm,
+      sizeMeters: project.area.sizeMeters,
+      cellMm: project.terrain.cellMm,
+    });
+    const grid = await SendRpc<BuildGridResult, BuildGridPayload>(
+      this.terrainClient,
+      terrainPatterns.buildGrid,
+      {
+        centerLat: project.area.centerLat,
+        centerLon: project.area.centerLon,
+        widthMeters: project.area.sizeMeters,
+        heightMeters: project.area.sizeMeters,
+        cellMeters: resolution.cellMeters,
+        withLandCover: false,
+      },
+      this.Remaining(deadline),
+    );
+    const modelId = randomUUID();
+    const generated = await SendRpc<GenerateModelResult, GenerateModelPayload>(
+      this.modelClient,
+      modelPatterns.generate,
+      {
+        modelId,
+        project: {
+          projectId: project.id,
+          area: project.area,
+          frame: project.frame,
+          terrain: project.terrain,
+        },
+        grid,
+      },
+      this.Remaining(deadline),
+    );
+
+    try {
+      return await SendRpc<ModelRecord, SaveModelPayload>(
+        this.projectClient,
+        modelRecordPatterns.save,
+        {
+          id: modelId,
+          projectId: project.id,
+          configHash: ComputeModelConfigHash(project),
+          files: generated.files,
+          triangleCount: generated.triangleCount,
+          stats: generated.stats,
+        },
+        this.Remaining(deadline),
+      );
+    } catch (error) {
+      const timedOut =
+        error instanceof HttpException &&
+        error.getStatus() === HttpStatus.GATEWAY_TIMEOUT;
+
+      if (!timedOut) {
+        await this.storageService
+          .RemoveDir(`${storageAreas.models}/${modelId}`)
+          .catch((removeError) => {
+            this.logger.error(`Could not remove model ${modelId}`, removeError);
+          });
+      }
+
+      throw error;
+    }
+  }
+
+  /**
+   * Time left before the deadline, at least one second.
+   */
+  private Remaining(deadline: number): number {
+    return Math.max(minStepTimeoutMs, deadline - Date.now());
+  }
+
+  /**
+   * 404 for a model file.
+   */
+  private FileNotFound(fileName: string): HttpException {
+    return CreateApiError(
+      HttpStatus.NOT_FOUND,
+      apiErrorCodes.notFound,
+      `Model file ${fileName} not found`,
+    );
+  }
+}

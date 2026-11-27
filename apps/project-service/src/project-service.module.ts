@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { StorageService } from '@app/common';
+import { ModelsController } from './models/models.controller.js';
+import { ModelsService } from './models/models.service.js';
 import { PersistenceModule } from './persistence/persistence.module.js';
 import { ProjectServiceController } from './project-service.controller.js';
 import { ProjectServiceService } from './project-service.service.js';
@@ -14,11 +16,13 @@ import { WordingsService } from './wordings/wordings.service.js';
   controllers: [
     ProjectServiceController,
     ProjectsController,
+    ModelsController,
     WordingsController,
   ],
   providers: [
     ProjectServiceService,
     ProjectsService,
+    ModelsService,
     WordingsService,
     StorageService,
   ],

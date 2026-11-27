@@ -4,5 +4,6 @@
 export const repositoryTokens = {
   project: 'projectRepository',
   gpxFile: 'gpxFileRepository',
+  model: 'modelRepository',
   wording: 'wordingRepository',
 } as const;

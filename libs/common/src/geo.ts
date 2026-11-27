@@ -92,6 +92,19 @@ export function ToLocalMeters(points: LonLat[], origin: LonLat): LocalPoint[] {
 }
 
 /**
+ * Inverse of `ToLocalMeters` for one point: local [x, y] meters to [lon, lat].
+ */
+export function LocalMetersToLonLat(point: LocalPoint, origin: LonLat): LonLat {
+  const cosLat = Math.cos(ToRadians(origin[1]));
+  const degreesPerRadian = 180 / Math.PI;
+
+  return [
+    origin[0] + (point[0] / (earthRadiusMeters * cosLat)) * degreesPerRadian,
+    origin[1] + (point[1] / earthRadiusMeters) * degreesPerRadian,
+  ];
+}
+
+/**
  * Squared distance from point p to segment a-b in the local plane.
  */
 function PointSegmentDistanceSq(

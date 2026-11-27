@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { createReadStream, type ReadStream } from 'node:fs';
+import { mkdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { WriteFileAtomic } from './fs-atomic.js';
 import { IsErrnoCode, ResolveFromCwd } from './paths.js';
 
 /**
@@ -77,6 +79,61 @@ export class StorageService {
     }
 
     return absolutePath;
+  }
+
+  /**
+   * Write a file atomically (temp file + rename). Creates folders as needed.
+   */
+  async WriteFile(
+    relativePath: string,
+    data: string | Uint8Array,
+  ): Promise<SavedFile> {
+    await WriteFileAtomic(this.ResolvePath(relativePath), data);
+
+    return {
+      relativePath,
+      bytes:
+        typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength,
+    };
+  }
+
+  /**
+   * Size of a stored file, or null when it does not exist.
+   */
+  async Stat(relativePath: string): Promise<{ bytes: number } | null> {
+    try {
+      const info = await stat(this.ResolvePath(relativePath));
+
+      return info.isFile() ? { bytes: info.size } : null;
+    } catch (error) {
+      if (IsErrnoCode(error, 'ENOENT')) {
+        return null;
+      }
+
+      throw error;
+    }
+  }
+
+  /**
+   * Open a stored file as a read stream (for HTTP downloads).
+   */
+  CreateReadStream(relativePath: string): ReadStream {
+    return createReadStream(this.ResolvePath(relativePath));
+  }
+
+  /**
+   * Delete a folder directly under a storage area, e.g. `models/<id>`.
+   * Anything else is refused, so a bad path cannot wipe a whole area.
+   */
+  async RemoveDir(relativePath: string): Promise<void> {
+    const segments = relativePath.split('/');
+    const areas: readonly string[] = Object.values(storageAreas);
+
+    if (segments.length !== 2 || !areas.includes(segments[0])) {
+      throw new Error(`Refusing to remove storage folder: ${relativePath}`);
+    }
+
+    await rm(this.ResolvePath(relativePath), { recursive: true, force: true });
   }
 
   /**

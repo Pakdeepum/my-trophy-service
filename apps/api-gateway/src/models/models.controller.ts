@@ -1,0 +1,47 @@
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  StreamableFile,
+} from '@nestjs/common';
+import type { ModelRecord } from '@app/contracts';
+import { ModelsGatewayService } from './models-gateway.service.js';
+
+const uuidPipe = new ParseUUIDPipe({ version: '4' });
+
+/**
+ * REST endpoints for model generation and downloads.
+ */
+@Controller()
+export class ModelsController {
+  constructor(private readonly modelsGatewayService: ModelsGatewayService) {}
+
+  /**
+   * POST /api/projects/:id/models: generate synchronously (up to 120 s).
+   */
+  @Post('projects/:id/models')
+  Generate(@Param('id', uuidPipe) id: string): Promise<ModelRecord> {
+    return this.modelsGatewayService.Generate(id);
+  }
+
+  /**
+   * GET /api/projects/:id/models: models of a project, newest first.
+   */
+  @Get('projects/:id/models')
+  List(@Param('id', uuidPipe) id: string): Promise<ModelRecord[]> {
+    return this.modelsGatewayService.List(id);
+  }
+
+  /**
+   * GET /api/models/:id/files/:fileName (e.g. body.stl): download a file.
+   */
+  @Get('models/:id/files/:fileName')
+  GetFile(
+    @Param('id', uuidPipe) id: string,
+    @Param('fileName') fileName: string,
+  ): Promise<StreamableFile> {
+    return this.modelsGatewayService.OpenFile(id, fileName);
+  }
+}

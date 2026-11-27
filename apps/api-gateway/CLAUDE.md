@@ -43,6 +43,23 @@ The following endpoints exist; the rest come in later phases:
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
 
+## Implemented (P2)
+
+**Endpoints:**
+- `POST /api/projects/:id/models`
+- `GET /api/projects/:id/models`
+- `GET /api/models/:id/files/:fileName`, for example `body.stl`. It is a single `:fileName` parameter, not `:role.:ext`.
+
+**`ModelsGatewayService.Generate`:**
+- Steps: project, then `PlanGridResolution`, then `terrain.buildGrid`, then `model.generate`, then `model.save`.
+- All steps share one 120 s deadline.
+- Concurrent requests for the same project share one run.
+- If the save fails (not on a timeout), it removes `models/<id>`.
+
+**File download:**
+- Checks the file name, then `Stat` (a missing file gets 404 before any headers are sent).
+- Streams the file with `StreamableFile` (`model/stl`, attachment).
+
 ## Rules
 
 - Use `ClientProxy` with message-pattern constants from `libs/contracts`. Call through `SendRpc()`.

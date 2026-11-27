@@ -34,6 +34,23 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
 Paths in env are resolved from the working directory (`MyTrophyService/`).
 
+**Terrain env:**
+- `TERRAIN_TILE_URL`: default is AWS Terrarium.
+- `TERRAIN_TILE_TIMEOUT_MS`: default 15000.
+- `TERRAIN_TILE_CONCURRENCY`: default 6.
+
+**Storage layout:**
+- `gpx/<uuid>.gpx`: uploaded GPX files.
+- `tile-cache/terrarium/<z>/<x>/<y>.png`: downloaded elevation tiles.
+- `grids/<gridId>.json` + `grids/<gridId>.f32`: height grids. The id comes from the grid layout, so the same area reuses the grid.
+- `models/<modelId>/body.stl`: generated files.
+
+**Generation limits:** `generationLimits` in `libs/contracts/src/generation.ts`:
+- at most 300 cells per side
+- at most 64 tiles
+- at most 1M triangles
+- auto exaggeration capped at 10×
+
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
 - Never use the client file name on disk.
@@ -48,6 +65,8 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 | NOT_FOUND | 404 |
 | INVALID_GPX | 422 |
 | INVALID_PAYLOAD / INVALID_FILE | 400 |
+| TERRAIN_UNAVAILABLE | 502 |
+| MODEL_FAILED | 500 |
 | timeout | 504 |
 | connection refused | 503 |
 | other upstream error | 502 |
@@ -94,6 +113,7 @@ Run from `MyTrophyService/`. Copy `.env.example` to `.env` first.
 | `npm run lint` | oxlint (type-aware) |
 | `npm test` | Vitest unit tests |
 | `npm run format` | Prettier |
+| `npm run check:stl -- <file.stl>` | Check an STL with manifold-3d (status, genus, size, triangles) |
 
 Run each `dev:*` script in its own terminal. Check with `curl http://localhost:4000/api/health`.
 

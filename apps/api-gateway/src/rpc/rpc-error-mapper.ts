@@ -12,6 +12,8 @@ const statusByCode: Partial<Record<ApiErrorCode, number>> = {
   [apiErrorCodes.invalidGpx]: HttpStatus.UNPROCESSABLE_ENTITY,
   [apiErrorCodes.invalidPayload]: HttpStatus.BAD_REQUEST,
   [apiErrorCodes.invalidFile]: HttpStatus.BAD_REQUEST,
+  [apiErrorCodes.terrainUnavailable]: HttpStatus.BAD_GATEWAY,
+  [apiErrorCodes.modelFailed]: HttpStatus.INTERNAL_SERVER_ERROR,
 };
 
 /**
