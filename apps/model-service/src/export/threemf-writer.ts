@@ -12,6 +12,19 @@ export interface ThreeMfPart {
   numVert: number;
 }
 
+/**
+ * A mesh object printed on its own (the base): no color, its own build item,
+ * moved by `offset` (mm) on the plate.
+ */
+export interface ThreeMfSeparateObject {
+  name: string;
+  vertProperties: Float32Array;
+  triVerts: Uint32Array;
+  numProp: number;
+  numVert: number;
+  offset: [number, number, number];
+}
+
 const contentTypesXml =
   '<?xml version="1.0" encoding="UTF-8"?>\n' +
   '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -113,18 +126,21 @@ function FormatColor(color: string): string {
 }
 
 /**
- * Write the mesh of one part as a 3MF object.
+ * Write the mesh of one part as a 3MF object. With a material index the
+ * object gets that display color; with null it has no color.
  */
 function WriteMeshObject(
   writer: Utf8ChunkWriter,
-  part: ThreeMfPart,
+  part: Omit<ThreeMfPart, 'color'>,
   objectId: number,
-  materialIndex: number,
+  materialIndex: number | null,
 ): void {
   const { vertProperties, triVerts, numProp, numVert } = part;
+  const materialXml =
+    materialIndex === null ? '' : ` pid="1" pindex="${materialIndex}"`;
 
   writer.Write(
-    `<object id="${objectId}" type="model" name="${EscapeXml(part.name)}" pid="1" pindex="${materialIndex}"><mesh><vertices>`,
+    `<object id="${objectId}" type="model" name="${EscapeXml(part.name)}"${materialXml}><mesh><vertices>`,
   );
 
   for (let vertex = 0; vertex < numVert; vertex++) {
@@ -151,7 +167,9 @@ function WriteMeshObject(
  * - One mesh object per part, each with a `basematerials` display color.
  * - One parent object made only of components (identity transforms), so a
  *   slicer loads one object whose parts stay aligned.
- * - Only the parent is a build item.
+ * - The parent is a build item. Each separate object (the base) is its own
+ *   mesh object with no color and its own build item, moved by its offset,
+ *   so a slicer loads it as a second object that can be printed apart.
  * - An optional `description` (e.g. data attribution) goes into the
  *   `Description` metadata.
  */
@@ -159,6 +177,7 @@ export function EncodeThreeMf(
   parts: ThreeMfPart[],
   title: string,
   description?: string,
+  separateObjects: ThreeMfSeparateObject[] = [],
 ): Uint8Array {
   if (parts.length === 0) {
     throw new Error('A 3MF file needs at least one part');
@@ -194,9 +213,19 @@ export function EncodeThreeMf(
   parts.forEach((_, index) => {
     writer.Write(`<component objectid="${index + 2}"/>`);
   });
-  writer.Write(
-    `</components></object></resources><build><item objectid="${parentId}"/></build></model>\n`,
-  );
+  writer.Write('</components></object>');
+  separateObjects.forEach((object, index) => {
+    WriteMeshObject(writer, object, parentId + 1 + index, null);
+  });
+  writer.Write(`</resources><build><item objectid="${parentId}"/>`);
+  separateObjects.forEach((object, index) => {
+    const [x, y, z] = object.offset.map(FormatNumber);
+
+    writer.Write(
+      `<item objectid="${parentId + 1 + index}" transform="1 0 0 0 1 0 0 0 1 ${x} ${y} ${z}"/>`,
+    );
+  });
+  writer.Write('</build></model>\n');
 
   return zipSync(
     {

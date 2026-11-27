@@ -223,6 +223,7 @@ export class ModelsGatewayService {
           configHash: project.configHash,
           files: generated.files,
           parts: generated.parts,
+          base: generated.base,
           triangleCount: generated.triangleCount,
           stats: generated.stats,
         },

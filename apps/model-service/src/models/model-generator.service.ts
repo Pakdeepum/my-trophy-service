@@ -13,6 +13,7 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
+  baseGeometry,
   colorLimits,
   colorSlots,
   filamentMaterials,
@@ -21,6 +22,7 @@ import {
   generationLimits,
   hexColorPattern,
   landCoverGeometry,
+  modelBaseRole,
   projectSettingLimits,
   routeGeometry,
   type Filament,
@@ -40,6 +42,7 @@ import {
 } from '../buildings/building-layer-reader.js';
 import { BuildBuildingsCutter } from '../buildings/building-solids.js';
 import { BuildBaseLayout } from '../base/base-layout.js';
+import { BaseMeshCache, type BaseBuild } from '../base/base-solid.js';
 import { CheckMagnetRoof, CutMagnetHoles } from '../base/magnet-holes.js';
 import { CountBadEdges } from '../export/mesh-check.js';
 import { EncodeBinaryStl } from '../export/stl-writer.js';
@@ -199,11 +202,14 @@ function AttributionText(hasLandCover: boolean, hasOsm: boolean): string {
  * Generates model files from a height grid, the land-cover class grid, the
  * route, the OSM buildings and roads, and project settings: terrain body,
  * terrain color caps, a road inlay, a raised route part and a buildings part,
- * merged by filament; part STLs, a 3MF and an STL ZIP.
+ * merged by filament, with magnet holes in the body's underside; plus the
+ * base tray for the frame shape and size. Writes part STLs, the base STL, a
+ * 3MF and an STL ZIP.
  */
 @Injectable()
 export class ModelGeneratorService {
   private readonly logger = new Logger(ModelGeneratorService.name);
+  private readonly baseMeshCache = new BaseMeshCache();
 
   constructor(
     private readonly storageService: StorageService,
@@ -212,8 +218,8 @@ export class ModelGeneratorService {
 
   /**
    * Build the parts, check them, merge parts that share a filament, and write
-   * `models/<modelId>/`: one `<role>.stl` per part, `model.3mf` and
-   * `parts.zip`. The class grid is read only when a terrain type has its own
+   * `models/<modelId>/`: one `<role>.stl` per part, `base.stl`, `model.3mf`
+   * and `parts.zip`. The class grid is read only when a terrain type has its own
    * filament. The height range for exaggeration only counts terrain inside
    * the outline (after water is flattened).
    */
@@ -488,9 +494,11 @@ export class ModelGeneratorService {
       );
     }
 
+    const base = this.baseMeshCache.Get(wasm, shape, sizeMm);
     const files = await this.WriteFiles(
       modelId,
       builtParts,
+      base,
       AttributionText(hasLandCover, hasBuildings || hasRoads),
     );
     const bodyBox = builtParts[0].mesh.boundingBox;
@@ -517,6 +525,7 @@ export class ModelGeneratorService {
       modelId,
       files,
       parts,
+      base: base.info,
       triangleCount,
       stats: {
         shape,
@@ -612,13 +621,18 @@ export class ModelGeneratorService {
   }
 
   /**
-   * Write one STL per part, the 3MF and the STL ZIP. The attribution goes into
-   * the 3MF description and an `ATTRIBUTION.txt` in the ZIP.
+   * Write one STL per part, the base STL, the 3MF and the STL ZIP.
+   * - The base stays separate: in the 3MF it is its own uncolored object
+   *   beside the terrain piece (`plateGapMm` apart in +x); in the ZIP it is
+   *   its own STL, centered like the standalone base file.
+   * - The attribution goes into the 3MF description and an
+   *   `ATTRIBUTION.txt` in the ZIP.
    * On a write error the model folder is removed.
    */
   private async WriteFiles(
     modelId: string,
     builtParts: BuiltPart[],
+    base: BaseBuild,
     attribution: string,
   ): Promise<ModelFile[]> {
     const stls = builtParts.map((part) =>
@@ -627,6 +641,14 @@ export class ModelGeneratorService {
         part.mesh.triVerts,
         part.mesh.numProp,
       ),
+    );
+    const baseStl = EncodeBinaryStl(
+      base.mesh.vertProperties,
+      base.mesh.triVerts,
+      base.mesh.numProp,
+    );
+    const terrainMaxX = Math.max(
+      ...builtParts.map((part) => part.mesh.boundingBox.max[0]),
     );
     const threeMf = EncodeThreeMf(
       builtParts.map((part) => ({
@@ -639,12 +661,34 @@ export class ModelGeneratorService {
       })),
       'MyTrophy',
       attribution,
+      [
+        {
+          name: `Base (${base.info.widthMm} x ${base.info.depthMm} mm)`,
+          vertProperties: base.mesh.vertProperties,
+          triVerts: base.mesh.triVerts,
+          numProp: base.mesh.numProp,
+          numVert: base.mesh.numVert,
+          offset: [
+            terrainMaxX +
+              baseGeometry.plateGapMm -
+              base.mesh.boundingBox.min[0],
+            0,
+            0,
+          ],
+        },
+      ],
     );
     const zip = EncodeStlZip(
-      builtParts.map((part, index) => ({
-        name: ModelDownloadName(modelId, part.role, 'stl'),
-        stl: stls[index],
-      })),
+      [
+        ...builtParts.map((part, index) => ({
+          name: ModelDownloadName(modelId, part.role, 'stl'),
+          stl: stls[index],
+        })),
+        {
+          name: ModelDownloadName(modelId, modelBaseRole, 'stl'),
+          stl: baseStl,
+        },
+      ],
       { 'ATTRIBUTION.txt': `${attribution}\n` },
     );
     const outputs: Array<
@@ -655,6 +699,7 @@ export class ModelGeneratorService {
         format: 'stl' as const,
         data: stls[index],
       })),
+      { role: modelBaseRole, format: 'stl', data: baseStl },
       { role: 'model', format: '3mf', data: threeMf },
       { role: 'parts', format: 'zip', data: zip },
     ];

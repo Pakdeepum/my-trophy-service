@@ -1,4 +1,5 @@
 import {
+  modelBaseRole,
   modelBundleRoles,
   modelFileFormats,
   modelPartRoles,
@@ -36,12 +37,13 @@ export function ModelFilePath(
 }
 
 /**
- * Allowed role and format pairs: parts are STL, `model` is 3MF, `parts` is ZIP.
+ * Allowed role and format pairs: parts and the base are STL, `model` is
+ * 3MF, `parts` is ZIP.
  */
 export function IsModelFileCombo(role: unknown, format: unknown): boolean {
   const partRoles: readonly unknown[] = modelPartRoles;
 
-  if (partRoles.includes(role)) {
+  if (partRoles.includes(role) || role === modelBaseRole) {
     return format === 'stl';
   }
 

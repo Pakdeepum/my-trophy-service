@@ -82,7 +82,7 @@ export interface ModelStats {
 export type ModelStatus = 'ready' | 'failed';
 
 /**
- * One row of `db/models.json`. `parts` exists from P4 on.
+ * One row of `db/models.json`. `parts` exists from P4 on, `base` from P6 on.
  */
 export interface ModelRecord {
   id: string;
@@ -90,6 +90,7 @@ export interface ModelRecord {
   configHash: string;
   files: ModelFile[];
   parts?: ModelPart[];
+  base?: ModelBase;
   triangleCount: number;
   stats: ModelStats;
   status: ModelStatus;
@@ -133,6 +134,7 @@ export interface GenerateModelResult {
   modelId: string;
   files: ModelFile[];
   parts: ModelPart[];
+  base: ModelBase;
   triangleCount: number;
   stats: ModelStats;
 }
@@ -146,6 +148,7 @@ export interface SaveModelPayload {
   configHash: string;
   files: ModelFile[];
   parts: ModelPart[];
+  base?: ModelBase;
   triangleCount: number;
   stats: ModelStats;
 }

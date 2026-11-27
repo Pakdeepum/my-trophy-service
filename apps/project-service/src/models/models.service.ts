@@ -2,7 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CreateRpcError, IsModelFileCombo, ModelFilePath } from '@app/common';
 import {
   apiErrorCodes,
+  modelBaseRole,
   modelPartRoles,
+  type ModelBase,
   type ModelFile,
   type ModelIdPayload,
   type ModelPart,
@@ -43,6 +45,7 @@ export class ModelsService {
       configHash: payload.configHash,
       files: payload.files,
       parts: payload.parts,
+      ...(payload.base ? { base: payload.base } : {}),
       triangleCount: payload.triangleCount,
       stats: payload.stats,
       status: 'ready',
@@ -109,7 +112,8 @@ export class ModelsService {
       typeof payload.stats === 'object' &&
       payload.stats !== null &&
       this.FilesValid(payload.id, payload.files) &&
-      this.PartsValid(payload.parts, payload.files);
+      this.PartsValid(payload.parts, payload.files) &&
+      this.BaseValid(payload.base, payload.files);
 
     if (!valid) {
       throw CreateRpcError(
@@ -177,5 +181,41 @@ export class ModelsService {
           ),
       )
     );
+  }
+
+  /**
+   * The base (from P6 on) and `base.stl` come together: with neither, the
+   * record is valid (older flow); with a base, every number must be finite
+   * and positive and `base.stl` must be listed; a `base.stl` without base
+   * facts is rejected.
+   */
+  private BaseValid(base: unknown, files: ModelFile[]): boolean {
+    const hasFile = files.some(
+      (file) => file.role === modelBaseRole && file.format === 'stl',
+    );
+
+    if (base === undefined) {
+      return !hasFile;
+    }
+
+    if (typeof base !== 'object' || base === null || !hasFile) {
+      return false;
+    }
+
+    const facts = base as Partial<Record<keyof ModelBase, unknown>>;
+    const keys: (keyof ModelBase)[] = [
+      'widthMm',
+      'depthMm',
+      'heightMm',
+      'pocketFloorMm',
+      'triangleCount',
+      'volumeMm3',
+    ];
+
+    return keys.every((key) => {
+      const value = facts[key];
+
+      return typeof value === 'number' && Number.isFinite(value) && value > 0;
+    });
   }
 }

@@ -155,6 +155,53 @@ describe('EncodeThreeMf', () => {
     expect(without).not.toContain('name="Description"');
   });
 
+  it('writes a separate object as its own uncolored build item (the base)', () => {
+    const parts = [
+      CubePart(wasm, 'Terrain', '#c9b38f', 0),
+      CubePart(wasm, 'Route', '#D32F2F', 2),
+    ];
+    const { color: _color, ...baseMesh } = CubePart(wasm, 'Base', '#000000', 0);
+    const xml = strFromU8(
+      unzipSync(
+        EncodeThreeMf(parts, 'MyTrophy', undefined, [
+          { ...baseMesh, offset: [20.5, 0, 0] },
+        ]),
+      )['3D/3dmodel.model'],
+    );
+
+    expect(XMLValidator.validate(xml)).toBe(true);
+
+    const { model } = new XMLParser({
+      ignoreAttributes: false,
+      attributeNamePrefix: '',
+      isArray: (name) => repeated.has(name),
+    }).parse(xml) as {
+      model: {
+        resources: {
+          basematerials: { base: Array<{ name: string }> };
+          object: ParsedObject[];
+        };
+        build: { item: Array<{ objectid: string; transform?: string }> };
+      };
+    };
+    const objects = model.resources.object;
+    const base = objects[3];
+
+    expect(objects.map((object) => object.id)).toEqual(['2', '3', '4', '5']);
+    expect(model.resources.basematerials.base).toHaveLength(2);
+    expect(base.name).toBe('Base');
+    expect(base.pid).toBeUndefined();
+    expect(base.pindex).toBeUndefined();
+    expect(base.mesh).toBeDefined();
+    expect(
+      objects[2].components?.component.map((item) => item.objectid),
+    ).toEqual(['2', '3']);
+    expect(model.build.item).toEqual([
+      { objectid: '4' },
+      { objectid: '5', transform: '1 0 0 0 1 0 0 0 1 20.5 0 0' },
+    ]);
+  });
+
   it('rejects a bad color and an empty part list', () => {
     expect(() => EncodeThreeMf([], 'x')).toThrow();
     expect(() =>

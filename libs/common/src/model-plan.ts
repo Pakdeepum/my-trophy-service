@@ -22,8 +22,9 @@ import { PrintSlots } from './print-colors.js';
  * 7: part colors and 3MF part names come from catalog filaments.
  * 8: terrain color parts from WorldCover, flat water, parts merged by filament.
  * 9: OSM major roads part.
+ * 10: magnet holes, 7.2 mm minimum thickness, separate base in 3MF and ZIP.
  */
-export const modelPipelineVersion = 9;
+export const modelPipelineVersion = 10;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

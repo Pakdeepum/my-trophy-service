@@ -222,9 +222,20 @@ export const modelBundleRoles = ['model', 'parts'] as const;
 export type ModelBundleRole = (typeof modelBundleRoles)[number];
 
 /**
+ * Role of the base tray file (`base.stl`, from P6 on). Not a part role: the
+ * base is its own object, printed separately, with no color, and never
+ * counts toward the color limit.
+ */
+export const modelBaseRole = 'base' as const;
+
+/**
  * Roles of generated model files.
  */
-export const modelFileRoles = [...modelPartRoles, ...modelBundleRoles] as const;
+export const modelFileRoles = [
+  ...modelPartRoles,
+  modelBaseRole,
+  ...modelBundleRoles,
+] as const;
 
 export type ModelFileRole = (typeof modelFileRoles)[number];
 

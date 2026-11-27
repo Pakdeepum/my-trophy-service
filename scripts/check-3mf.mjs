@@ -1,6 +1,8 @@
 // Check a 3MF file with manifold-3d: package entries, components, colors, and for
-// each part its status, genus, triangles and bounding box, plus the overlap
-// volume of every pair of parts (should be about 0: parts are disjoint).
+// each mesh object its status, genus, triangles and bounding box. Overlap is
+// checked between the parts of one parent object (should be about 0: parts are
+// disjoint). A mesh object that is its own build item (the base, from P6 on) is
+// moved by its item transform and checked for overlap and gap against the parts.
 // Usage: npm run check:3mf -- <path-to.3mf>
 import { readFileSync } from 'node:fs';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
@@ -89,15 +91,52 @@ for (const part of parts) {
   console.log(`            min [${min}] max [${max}]`);
 }
 
-for (let first = 0; first < parts.length; first++) {
-  for (let second = first + 1; second < parts.length; second++) {
-    const overlap = parts[first].solid.intersect(parts[second].solid);
+// Overlap between the parts of each parent object
+for (const parent of parents) {
+  const ids = new Set(parent.components.component.map((component) => component.objectid));
+  const members = parts.filter((part) => ids.has(part.id));
 
-    console.log(
-      `overlap:    ${parts[first].name} x ${parts[second].name} = ${overlap.volume().toFixed(4)} mm3`,
-    );
-    overlap.delete();
+  for (let first = 0; first < members.length; first++) {
+    for (let second = first + 1; second < members.length; second++) {
+      const overlap = members[first].solid.intersect(members[second].solid);
+
+      console.log(
+        `overlap:    ${members[first].name} x ${members[second].name} = ${overlap.volume().toFixed(4)} mm3`,
+      );
+      overlap.delete();
+    }
   }
+}
+
+// Mesh objects that are build items of their own, at their place on the plate
+const componentIds = new Set(
+  parents.flatMap((parent) => parent.components.component.map((component) => component.objectid)),
+);
+const terrainParts = parts.filter((part) => componentIds.has(part.id));
+
+for (const item of model.build.item) {
+  const part = parts.find((candidate) => candidate.id === item.objectid);
+
+  if (!part) {
+    continue;
+  }
+
+  const values = (item.transform ?? '1 0 0 0 1 0 0 0 1 0 0 0').split(/\s+/).map(Number);
+  const placed = part.solid.translate([values[9], values[10], values[11]]);
+  const overlap = terrainParts.reduce((sum, other) => {
+    const shared = placed.intersect(other.solid);
+    const volume = shared.volume();
+
+    shared.delete();
+
+    return sum + volume;
+  }, 0);
+  const gap = Math.min(...terrainParts.map((other) => placed.minGap(other.solid, 100)));
+
+  console.log(
+    `placement:  "${part.name}" moved [${values.slice(9, 12).join(', ')}], overlap with the parts ${overlap.toFixed(4)} mm3, gap ${gap.toFixed(2)} mm`,
+  );
+  placed.delete();
 }
 
 for (const part of parts) {

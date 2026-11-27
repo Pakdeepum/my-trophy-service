@@ -18,6 +18,8 @@ describe('model file helpers', () => {
     expect(IsModelFileCombo('route', '3mf')).toBe(false);
     expect(IsModelFileCombo('model', 'stl')).toBe(false);
     expect(IsModelFileCombo('other', 'stl')).toBe(false);
+    expect(IsModelFileCombo('base', 'stl')).toBe(true);
+    expect(IsModelFileCombo('base', '3mf')).toBe(false);
   });
 
   it('parses download names', () => {
@@ -27,6 +29,10 @@ describe('model file helpers', () => {
     });
     expect(ParseModelFileName('route.stl')).toEqual({
       role: 'route',
+      format: 'stl',
+    });
+    expect(ParseModelFileName('base.stl')).toEqual({
+      role: 'base',
       format: 'stl',
     });
     expect(ParseModelFileName('route.3mf')).toBeNull();
@@ -43,6 +49,9 @@ describe('model file helpers', () => {
     );
     expect(ModelDownloadName(modelId, 'parts', 'zip')).toBe(
       'mytrophy-0f8e2c4a-stl.zip',
+    );
+    expect(ModelDownloadName(modelId, 'base', 'stl')).toBe(
+      'mytrophy-0f8e2c4a-base.stl',
     );
     expect(ModelDownloadName(modelId, 'route', 'stl')).toBe(
       'mytrophy-0f8e2c4a-route.stl',

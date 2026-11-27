@@ -183,6 +183,47 @@ describe('ModelsService', () => {
     expect(saved.parts?.[0].members).toEqual(['body', 'route']);
   });
 
+  it('saves the base with its STL (P6) and rejects a half-sent base', async () => {
+    const valid = SavePayload();
+    const baseFile = {
+      role: 'base' as const,
+      format: 'stl' as const,
+      path: `models/${modelId}/base.stl`,
+      bytes: 10,
+    };
+    const base = {
+      widthMm: 112.6,
+      depthMm: 112.6,
+      heightMm: 10.4,
+      pocketFloorMm: 6.4,
+      triangleCount: 5000,
+      volumeMm3: 60000,
+    };
+    const saved = await service.Save(
+      SavePayload({ files: [...valid.files, baseFile], base }),
+    );
+
+    expect(saved.base).toEqual(base);
+
+    for (const overrides of [
+      { base },
+      { files: [...valid.files, baseFile] },
+      { files: [...valid.files, baseFile], base: { ...base, heightMm: 0 } },
+      {
+        parts: [
+          ...valid.parts,
+          { role: 'base', color: '#000000', triangleCount: 1, volumeMm3: 1 },
+        ],
+        files: [...valid.files, baseFile],
+        base,
+      },
+    ] as Array<Partial<SaveModelPayload>>) {
+      await expect(service.Save(SavePayload(overrides))).rejects.toMatchObject({
+        error: { code: 'INVALID_PAYLOAD' },
+      });
+    }
+  });
+
   it('rejects a file path outside the model folder', async () => {
     await expect(
       service.Save(
