@@ -11,12 +11,15 @@ import { ClientProxy } from '@nestjs/microservices';
 import {
   ComputeModelConfigHash,
   FrameExtentMeters,
+  ModelDownloadName,
+  ParseModelFileName,
   PlanGridResolution,
   StorageService,
   storageAreas,
 } from '@app/common';
 import {
   apiErrorCodes,
+  modelFileContentTypes,
   modelPatterns,
   modelRecordPatterns,
   projectPatterns,
@@ -31,14 +34,13 @@ import {
   type ProjectIdPayload,
   type ProjectModelsPayload,
   type ProjectView,
+  type RouteFileRef,
   type SaveModelPayload,
 } from '@app/contracts';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 
-const fileNamePattern = /^(body|route|terrain|water|snow|vegetation)\.(stl)$/;
 const minStepTimeoutMs = 1000;
-const contentTypeByFormat: Record<string, string> = { stl: 'model/stl' };
 
 /**
  * Gateway side of model generation and file downloads.
@@ -87,16 +89,17 @@ export class ModelsGatewayService {
   }
 
   /**
-   * Open a generated file for download. Unknown names or missing files give 404.
+   * Open a generated file for download (`body.stl`, `model.3mf`, `parts.zip`).
+   * Unknown names, files not in the model record, or missing files give 404.
    */
   async OpenFile(modelId: string, fileName: string): Promise<StreamableFile> {
-    const match = fileNamePattern.exec(fileName);
+    const parsed = ParseModelFileName(fileName);
 
-    if (!match) {
+    if (!parsed) {
       throw this.FileNotFound(fileName);
     }
 
-    const [, role, format] = match;
+    const { role, format } = parsed;
     const model = await SendRpc<ModelRecord, ModelIdPayload>(
       this.projectClient,
       modelRecordPatterns.findById,
@@ -118,14 +121,15 @@ export class ModelsGatewayService {
     }
 
     return new StreamableFile(this.storageService.CreateReadStream(file.path), {
-      type: contentTypeByFormat[format] ?? 'application/octet-stream',
-      disposition: `attachment; filename="mytrophy-${modelId.slice(0, 8)}-${role}.${format}"`,
+      type: modelFileContentTypes[format],
+      disposition: `attachment; filename="${ModelDownloadName(modelId, role, format)}"`,
       length: info.bytes,
     });
   }
 
   /**
-   * Orchestration: project -> terrain grid -> mesh -> save record.
+   * Orchestration: project -> terrain grid and route file (in parallel) ->
+   * mesh parts -> save record.
    * All steps share one 120 s deadline. Generated files are removed if saving fails.
    */
   private async RunGeneration(projectId: string): Promise<ModelRecord> {
@@ -146,19 +150,27 @@ export class ModelsGatewayService {
       project.frame.shape,
       project.area.sizeMeters,
     );
-    const grid = await SendRpc<BuildGridResult, BuildGridPayload>(
-      this.terrainClient,
-      terrainPatterns.buildGrid,
-      {
-        centerLat: project.area.centerLat,
-        centerLon: project.area.centerLon,
-        widthMeters: extent.widthMeters,
-        heightMeters: extent.heightMeters,
-        cellMeters: resolution.cellMeters,
-        withLandCover: false,
-      },
-      this.Remaining(deadline),
-    );
+    const [grid, route] = await Promise.all([
+      SendRpc<BuildGridResult, BuildGridPayload>(
+        this.terrainClient,
+        terrainPatterns.buildGrid,
+        {
+          centerLat: project.area.centerLat,
+          centerLon: project.area.centerLon,
+          widthMeters: extent.widthMeters,
+          heightMeters: extent.heightMeters,
+          cellMeters: resolution.cellMeters,
+          withLandCover: false,
+        },
+        this.Remaining(deadline),
+      ),
+      SendRpc<RouteFileRef, ProjectIdPayload>(
+        this.projectClient,
+        projectPatterns.exportRoute,
+        { id: project.id },
+        this.Remaining(deadline),
+      ),
+    ]);
     const modelId = randomUUID();
     const generated = await SendRpc<GenerateModelResult, GenerateModelPayload>(
       this.modelClient,
@@ -170,8 +182,11 @@ export class ModelsGatewayService {
           area: project.area,
           frame: project.frame,
           terrain: project.terrain,
+          route: project.route,
+          colors: project.colors,
         },
         grid,
+        route,
       },
       this.Remaining(deadline),
     );
@@ -185,6 +200,7 @@ export class ModelsGatewayService {
           projectId: project.id,
           configHash: ComputeModelConfigHash(project),
           files: generated.files,
+          parts: generated.parts,
           triangleCount: generated.triangleCount,
           stats: generated.stats,
         },

@@ -1,0 +1,306 @@
+import type { Manifold, ManifoldToplevel } from 'manifold-3d';
+import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
+import { frameShapes } from '@app/contracts';
+import { CountBadEdges } from '../export/mesh-check.js';
+import type { HeightGrid } from '../grid/grid-reader.js';
+import { LoadManifold } from '../manifold/manifold.service.js';
+import { BuildSurfaceCutter } from '../mesh/surface-cutter.js';
+import {
+  CreateSurfaceSampler,
+  type SurfaceSampler,
+} from '../mesh/surface-sampler.js';
+import { BuildTerrainManifold } from '../mesh/terrain-solid.js';
+import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
+import { BuildRouteFootprint } from '../route/route-footprint.js';
+import { AssembleParts } from './part-assembler.js';
+
+/**
+ * 101 x 101 grid over 1000 m with a smooth hill (200 m to 300 m).
+ */
+function HillGrid(): HeightGrid {
+  const cols = 101;
+  const rows = 101;
+  const heights = new Float32Array(cols * rows);
+
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const dx = (col - 50) / 50;
+      const dy = (row - 50) / 50;
+
+      heights[row * cols + col] =
+        200 + 100 * Math.exp(-3 * (dx * dx + dy * dy));
+    }
+  }
+
+  return {
+    heights,
+    cols,
+    rows,
+    cellMeters: 10,
+    originX: -500,
+    originY: -500,
+    minHeight: 200,
+    maxHeight: 300,
+  };
+}
+
+/**
+ * Surface sampler for the hill grid at 100 mm over 1000 m.
+ */
+function HillSampler(): SurfaceSampler {
+  const grid = HillGrid();
+
+  return CreateSurfaceSampler(
+    grid,
+    ComputeVerticalScale({
+      minHeight: grid.minHeight,
+      maxHeight: grid.maxHeight,
+      sizeMm: 100,
+      sizeMeters: 1000,
+      terrain: {
+        exaggerationMode: 'auto',
+        exaggeration: 1,
+        targetReliefMm: 20,
+        minThicknessMm: 5.5,
+        cellMm: 1,
+      },
+    }),
+  );
+}
+
+/**
+ * True when a solid's mesh is closed and consistently oriented.
+ */
+function IsClosed(solid: Manifold): boolean {
+  const mesh = solid.getMesh();
+
+  return CountBadEdges(new Uint32Array(mesh.triVerts), mesh.numVert) === 0;
+}
+
+describe('BuildRouteFootprint', () => {
+  let wasm: ManifoldToplevel;
+  const square = BuildFrameOutlineMm('square', 100);
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
+  });
+
+  it('makes a 1.2 mm ribbon with round ends', () => {
+    const footprint = BuildRouteFootprint(
+      wasm,
+      [
+        [-20, 0],
+        [20, 0],
+      ],
+      square,
+      1.2,
+    );
+
+    try {
+      expect(footprint?.area()).toBeCloseTo(40 * 1.2 + Math.PI * 0.36, 0);
+      expect(footprint?.bounds().max[1]).toBeCloseTo(0.6, 2);
+    } finally {
+      footprint?.delete();
+    }
+  });
+
+  it('fills a gap narrower than 0.8 mm between out-and-back passes', () => {
+    const footprint = BuildRouteFootprint(
+      wasm,
+      [
+        [-20, 0],
+        [20, 0],
+        [20, 1.8],
+        [-20, 1.8],
+      ],
+      square,
+      1.2,
+    );
+
+    try {
+      expect(footprint?.numContour()).toBe(1);
+      expect(footprint?.area()).toBeGreaterThan(115);
+    } finally {
+      footprint?.delete();
+    }
+  });
+
+  it('keeps a single point as a disc and returns null for no points', () => {
+    const disc = BuildRouteFootprint(wasm, [[0, 0]], square, 1.2);
+
+    try {
+      expect(disc?.area()).toBeCloseTo(Math.PI * 0.36, 1);
+    } finally {
+      disc?.delete();
+    }
+
+    expect(BuildRouteFootprint(wasm, [], square, 1.2)).toBeNull();
+  });
+
+  it('clips at the edge and drops slivers thinner than 0.8 mm', () => {
+    const alongEdge = BuildRouteFootprint(
+      wasm,
+      [
+        [-40, 49.8],
+        [40, 49.8],
+      ],
+      square,
+      1.2,
+    );
+
+    try {
+      expect(alongEdge?.bounds().max[1]).toBeLessThanOrEqual(50.1 + 1e-6);
+    } finally {
+      alongEdge?.delete();
+    }
+
+    const grazing: PlanePoint[] = [
+      [-40, 50.5],
+      [40, 50.5],
+    ];
+    const outside: PlanePoint[] = [
+      [-40, 60],
+      [40, 60],
+    ];
+
+    expect(BuildRouteFootprint(wasm, grazing, square, 1.2)).toBeNull();
+    expect(BuildRouteFootprint(wasm, outside, square, 1.2)).toBeNull();
+  });
+});
+
+describe('BuildSurfaceCutter', () => {
+  let wasm: ManifoldToplevel;
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
+  });
+
+  it('follows the surface and keeps the prism volume', () => {
+    const sampler = HillSampler();
+    const footprint = BuildRouteFootprint(
+      wasm,
+      [
+        [-30, 0],
+        [30, 0],
+      ],
+      BuildFrameOutlineMm('square', 100),
+      1.2,
+    );
+
+    if (!footprint) {
+      throw new Error('footprint expected');
+    }
+
+    const cutter = BuildSurfaceCutter(footprint, sampler, {
+      bottomOffsetMm: -0.6,
+      topOffsetMm: 0.8,
+      cellMm: 1,
+    });
+
+    try {
+      const box = cutter.boundingBox();
+
+      // Shifting whole columns keeps the volume of the flat prism
+      expect(cutter.status()).toBe('NoError');
+      expect(cutter.volume()).toBeCloseTo(footprint.area() * 1.4, 0);
+      expect(box.max[2]).toBeCloseTo(sampler(0, 0) + 0.8, 1);
+      expect(box.min[2]).toBeCloseTo(sampler(-30.6, 0) - 0.6, 1);
+    } finally {
+      cutter.delete();
+      footprint.delete();
+    }
+  });
+});
+
+describe('AssembleParts', () => {
+  let wasm: ManifoldToplevel;
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
+  });
+
+  it.each(frameShapes)('%s: disjoint body and route with no voids', (shape) => {
+    const sampler = HillSampler();
+    const outline = BuildFrameOutlineMm(shape, 100);
+
+    // A loop around the hill plus a tail that leaves through the left edge
+    const route: PlanePoint[] = [
+      [-20, -20],
+      [20, -20],
+      [20, 20],
+      [-20, 20],
+      [-20, -20],
+      [-60, -20],
+    ];
+    const footprint = BuildRouteFootprint(wasm, route, outline, 1.2);
+
+    if (!footprint) {
+      throw new Error('footprint expected');
+    }
+
+    const cutter = BuildSurfaceCutter(footprint, sampler, {
+      bottomOffsetMm: -0.6,
+      topOffsetMm: 0.8,
+      cellMm: 1,
+    });
+    const reference = BuildTerrainManifold(wasm, sampler, outline, 1);
+    const parts = AssembleParts(
+      wasm,
+      BuildTerrainManifold(wasm, sampler, outline, 1),
+      [{ role: 'route', cutter }],
+      outline,
+    );
+    const handles: Array<{ delete(): void }> = [
+      footprint,
+      cutter,
+      reference,
+      ...parts.map((part) => part.solid),
+    ];
+
+    try {
+      const [body, ribbon] = parts.map((part) => part.solid);
+      const overlap = body.intersect(ribbon);
+      const joined = body.add(ribbon);
+      const voids = reference.subtract(joined);
+      const routeBox = ribbon.boundingBox();
+      const xs = outline.map((point) => point[0]);
+
+      handles.push(overlap, joined, voids);
+      expect(parts.map((part) => part.role)).toEqual(['body', 'route']);
+      expect(body.status()).toBe('NoError');
+      expect(body.genus()).toBe(0);
+      expect(ribbon.status()).toBe('NoError');
+      expect(IsClosed(body)).toBe(true);
+      expect(IsClosed(ribbon)).toBe(true);
+      expect(overlap.volume()).toBeLessThan(1e-3);
+      expect(body.minGap(ribbon, 0.1)).toBeLessThan(1e-6);
+
+      // Booleans clean up the body surface next to the groove within the
+      // 0.02 mm tolerance, so a tiny volume differs from the reference
+      expect(voids.volume()).toBeLessThan(0.5);
+      expect(routeBox.min[0]).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-4);
+      // The ribbon top is 0.8 mm above the surface at its inner (uphill) edge
+      expect(routeBox.max[2]).toBeCloseTo(sampler(19.4, 0) + 0.8, 1);
+    } finally {
+      for (const handle of handles) {
+        handle.delete();
+      }
+    }
+  });
+
+  it('returns the body alone when there are no claims', () => {
+    const outline = BuildFrameOutlineMm('square', 100);
+    const parts = AssembleParts(
+      wasm,
+      BuildTerrainManifold(wasm, HillSampler(), outline, 1),
+      [],
+      outline,
+    );
+
+    try {
+      expect(parts.map((part) => part.role)).toEqual(['body']);
+    } finally {
+      parts.forEach((part) => part.solid.delete());
+    }
+  });
+});

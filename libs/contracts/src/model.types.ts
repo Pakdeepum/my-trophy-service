@@ -1,9 +1,16 @@
 import type { FrameShape } from './domain.js';
-import type { ModelFileFormat, ModelFileRole } from './generation.js';
+import type {
+  ModelFileFormat,
+  ModelFileRole,
+  ModelPartRole,
+} from './generation.js';
 import type {
   ProjectArea,
+  ProjectColors,
   ProjectFrame,
+  ProjectRouteSettings,
   ProjectTerrainSettings,
+  RouteFileRef,
 } from './project.types.js';
 import type { BuildGridResult } from './terrain.types.js';
 
@@ -18,7 +25,17 @@ export interface ModelFile {
 }
 
 /**
- * Facts about a generated model.
+ * One printable part of a model (one color). Its STL is `models/<id>/<role>.stl`.
+ */
+export interface ModelPart {
+  role: ModelPartRole;
+  color: string;
+  triangleCount: number;
+  volumeMm3: number;
+}
+
+/**
+ * Facts about a generated model. Route fields exist from P4 on.
  */
 export interface ModelStats {
   shape: FrameShape;
@@ -32,18 +49,21 @@ export interface ModelStats {
   minElevationM: number;
   maxElevationM: number;
   elapsedMs: number;
+  routeLengthMm?: number;
+  routePointCount?: number;
 }
 
 export type ModelStatus = 'ready' | 'failed';
 
 /**
- * One row of `db/models.json`.
+ * One row of `db/models.json`. `parts` exists from P4 on.
  */
 export interface ModelRecord {
   id: string;
   projectId: string;
   configHash: string;
   files: ModelFile[];
+  parts?: ModelPart[];
   triangleCount: number;
   stats: ModelStats;
   status: ModelStatus;
@@ -59,6 +79,8 @@ export interface ModelProjectConfig {
   area: ProjectArea;
   frame: ProjectFrame;
   terrain: ProjectTerrainSettings;
+  route: ProjectRouteSettings;
+  colors: ProjectColors;
 }
 
 /**
@@ -68,6 +90,7 @@ export interface GenerateModelPayload {
   modelId: string;
   project: ModelProjectConfig;
   grid: BuildGridResult;
+  route: RouteFileRef;
 }
 
 /**
@@ -76,6 +99,7 @@ export interface GenerateModelPayload {
 export interface GenerateModelResult {
   modelId: string;
   files: ModelFile[];
+  parts: ModelPart[];
   triangleCount: number;
   stats: ModelStats;
 }
@@ -88,6 +112,7 @@ export interface SaveModelPayload {
   projectId: string;
   configHash: string;
   files: ModelFile[];
+  parts: ModelPart[];
   triangleCount: number;
   stats: ModelStats;
 }

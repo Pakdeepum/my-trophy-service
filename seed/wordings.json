@@ -83,6 +83,22 @@
   },
   "generate.empty": { "th": "ยังไม่มีโมเดล", "en": "No model yet" },
   "generate.downloadStl": { "th": "ดาวน์โหลด STL", "en": "Download STL" },
+  "generate.download3mf": { "th": "ดาวน์โหลด 3MF", "en": "Download 3MF" },
+  "generate.downloadZip": {
+    "th": "ดาวน์โหลด STL แยกชิ้น (ZIP)",
+    "en": "Download STL parts (ZIP)"
+  },
+  "generate.routeLength": {
+    "th": "ความยาวเส้นทางบนโมเดล",
+    "en": "Route length on the model"
+  },
+  "generate.routeMissing": {
+    "th": "เส้นทางอยู่นอกกรอบหรือแคบเกินกว่าจะพิมพ์ได้ โมเดลนี้จึงไม่มีชิ้นเส้นทาง",
+    "en": "The route is outside the frame or too narrow to print, so this model has no route part."
+  },
+  "generate.parts": { "th": "ชิ้นส่วน", "en": "Parts" },
+  "part.body": { "th": "ภูมิประเทศ", "en": "Terrain" },
+  "part.route": { "th": "เส้นทาง", "en": "Route" },
   "generate.triangles": { "th": "จำนวนสามเหลี่ยม", "en": "Triangles" },
   "generate.size": { "th": "ขนาด", "en": "Size" },
   "generate.height": { "th": "ความสูงรวม", "en": "Total height" },

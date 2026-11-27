@@ -35,7 +35,8 @@ export class ModelsController {
   }
 
   /**
-   * GET /api/models/:id/files/:fileName (e.g. body.stl): download a file.
+   * GET /api/models/:id/files/:fileName (body.stl, route.stl, model.3mf,
+   * parts.zip): download a file.
    */
   @Get('models/:id/files/:fileName')
   GetFile(

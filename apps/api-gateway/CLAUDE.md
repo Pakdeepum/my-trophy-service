@@ -43,6 +43,15 @@ The following endpoints exist; the rest come in later phases:
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
 
+## Implemented (P4)
+
+**Generation:** `terrain.buildGrid` and `project.exportRoute` run in parallel. The generate payload adds the route file reference plus `project.route` and `project.colors`. The save payload adds `parts`.
+
+**Downloads:** `GET /api/models/:id/files/:fileName` accepts `<part>.stl`, `model.3mf` and `parts.zip`.
+- `ParseModelFileName` checks the name. The file must be listed in the model record.
+- Content types come from `modelFileContentTypes` (`model/stl`, `model/3mf`, `application/zip`).
+- Download names come from `ModelDownloadName`: `mytrophy-<id8>.3mf`, `mytrophy-<id8>-stl.zip`, `mytrophy-<id8>-<role>.stl`.
+
 ## Implemented (P3)
 
 **`PATCH /api/projects/:id`:**

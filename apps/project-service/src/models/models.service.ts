@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { CreateRpcError } from '@app/common';
+import { CreateRpcError, IsModelFileCombo, ModelFilePath } from '@app/common';
 import {
   apiErrorCodes,
-  modelFileFormats,
-  modelFileRoles,
+  modelPartRoles,
+  type ModelFile,
   type ModelIdPayload,
+  type ModelPart,
   type ModelRecord,
   type ProjectModelsPayload,
   type ProjectRecord,
@@ -15,6 +16,7 @@ import { repositoryTokens } from '../persistence/repository-tokens.js';
 
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const hexColorPattern = /^#[0-9a-f]{6}$/i;
 
 /**
  * Model records: save after generation, list per project, get one.
@@ -40,6 +42,7 @@ export class ModelsService {
       projectId: payload.projectId,
       configHash: payload.configHash,
       files: payload.files,
+      parts: payload.parts,
       triangleCount: payload.triangleCount,
       stats: payload.stats,
       status: 'ready',
@@ -97,18 +100,6 @@ export class ModelsService {
    * Reject payloads that did not come from the generation flow.
    */
   private ValidateSavePayload(payload: SaveModelPayload): void {
-    const roles: readonly string[] = modelFileRoles;
-    const formats: readonly string[] = modelFileFormats;
-    const filesValid =
-      Array.isArray(payload?.files) &&
-      payload.files.length > 0 &&
-      payload.files.every(
-        (file) =>
-          roles.includes(file.role) &&
-          formats.includes(file.format) &&
-          file.path === `models/${payload.id}/${file.role}.${file.format}` &&
-          typeof file.bytes === 'number',
-      );
     const valid =
       typeof payload?.id === 'string' &&
       uuidV4Pattern.test(payload.id) &&
@@ -117,7 +108,8 @@ export class ModelsService {
       typeof payload.triangleCount === 'number' &&
       typeof payload.stats === 'object' &&
       payload.stats !== null &&
-      filesValid;
+      this.FilesValid(payload.id, payload.files) &&
+      this.PartsValid(payload.parts, payload.files);
 
     if (!valid) {
       throw CreateRpcError(
@@ -125,5 +117,57 @@ export class ModelsService {
         'Invalid model save payload',
       );
     }
+  }
+
+  /**
+   * Files must be a non-empty list of allowed role/format pairs, each stored
+   * at `models/<id>/<role>.<format>`, with no role/format listed twice.
+   */
+  private FilesValid(modelId: string, files: unknown): files is ModelFile[] {
+    if (!Array.isArray(files) || files.length === 0) {
+      return false;
+    }
+
+    const list = files as ModelFile[];
+    const keys = new Set(list.map((file) => `${file?.role}.${file?.format}`));
+
+    return (
+      keys.size === list.length &&
+      list.every(
+        (file) =>
+          IsModelFileCombo(file?.role, file?.format) &&
+          file.path === ModelFilePath(modelId, file.role, file.format) &&
+          typeof file.bytes === 'number',
+      )
+    );
+  }
+
+  /**
+   * Parts must be a non-empty list with unique part roles, a hex color, and a
+   * matching `<role>.stl` file.
+   */
+  private PartsValid(parts: unknown, files: ModelFile[]): parts is ModelPart[] {
+    if (!Array.isArray(parts) || parts.length === 0) {
+      return false;
+    }
+
+    const list = parts as ModelPart[];
+    const partRoles: readonly unknown[] = modelPartRoles;
+    const roles = new Set(list.map((part) => part?.role));
+
+    return (
+      roles.size === list.length &&
+      list.every(
+        (part) =>
+          partRoles.includes(part?.role) &&
+          typeof part.color === 'string' &&
+          hexColorPattern.test(part.color) &&
+          typeof part.triangleCount === 'number' &&
+          typeof part.volumeMm3 === 'number' &&
+          files.some(
+            (file) => file.role === part.role && file.format === 'stl',
+          ),
+      )
+    );
   }
 }

@@ -6,6 +6,7 @@ import {
   type ProjectIdPayload,
   type ProjectView,
   type RouteFeature,
+  type RouteFileRef,
   type UpdateProjectPayload,
 } from '@app/contracts';
 import { ProjectsService } from './projects.service.js';
@@ -47,6 +48,14 @@ export class ProjectsController {
   @MessagePattern(projectPatterns.update)
   Update(@Payload() payload: UpdateProjectPayload): Promise<ProjectView> {
     return this.projectsService.Update(payload);
+  }
+
+  /**
+   * Write the route points to storage for model-service and return the path.
+   */
+  @MessagePattern(projectPatterns.exportRoute)
+  ExportRoute(@Payload() payload: ProjectIdPayload): Promise<RouteFileRef> {
+    return this.projectsService.ExportRoute(payload);
   }
 
   /**

@@ -1,6 +1,8 @@
 import type {
   ProjectArea,
+  ProjectColors,
   ProjectFrame,
+  ProjectRouteSettings,
   ProjectTerrainSettings,
 } from '@app/contracts';
 import { ComputeModelConfigHash, PlanGridResolution } from './model-plan.js';
@@ -19,6 +21,13 @@ const terrain: ProjectTerrainSettings = {
   minThicknessMm: 5.5,
   cellMm: 0.4,
 };
+const route: ProjectRouteSettings = { widthMm: 1.2, heightMm: 0.8 };
+const colors: ProjectColors = {
+  baseColor: '#3a3a3a',
+  routeColor: '#d32f2f',
+  terrainColors: { terrain: '#c9b38f' },
+};
+const project = { area, frame, terrain, route, colors };
 
 describe('PlanGridResolution', () => {
   it('keeps 0.4 mm cells at 100 mm', () => {
@@ -42,20 +51,55 @@ describe('PlanGridResolution', () => {
 
 describe('ComputeModelConfigHash', () => {
   it('is stable and changes with the frame', () => {
-    const first = ComputeModelConfigHash({ area, frame, terrain });
-    const second = ComputeModelConfigHash({
-      area: { ...area },
-      frame,
-      terrain,
-    });
+    const first = ComputeModelConfigHash(project);
+    const second = ComputeModelConfigHash({ ...project, area: { ...area } });
     const other = ComputeModelConfigHash({
-      area,
+      ...project,
       frame: { shape: 'square', sizeMm: 150 },
-      terrain,
     });
 
     expect(first).toHaveLength(16);
     expect(second).toBe(first);
     expect(other).not.toBe(first);
+  });
+
+  it('changes with route settings and route or terrain colors', () => {
+    const first = ComputeModelConfigHash(project);
+
+    expect(
+      ComputeModelConfigHash({ ...project, route: { ...route, heightMm: 1 } }),
+    ).not.toBe(first);
+    expect(
+      ComputeModelConfigHash({
+        ...project,
+        colors: { ...colors, routeColor: '#0000ff' },
+      }),
+    ).not.toBe(first);
+    expect(
+      ComputeModelConfigHash({
+        ...project,
+        colors: {
+          ...colors,
+          terrainColors: { terrain: '#c9b38f', water: '#2060c0' },
+        },
+      }),
+    ).not.toBe(first);
+  });
+
+  it('ignores the base color and the letter case of colors', () => {
+    const first = ComputeModelConfigHash(project);
+
+    expect(
+      ComputeModelConfigHash({
+        ...project,
+        colors: { ...colors, baseColor: '#ffffff' },
+      }),
+    ).toBe(first);
+    expect(
+      ComputeModelConfigHash({
+        ...project,
+        colors: { ...colors, routeColor: '#D32F2F' },
+      }),
+    ).toBe(first);
   });
 });

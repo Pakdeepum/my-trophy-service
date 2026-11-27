@@ -19,7 +19,12 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - Validated by `ValidateProjectChanges`.
   - The area is fitted again from the GPX bbox (`FitFrameArea`) when the shape or padding changes.
   - Updates to one project run one at a time (`RunSerialized`).
+- `project.exportRoute { id }` returns `{ path, pointCount }`:
+  - Writes `routes/<gpxFileId>.json` (`{ version: 1, gpxFileId, pointCount, coordinates }`, a copy of `routePath`) if it is missing.
+  - A GPX upload never changes, so the file is reused. Writes for one upload run one at a time.
 - `model.save`, `model.findByProject`, `model.findById`
+  - `model.save` checks that every file is an allowed role/format pair stored at `models/<id>/<role>.<format>`, with no pair listed twice.
+  - It also checks `parts`: unique part roles, a hex color, and a matching `<role>.stl` file.
 - `wording.findAll`
 
 ## Collections (`db/*.json`)
@@ -34,11 +39,12 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - `source` is `track` (trk/trkseg/trkpt) or `route` (rte/rtept fallback).
   - `bbox` is `[minLon, minLat, maxLon, maxLat]`. Coordinates are `[lon, lat]`.
   - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in `storage/gpx`.
-- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], triangleCount, stats, status, error?, createdAt }`
-  - `stats`: `{ sizeMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs }`.
+- **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], parts?[{ role, color, triangleCount, volumeMm3 }], triangleCount, stats, status, error?, createdAt }`
+  - `stats`: `{ shape, sizeMm, widthMm, depthMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs, routeLengthMm?, routePointCount? }`.
   - File paths must be `models/<id>/<role>.<format>`.
   - Only successful generations are saved (P2).
-  - `role` is `body`, `route` or a terrain type.
+  - Part roles are `body`, `route` or a terrain type, each with an `stl` file. Bundle roles are `model` (`3mf`) and `parts` (`zip`).
+  - `parts` and the route stats exist from P4 on. Older records have only `body.stl`.
 - **`wordings.json`**: `{ "<key>": { "th": "...", "en": "..." } }`
 
 Terrain grids are cache only (in `storage/grids`). They are not a collection.

@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto';
 import {
   generationLimits,
+  terrainTypes,
   type ProjectArea,
+  type ProjectColors,
   type ProjectFrame,
+  type ProjectRouteSettings,
   type ProjectTerrainSettings,
 } from '@app/contracts';
 
 /**
  * Bump when the mesh pipeline changes output for the same settings.
+ * 3: route part, 3MF and STL ZIP.
  */
-export const modelPipelineVersion = 2;
+export const modelPipelineVersion = 3;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -40,14 +44,20 @@ export function PlanGridResolution(input: {
 }
 
 /**
- * Short stable hash of the settings that affect the generated model.
+ * Short stable hash of the settings that affect the generated files.
+ * Route and terrain colors count (they are written into the 3MF);
+ * the base color does not (preview only).
  */
 export function ComputeModelConfigHash(project: {
   area: ProjectArea;
   frame: ProjectFrame;
   terrain: ProjectTerrainSettings;
+  route: ProjectRouteSettings;
+  colors: ProjectColors;
 }): string {
-  const { area, frame, terrain } = project;
+  const { area, frame, terrain, route, colors } = project;
+  const terrainColors: Record<string, string | undefined> =
+    colors.terrainColors;
 
   // Fixed key order so the hash does not depend on how the record was built
   const canonical = JSON.stringify({
@@ -60,6 +70,11 @@ export function ComputeModelConfigHash(project: {
       terrain.targetReliefMm,
       terrain.minThicknessMm,
       terrain.cellMm,
+    ],
+    route: [route.widthMm, route.heightMm],
+    colors: [
+      colors.routeColor.toLowerCase(),
+      ...terrainTypes.map((type) => terrainColors[type]?.toLowerCase() ?? null),
     ],
   });
 

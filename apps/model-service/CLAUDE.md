@@ -4,11 +4,41 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 ## Message pattern
 
-- `model.generate { modelId, project: { projectId, area, frame, terrain }, grid: BuildGridResult }` returns `{ modelId, files[], triangleCount, stats }`.
+- `model.generate { modelId, project: { projectId, area, frame, terrain, route, colors }, grid: BuildGridResult, route: RouteFileRef }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
+
+## Implemented (P4)
+
+**Route path** (`route/route-path.ts`):
+- `ReadStoredRoute` reads `routes/<gpxFileId>.json`. It checks the path, the version, the point count and every point.
+- `ProjectRouteMm` simplifies with Douglas–Peucker (0.2 mm on the model), projects with `ToLocalMeters` around the area center (the same frame as the outline and the grid), and drops points closer than 0.01 mm.
+
+**Route footprint** (`route/route-footprint.ts`, `BuildRouteFootprint`):
+- Stroke: `CrossSection.hull` of the two end circles of each segment, then `CrossSection.union`.
+- Closing (offset +0.4, then −0.4) fills gaps narrower than 0.8 mm.
+- Clip to the outline offset by 0.1 mm.
+- Opening (offset −0.4, then +0.4) removes slivers narrower than 0.8 mm.
+- Returns null when nothing is left. The model then has no route part.
+
+**Surface cutter** (`mesh/surface-cutter.ts`): extrude a 2D region, `refineToLength(cellMm)`, then shift each vertical column by the surface height. The route uses −0.6 mm to +0.8 mm. `mesh/surface-sampler.ts` gives the body and the cutter the same height math.
+
+**Parts** (`parts/part-assembler.ts`, `AssembleParts`):
+- Each claim's part is its cutter trimmed flush to the outline (intersect with a tall outline prism). The cutter is subtracted from every earlier part.
+- Parts are disjoint and share faces. P5 adds terrain-type claims before the route.
+- Booleans may move the body surface next to the groove by up to the 0.02 mm tolerance.
+
+**Checks:** every part has status `NoError` and no open edges. The body must have genus 0; a route loop is a ring, so the route may not. The total triangle count must stay at or under 1M.
+
+**Export:**
+- One binary STL per part.
+- `export/threemf-writer.ts`: 3MF core, one mesh object per part with a `basematerials` color, one parent object made of components, and only the parent as a build item. Coordinates use 4 decimals.
+- `export/stl-zip.ts`: the part STLs in one ZIP, named like the downloads.
+- If a write fails, the model folder is removed.
+
+`manifold/wasm-scope.ts` (`WasmScope`) tracks WASM objects so each one is deleted once.
 
 ## Implemented (P2–P3)
 
-- All 5 frame shapes. Output is one `body.stl`.
+- All 5 frame shapes.
 - **Outline:**
   - `BuildFrameOutlineMm(shape, sizeMm)` from `@app/common` gives a counter-clockwise convex polygon.
   - `CrossSection.ofPolygons` needs it counter-clockwise; a clockwise ring comes back empty.
@@ -20,7 +50,7 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `scale = sizeMm / area.sizeMeters`
   - auto exaggeration = `targetReliefMm / natural relief`, capped at 10×
   - base = `max(minThicknessMm, 5.5)` mm under the lowest point
-- `mesh/terrain-solid.ts` (`BuildTerrainSolid`):
+- `mesh/terrain-solid.ts` (`BuildTerrainManifold` returns a live manifold for part assembly; `BuildTerrainSolid` returns a plain mesh):
   - `CrossSection.ofPolygons([outline])` → `extrude(1)` → `refineToLength(cellMm)`
   - `warpBatch` sets top z = `z * TopZ(height)`, so the bottom stays at 0 and the walls stay vertical
   - then `simplify(0.02)`

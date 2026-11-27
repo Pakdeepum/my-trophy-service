@@ -153,3 +153,21 @@ export interface CreateProjectPayload {
 export interface ProjectIdPayload {
   id: string;
 }
+
+/**
+ * Route file written to storage for model-service (`routes/<gpxFileId>.json`).
+ */
+export interface StoredRouteFile {
+  version: 1;
+  gpxFileId: string;
+  pointCount: number;
+  coordinates: LonLat[];
+}
+
+/**
+ * TCP result of `projectPatterns.exportRoute`: where the route file is.
+ */
+export interface RouteFileRef {
+  path: string;
+  pointCount: number;
+}

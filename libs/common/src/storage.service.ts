@@ -14,6 +14,7 @@ export const storageAreas = {
   gpx: 'gpx',
   grids: 'grids',
   models: 'models',
+  routes: 'routes',
   tileCache: 'tile-cache',
 } as const;
 

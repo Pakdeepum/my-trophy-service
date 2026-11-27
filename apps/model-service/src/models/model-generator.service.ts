@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   BuildFrameOutlineMm,
   CreateRpcError,
+  ModelDownloadName,
+  ModelFilePath,
   StorageService,
   storageAreas,
 } from '@app/common';
@@ -9,20 +11,66 @@ import {
   apiErrorCodes,
   frameShapes,
   frameSizesMm,
+  generationLimits,
+  routeGeometry,
   type GenerateModelPayload,
   type GenerateModelResult,
   type ModelFile,
+  type ModelPart,
+  type ModelPartRole,
+  type ModelProjectConfig,
 } from '@app/contracts';
+import type { Manifold } from 'manifold-3d';
 import { CountBadEdges } from '../export/mesh-check.js';
 import { EncodeBinaryStl } from '../export/stl-writer.js';
+import { EncodeStlZip } from '../export/stl-zip.js';
+import { EncodeThreeMf } from '../export/threemf-writer.js';
 import { ReadHeightGrid } from '../grid/grid-reader.js';
 import { ManifoldService } from '../manifold/manifold.service.js';
+import { WasmScope } from '../manifold/wasm-scope.js';
 import { ComputeOutlineHeightRange } from '../mesh/outline-heights.js';
-import { BuildTerrainSolid } from '../mesh/terrain-solid.js';
+import { BuildSurfaceCutter } from '../mesh/surface-cutter.js';
+import { CreateSurfaceSampler } from '../mesh/surface-sampler.js';
+import {
+  BuildTerrainManifold,
+  ToSolidMesh,
+  type SolidMesh,
+} from '../mesh/terrain-solid.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
+import { AssembleParts, type PartClaim } from '../parts/part-assembler.js';
+import { BuildRouteFootprint } from '../route/route-footprint.js';
+import {
+  IsRouteFileRef,
+  PathLengthMm,
+  ProjectRouteMm,
+  ReadStoredRoute,
+} from '../route/route-path.js';
 
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const hexColorPattern = /^#[0-9a-f]{6}$/i;
+const maxRouteSizeMm = 10;
+
+/**
+ * Part name shown in slicers.
+ */
+const partNames: Record<ModelPartRole, string> = {
+  body: 'Terrain',
+  route: 'Route',
+  terrain: 'Terrain',
+  water: 'Water',
+  snow: 'Snow',
+  vegetation: 'Vegetation',
+};
+
+/**
+ * A finished part: its mesh and display color.
+ */
+interface BuiltPart {
+  role: ModelPartRole;
+  color: string;
+  mesh: SolidMesh;
+}
 
 /**
  * Round to a number of decimals.
@@ -34,8 +82,32 @@ function Round(value: number, decimals: number): number {
 }
 
 /**
- * Generates model files from a height grid and project settings.
- * P3: all frame shapes, one body part, binary STL.
+ * True for a number in a range (inclusive).
+ */
+function InRange(value: unknown, min: number, max: number): boolean {
+  return typeof value === 'number' && value >= min && value <= max;
+}
+
+/**
+ * Display color of a part from the project colors.
+ */
+function PartColor(role: ModelPartRole, project: ModelProjectConfig): string {
+  const { colors } = project;
+
+  if (role === 'route') {
+    return colors.routeColor;
+  }
+
+  if (role === 'body' || role === 'terrain') {
+    return colors.terrainColors.terrain;
+  }
+
+  return colors.terrainColors[role] ?? colors.terrainColors.terrain;
+}
+
+/**
+ * Generates model files from a height grid, the route and project settings.
+ * P4: terrain body plus a raised route part; part STLs, a 3MF and an STL ZIP.
  */
 @Injectable()
 export class ModelGeneratorService {
@@ -47,7 +119,8 @@ export class ModelGeneratorService {
   ) {}
 
   /**
-   * Build the terrain solid, check it, and write `models/<modelId>/body.stl`.
+   * Build the parts, check them, and write `models/<modelId>/`:
+   * one `<role>.stl` per part, `model.3mf` and `parts.zip`.
    * The height range for exaggeration only counts terrain inside the outline.
    */
   async Generate(payload: GenerateModelPayload): Promise<GenerateModelResult> {
@@ -57,7 +130,10 @@ export class ModelGeneratorService {
 
     const { project, grid: gridResult, modelId } = payload;
     const { shape, sizeMm } = project.frame;
-    const grid = await ReadHeightGrid(this.storageService, gridResult);
+    const [grid, routeCoordinates] = await Promise.all([
+      ReadHeightGrid(this.storageService, gridResult),
+      ReadStoredRoute(this.storageService, payload.route),
+    ]);
     const outlineMm = BuildFrameOutlineMm(shape, sizeMm);
     const scaleMmPerMeter = sizeMm / project.area.sizeMeters;
     const cellMm = grid.cellMeters * scaleMmPerMeter;
@@ -73,64 +149,227 @@ export class ModelGeneratorService {
       sizeMeters: project.area.sizeMeters,
       terrain: project.terrain,
     });
-    const solid = BuildTerrainSolid(
-      this.manifoldService.GetToplevel(),
-      grid,
-      scale,
-      outlineMm,
-      cellMm,
+    const sampler = CreateSurfaceSampler(grid, scale);
+    const routeMm = ProjectRouteMm(
+      routeCoordinates,
+      project.area,
+      scaleMmPerMeter,
     );
-    const badEdges = CountBadEdges(solid.triVerts, solid.numVert);
+    const wasm = this.manifoldService.GetToplevel();
+    const scope = new WasmScope();
+    let builtParts: BuiltPart[];
 
-    if (badEdges > 0) {
+    try {
+      const body = scope.Track(
+        BuildTerrainManifold(wasm, sampler, outlineMm, cellMm),
+      );
+      const footprint = BuildRouteFootprint(
+        wasm,
+        routeMm,
+        outlineMm,
+        project.route.widthMm,
+      );
+      const claims: PartClaim[] = [];
+
+      if (footprint) {
+        scope.Track(footprint);
+        claims.push({
+          role: 'route',
+          cutter: scope.Track(
+            BuildSurfaceCutter(footprint, sampler, {
+              bottomOffsetMm: -routeGeometry.embedMm,
+              topOffsetMm: project.route.heightMm,
+              cellMm,
+            }),
+          ),
+        });
+      }
+
+      const assembled = AssembleParts(
+        wasm,
+        scope.Release(body),
+        claims,
+        outlineMm,
+      );
+
+      for (const part of assembled) {
+        scope.Track(part.solid);
+      }
+
+      builtParts = assembled.map((part) => {
+        this.CheckPart(part.role, part.solid);
+
+        return {
+          role: part.role,
+          color: PartColor(part.role, project),
+          mesh: ToSolidMesh(part.solid),
+        };
+      });
+    } finally {
+      scope.Dispose();
+    }
+
+    const triangleCount = builtParts.reduce(
+      (sum, part) => sum + part.mesh.triangleCount,
+      0,
+    );
+
+    if (triangleCount > generationLimits.maxTriangles) {
       throw CreateRpcError(
         apiErrorCodes.modelFailed,
-        `Mesh has ${badEdges} open or duplicated edges`,
+        `Model has ${triangleCount} triangles (limit ${generationLimits.maxTriangles})`,
       );
     }
 
-    const stl = EncodeBinaryStl(
-      solid.vertProperties,
-      solid.triVerts,
-      solid.numProp,
+    const hasRoute = builtParts.some((part) => part.role === 'route');
+
+    if (!hasRoute) {
+      this.logger.warn(`Model ${modelId}: route left no printable part`);
+    }
+
+    const files = await this.WriteFiles(modelId, builtParts);
+    const bodyBox = builtParts[0].mesh.boundingBox;
+    const minZ = Math.min(
+      ...builtParts.map((part) => part.mesh.boundingBox.min[2]),
     );
-    const saved = await this.storageService.WriteFile(
-      `${storageAreas.models}/${modelId}/body.stl`,
-      stl,
+    const maxZ = Math.max(
+      ...builtParts.map((part) => part.mesh.boundingBox.max[2]),
     );
-    const files: ModelFile[] = [
-      {
-        role: 'body',
-        format: 'stl',
-        path: saved.relativePath,
-        bytes: saved.bytes,
-      },
-    ];
-    const { min, max } = solid.boundingBox;
+    const parts: ModelPart[] = builtParts.map((part) => ({
+      role: part.role,
+      color: part.color.toLowerCase(),
+      triangleCount: part.mesh.triangleCount,
+      volumeMm3: Round(part.mesh.volume, 1),
+    }));
     const elapsedMs = Date.now() - startedAt;
 
     this.logger.log(
-      `Model ${modelId}: ${shape} ${sizeMm} mm, ${solid.triangleCount} triangles, x${scale.exaggeration.toFixed(2)}, ${elapsedMs} ms`,
+      `Model ${modelId}: ${shape} ${sizeMm} mm, ${parts.length} parts, ${triangleCount} triangles, x${scale.exaggeration.toFixed(2)}, ${elapsedMs} ms`,
     );
 
     return {
       modelId,
       files,
-      triangleCount: solid.triangleCount,
+      parts,
+      triangleCount,
       stats: {
         shape,
         sizeMm,
-        widthMm: Round(max[0] - min[0], 2),
-        depthMm: Round(max[1] - min[1], 2),
+        widthMm: Round(bodyBox.max[0] - bodyBox.min[0], 2),
+        depthMm: Round(bodyBox.max[1] - bodyBox.min[1], 2),
         cellMm: Round(cellMm, 3),
         exaggeration: Round(scale.exaggeration, 2),
         reliefMm: Round(scale.reliefMm, 2),
-        heightMm: Round(max[2] - min[2], 2),
+        heightMm: Round(maxZ - minZ, 2),
         minElevationM: Round(heightRange.minHeight, 1),
         maxElevationM: Round(heightRange.maxHeight, 1),
         elapsedMs,
+        routeLengthMm: hasRoute ? Round(PathLengthMm(routeMm), 1) : 0,
+        routePointCount: routeMm.length,
       },
     };
+  }
+
+  /**
+   * Throw MODEL_FAILED unless a part is a valid, closed solid.
+   * The body must have genus 0; a route loop is a ring, so other parts may not.
+   */
+  private CheckPart(role: ModelPartRole, solid: Manifold): void {
+    const status = solid.status();
+    const genusOk = role !== 'body' || solid.genus() === 0;
+
+    if (status !== 'NoError' || solid.isEmpty() || !genusOk) {
+      throw CreateRpcError(
+        apiErrorCodes.modelFailed,
+        `Part ${role} is not a valid manifold (${status}, genus ${solid.genus()})`,
+      );
+    }
+
+    const mesh = solid.getMesh();
+    const badEdges = CountBadEdges(
+      new Uint32Array(mesh.triVerts),
+      mesh.numVert,
+    );
+
+    if (badEdges > 0) {
+      throw CreateRpcError(
+        apiErrorCodes.modelFailed,
+        `Part ${role} has ${badEdges} open or duplicated edges`,
+      );
+    }
+  }
+
+  /**
+   * Write one STL per part, the 3MF and the STL ZIP.
+   * On a write error the model folder is removed.
+   */
+  private async WriteFiles(
+    modelId: string,
+    builtParts: BuiltPart[],
+  ): Promise<ModelFile[]> {
+    const stls = builtParts.map((part) =>
+      EncodeBinaryStl(
+        part.mesh.vertProperties,
+        part.mesh.triVerts,
+        part.mesh.numProp,
+      ),
+    );
+    const threeMf = EncodeThreeMf(
+      builtParts.map((part) => ({
+        name: partNames[part.role],
+        color: part.color,
+        vertProperties: part.mesh.vertProperties,
+        triVerts: part.mesh.triVerts,
+        numProp: part.mesh.numProp,
+        numVert: part.mesh.numVert,
+      })),
+      'MyTrophy',
+    );
+    const zip = EncodeStlZip(
+      builtParts.map((part, index) => ({
+        name: ModelDownloadName(modelId, part.role, 'stl'),
+        stl: stls[index],
+      })),
+    );
+    const outputs: Array<
+      Omit<ModelFile, 'path' | 'bytes'> & { data: Uint8Array }
+    > = [
+      ...builtParts.map((part, index) => ({
+        role: part.role,
+        format: 'stl' as const,
+        data: stls[index],
+      })),
+      { role: 'model', format: '3mf', data: threeMf },
+      { role: 'parts', format: 'zip', data: zip },
+    ];
+
+    try {
+      const files: ModelFile[] = [];
+
+      for (const output of outputs) {
+        const saved = await this.storageService.WriteFile(
+          ModelFilePath(modelId, output.role, output.format),
+          output.data,
+        );
+
+        files.push({
+          role: output.role,
+          format: output.format,
+          path: saved.relativePath,
+          bytes: saved.bytes,
+        });
+      }
+
+      return files;
+    } catch (error) {
+      await this.storageService
+        .RemoveDir(`${storageAreas.models}/${modelId}`)
+        .catch((removeError) => {
+          this.logger.error(`Could not remove model ${modelId}`, removeError);
+        });
+
+      throw error;
+    }
   }
 
   /**
@@ -138,6 +377,15 @@ export class ModelGeneratorService {
    */
   private ValidatePayload(payload: GenerateModelPayload): void {
     const project = payload?.project;
+    const colors = project?.colors;
+    const terrainColors: Record<string, unknown> = colors?.terrainColors ?? {};
+    const colorsValid =
+      typeof colors?.routeColor === 'string' &&
+      hexColorPattern.test(colors.routeColor) &&
+      Object.values(terrainColors).every(
+        (color) => typeof color === 'string' && hexColorPattern.test(color),
+      ) &&
+      typeof terrainColors.terrain === 'string';
     const valid =
       typeof payload?.modelId === 'string' &&
       uuidV4Pattern.test(payload.modelId) &&
@@ -145,7 +393,15 @@ export class ModelGeneratorService {
       (frameSizesMm as readonly number[]).includes(project.frame.sizeMm) &&
       typeof project.area?.sizeMeters === 'number' &&
       project.area.sizeMeters > 0 &&
-      typeof project.terrain?.minThicknessMm === 'number';
+      typeof project.terrain?.minThicknessMm === 'number' &&
+      InRange(
+        project.route?.widthMm,
+        generationLimits.minFeatureMm,
+        maxRouteSizeMm,
+      ) &&
+      InRange(project.route?.heightMm, 0.1, maxRouteSizeMm) &&
+      colorsValid &&
+      IsRouteFileRef(payload.route);
 
     if (!valid) {
       throw CreateRpcError(

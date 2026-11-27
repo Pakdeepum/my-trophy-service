@@ -11,12 +11,31 @@ export const generationLimits = {
   simplifyToleranceMm: 0.02,
   maxTileZoom: 15,
   maxAutoExaggeration: 10,
+  minFeatureMm: 0.8,
 } as const;
 
 /**
- * Roles of generated model files: the body, the route, or one terrain color part.
+ * Route ribbon geometry.
+ * - `simplifyMm`: Douglas-Peucker tolerance on the model, mm.
+ * - `embedMm`: how deep the ribbon sits below the terrain surface.
+ * - `circleSegments`: segments of each round cap and offset corner.
+ * - `edgeOvershootMm`: the ribbon is built this far past the outline, then trimmed flush.
+ * - `minStepMm`: consecutive points closer than this are dropped.
+ * - `maxPoints`: upper bound of stored route points.
  */
-export const modelFileRoles = [
+export const routeGeometry = {
+  simplifyMm: 0.2,
+  embedMm: 0.6,
+  circleSegments: 16,
+  edgeOvershootMm: 0.1,
+  minStepMm: 0.01,
+  maxPoints: 5000,
+} as const;
+
+/**
+ * Roles of model parts (one color each): the body, the route, or one terrain type.
+ */
+export const modelPartRoles = [
   'body',
   'route',
   'terrain',
@@ -25,11 +44,34 @@ export const modelFileRoles = [
   'vegetation',
 ] as const;
 
+export type ModelPartRole = (typeof modelPartRoles)[number];
+
+/**
+ * Roles of files that bundle all parts: `model` (3MF) and `parts` (STL ZIP).
+ */
+export const modelBundleRoles = ['model', 'parts'] as const;
+
+export type ModelBundleRole = (typeof modelBundleRoles)[number];
+
+/**
+ * Roles of generated model files.
+ */
+export const modelFileRoles = [...modelPartRoles, ...modelBundleRoles] as const;
+
 export type ModelFileRole = (typeof modelFileRoles)[number];
 
 /**
  * Formats of generated model files.
  */
-export const modelFileFormats = ['stl'] as const;
+export const modelFileFormats = ['stl', '3mf', 'zip'] as const;
 
 export type ModelFileFormat = (typeof modelFileFormats)[number];
+
+/**
+ * HTTP content type per model file format.
+ */
+export const modelFileContentTypes: Record<ModelFileFormat, string> = {
+  stl: 'model/stl',
+  '3mf': 'model/3mf',
+  zip: 'application/zip',
+};

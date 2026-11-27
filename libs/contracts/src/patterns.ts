@@ -14,6 +14,7 @@ export const projectPatterns = {
   findById: 'project.findById',
   getRoute: 'project.getRoute',
   update: 'project.update',
+  exportRoute: 'project.exportRoute',
 } as const;
 
 /**

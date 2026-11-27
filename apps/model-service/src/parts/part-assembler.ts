@@ -1,0 +1,82 @@
+import type { PlanePoint } from '@app/common';
+import type { ModelPartRole } from '@app/contracts';
+import type { Manifold, ManifoldToplevel } from 'manifold-3d';
+import { WasmScope } from '../manifold/wasm-scope.js';
+
+/**
+ * A part that claims the volume of a cutter (e.g. the route ribbon).
+ */
+export interface PartClaim {
+  role: ModelPartRole;
+  cutter: Manifold;
+}
+
+/**
+ * One assembled part. The caller must delete `solid`.
+ */
+export interface AssembledPart {
+  role: ModelPartRole;
+  solid: Manifold;
+}
+
+const tallMarginMm = 5;
+
+/**
+ * Split the model into disjoint parts that share faces.
+ * Claims are applied in order (later claims win): each claim's part is its
+ * cutter trimmed flush to the outline, and the cutter is subtracted from
+ * every part before it. A claim whose part is empty is skipped.
+ * Takes ownership of `body`. Does not delete the cutters.
+ */
+export function AssembleParts(
+  wasm: ManifoldToplevel,
+  body: Manifold,
+  claims: PartClaim[],
+  outlineMm: PlanePoint[],
+): AssembledPart[] {
+  const scope = new WasmScope();
+  const parts: AssembledPart[] = [{ role: 'body', solid: scope.Track(body) }];
+
+  try {
+    if (claims.length === 0) {
+      return parts.map((part) => ({
+        role: part.role,
+        solid: scope.Release(part.solid),
+      }));
+    }
+
+    const box = body.boundingBox();
+    const height = box.max[2] - box.min[2] + 2 * tallMarginMm + 10;
+    const section = scope.Track(wasm.CrossSection.ofPolygons([outlineMm]));
+    const prism = scope.Track(section.extrude(height));
+
+    // Outline prism taller than anything a cutter reaches, used to trim flush
+    const tall = scope.Track(prism.translate(0, 0, box.min[2] - tallMarginMm));
+
+    for (const claim of claims) {
+      const claimed = scope.Track(claim.cutter.intersect(tall));
+
+      if (claimed.isEmpty()) {
+        scope.Free(claimed);
+        continue;
+      }
+
+      // Earlier parts give up the claimed volume
+      for (const part of parts) {
+        const remaining = scope.Track(part.solid.subtract(claim.cutter));
+
+        scope.Free(part.solid);
+        part.solid = remaining;
+      }
+
+      parts.push({ role: claim.role, solid: claimed });
+    }
+
+    return parts.map((part) => ({
+      role: part.role,
+      solid: scope.Release(part.solid),
+    }));
+  } finally {
+    scope.Dispose();
+  }
+}

@@ -76,15 +76,28 @@ describe('ProjectsService', () => {
   let projects: MemoryRepository<ProjectRecord>;
   let gpxFiles: MemoryRepository<GpxFileRecord>;
   let fileContent: Buffer;
+  let writtenFiles: Map<string, string>;
   let service: ProjectsService;
 
   beforeEach(() => {
     projects = new MemoryRepository<ProjectRecord>();
     gpxFiles = new MemoryRepository<GpxFileRecord>();
     fileContent = sampleGpx;
+    writtenFiles = new Map();
 
     const storage = {
       ReadFile: () => Promise.resolve(fileContent),
+      Stat: (relativePath: string) =>
+        Promise.resolve(
+          writtenFiles.has(relativePath)
+            ? { bytes: writtenFiles.get(relativePath)?.length ?? 0 }
+            : null,
+        ),
+      WriteFile: (relativePath: string, data: string) => {
+        writtenFiles.set(relativePath, data);
+
+        return Promise.resolve({ relativePath, bytes: data.length });
+      },
     } as unknown as StorageService;
 
     service = new ProjectsService(projects, gpxFiles, storage);
@@ -199,5 +212,33 @@ describe('ProjectsService', () => {
     await expect(
       service.Update({ id: 'missing', changes: { area: { paddingPct: 5 } } }),
     ).rejects.toMatchObject({ error: { code: 'NOT_FOUND' } });
+  });
+
+  it('exports the route file once and reuses it', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const first = await service.ExportRoute({ id: view.id });
+
+    expect(first.path).toBe(`routes/${view.gpxFileId}.json`);
+    expect(first.pointCount).toBe(gpxFiles.rows[0].routePath.length);
+
+    const stored = JSON.parse(writtenFiles.get(first.path) ?? '{}') as {
+      coordinates: unknown[];
+      pointCount: number;
+    };
+
+    expect(stored.coordinates).toEqual(gpxFiles.rows[0].routePath);
+    expect(stored.pointCount).toBe(first.pointCount);
+
+    writtenFiles.set(first.path, 'kept');
+
+    await expect(service.ExportRoute({ id: view.id })).resolves.toEqual(first);
+    expect(writtenFiles.get(first.path)).toBe('kept');
+    await expect(service.ExportRoute({ id: 'missing' })).rejects.toMatchObject({
+      error: { code: 'NOT_FOUND' },
+    });
   });
 });

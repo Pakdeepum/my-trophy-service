@@ -43,7 +43,10 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `gpx/<uuid>.gpx`: uploaded GPX files.
 - `tile-cache/terrarium/<z>/<x>/<y>.png`: downloaded elevation tiles.
 - `grids/<gridId>.json` + `grids/<gridId>.f32`: height grids. The id comes from the grid layout, so the same area reuses the grid.
-- `models/<modelId>/body.stl`: generated files.
+- `routes/<gpxFileId>.json`: route points for model-service, written once by project-service (`project.exportRoute`) and reused.
+- `models/<modelId>/`: generated files. One `<role>.stl` per part (`body.stl`, `route.stl`), plus `model.3mf` and `parts.zip`.
+
+**Model files:** `libs/common/src/model-files.ts` holds the path, role/format and download-name rules. Part roles go with `stl`, `model` with `3mf`, and `parts` with `zip`.
 
 **Frame geometry:** `libs/common/src/frame-outline.ts` is the single source of the outline math, shared by project-service (map GeoJSON), the gateway (grid extent) and model-service (mesh). Never duplicate it in the backend.
 
@@ -52,6 +55,9 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - at most 64 tiles
 - at most 1M triangles
 - auto exaggeration capped at 10×
+- minimum feature 0.8 mm
+
+**Route geometry:** `routeGeometry` in the same file (simplify 0.2 mm, embed 0.6 mm, 16 circle segments, 0.1 mm edge overshoot).
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
@@ -116,6 +122,7 @@ Run from `MyTrophyService/`. Copy `.env.example` to `.env` first.
 | `npm test` | Vitest unit tests |
 | `npm run format` | Prettier |
 | `npm run check:stl -- <file.stl>` | Check an STL with manifold-3d (status, genus, size, triangles) |
+| `npm run check:3mf -- <file.3mf>` | Check a 3MF: entries, parent object, colors, each part with manifold-3d, overlap between parts |
 
 Run each `dev:*` script in its own terminal. Check with `curl http://localhost:4000/api/health`.
 

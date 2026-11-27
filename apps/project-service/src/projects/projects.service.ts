@@ -5,6 +5,7 @@ import {
   BuildFrameOutlineFeature,
   CreateRpcError,
   IsErrnoCode,
+  RouteFilePath,
   StorageService,
 } from '@app/common';
 import {
@@ -16,6 +17,8 @@ import {
   type ProjectRecord,
   type ProjectView,
   type RouteFeature,
+  type RouteFileRef,
+  type StoredRouteFile,
   type UpdateProjectPayload,
 } from '@app/contracts';
 import { GpxParseError, ParseGpx, type ParsedGpx } from '../gpx/gpx-parser.js';
@@ -207,6 +210,35 @@ export class ProjectsService {
         pointCount: gpxFile.pointCount,
       },
     };
+  }
+
+  /**
+   * Write the route points of a project to `routes/<gpxFileId>.json` for
+   * model-service, and return the path. A GPX upload never changes, so an
+   * existing file is reused. Writes for one upload run one at a time.
+   * Throws NOT_FOUND.
+   */
+  async ExportRoute(payload: ProjectIdPayload): Promise<RouteFileRef> {
+    const { gpxFile } = await this.LoadProject(payload);
+    const routePath = RouteFilePath(gpxFile.id);
+    const pointCount = gpxFile.routePath.length;
+
+    return RunSerialized(`route:${gpxFile.id}`, async () => {
+      const existing = await this.storageService.Stat(routePath);
+
+      if (!existing) {
+        const file: StoredRouteFile = {
+          version: 1,
+          gpxFileId: gpxFile.id,
+          pointCount,
+          coordinates: gpxFile.routePath,
+        };
+
+        await this.storageService.WriteFile(routePath, JSON.stringify(file));
+      }
+
+      return { path: routePath, pointCount };
+    });
   }
 
   /**

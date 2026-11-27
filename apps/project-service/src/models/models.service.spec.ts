@@ -78,6 +78,28 @@ function SavePayload(
         path: `models/${modelId}/body.stl`,
         bytes: 10,
       },
+      {
+        role: 'route',
+        format: 'stl',
+        path: `models/${modelId}/route.stl`,
+        bytes: 10,
+      },
+      {
+        role: 'model',
+        format: '3mf',
+        path: `models/${modelId}/model.3mf`,
+        bytes: 10,
+      },
+      {
+        role: 'parts',
+        format: 'zip',
+        path: `models/${modelId}/parts.zip`,
+        bytes: 10,
+      },
+    ],
+    parts: [
+      { role: 'body', color: '#c9b38f', triangleCount: 90, volumeMm3: 1000 },
+      { role: 'route', color: '#D32F2F', triangleCount: 10, volumeMm3: 5 },
     ],
     triangleCount: 100,
     stats: {
@@ -114,6 +136,7 @@ describe('ModelsService', () => {
     const list = await service.FindByProject({ projectId });
 
     expect(saved.status).toBe('ready');
+    expect(saved.parts?.map((part) => part.role)).toEqual(['body', 'route']);
     expect(list.map((model) => model.id)).toEqual([modelId]);
     await expect(service.FindById({ id: modelId })).resolves.toMatchObject({
       id: modelId,
@@ -130,6 +153,34 @@ describe('ModelsService', () => {
         }),
       ),
     ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+  });
+
+  it('rejects bad role/format pairs, duplicates and bad parts', async () => {
+    const valid = SavePayload();
+    const invalid: Array<Partial<SaveModelPayload>> = [
+      {
+        files: [
+          ...valid.files,
+          {
+            role: 'route',
+            format: '3mf',
+            path: `models/${modelId}/route.3mf`,
+            bytes: 1,
+          },
+        ],
+      },
+      { files: [...valid.files, valid.files[0]] },
+      { parts: [] },
+      { parts: [valid.parts[0], valid.parts[0]] },
+      { parts: [{ ...valid.parts[0], color: 'red' }] },
+      { parts: [{ ...valid.parts[0], role: 'water' }] },
+    ];
+
+    for (const overrides of invalid) {
+      await expect(service.Save(SavePayload(overrides))).rejects.toMatchObject({
+        error: { code: 'INVALID_PAYLOAD' },
+      });
+    }
   });
 
   it('returns NOT_FOUND for an unknown project or model', async () => {

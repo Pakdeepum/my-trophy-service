@@ -14,6 +14,7 @@
     "dev:model": "nest start model-service --watch",
     "typecheck": "tsc -p tsconfig.spec.json",
     "check:stl": "node scripts/check-stl.mjs",
+    "check:3mf": "node scripts/check-3mf.mjs",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
