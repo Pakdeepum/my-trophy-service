@@ -116,7 +116,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
       minThicknessMm: generationLimits.minThicknessMm,
       cellMm: 0.4,
     },
-    route: { widthMm: defaultRouteWidthMm, heightMm: 0.8 },
+    route: { widthMm: defaultRouteWidthMm },
     buildings: { enabled: defaultBuildingsEnabled },
     roads: { enabled: defaultRoadsEnabled },
     colors: {
@@ -135,6 +135,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
  * material (PLA), the color limit (4), and a catalog filament per slot. A slot whose stored id is not
  * in the catalog with the project's material gets that slot's default; rows
  * with hex colors from before the catalog therefore read as the defaults.
+ * The old `route.heightMm` is dropped (the height is a constant now).
  * Nothing is written back here; the next update stores the result.
  */
 export function WithProjectDefaults(
@@ -183,6 +184,7 @@ export function WithProjectDefaults(
 
   return {
     ...project,
+    route: { widthMm: project.route.widthMm },
     buildings: {
       enabled:
         typeof stored.buildings?.enabled === 'boolean'

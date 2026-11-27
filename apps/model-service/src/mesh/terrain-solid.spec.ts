@@ -106,7 +106,7 @@ describe('BuildTerrainSolid', () => {
     );
     const { max } = solid.boundingBox;
 
-    expect(Math.abs(max[2] - 27.2)).toBeLessThan(0.1);
+    expect(Math.abs(max[2] - 27.4)).toBeLessThan(0.1);
     expect(CountBadEdges(solid.triVerts, solid.numVert)).toBe(0);
     expect(solid.triangleCount).toBeLessThan(1_000_000);
 

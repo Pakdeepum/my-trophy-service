@@ -20,7 +20,11 @@ import {
   RouteCleanupRadii,
 } from '../route/route-footprint.js';
 import { WasmScope } from '../manifold/wasm-scope.js';
-import { AssembleParts, DropSlivers } from './part-assembler.js';
+import {
+  AssembleParts,
+  DropSlivers,
+  KeepLargestPiece,
+} from './part-assembler.js';
 
 /**
  * 101 x 101 grid over 1000 m with a smooth hill (200 m to 300 m).
@@ -389,7 +393,7 @@ describe('AssembleParts', () => {
           },
         ],
         sampler,
-        { zScale: 0.2, cellMm: 1, routeFootprint: footprint },
+        { zScale: 0.2, cellMm: 1, obstacles: footprint },
       );
 
       if (!buildings) {
@@ -500,7 +504,7 @@ describe('AssembleParts', () => {
         },
       ],
       sampler,
-      { zScale: 1, cellMm: 1, routeFootprint: null },
+      { zScale: 1, cellMm: 1, obstacles: null },
     );
 
     if (!buildings) {
@@ -553,6 +557,25 @@ describe('AssembleParts', () => {
       const single = scope.Track(wasm.Manifold.cube([1, 1, 1]));
 
       expect(DropSlivers(wasm, scope, single)).toBe(single);
+    } finally {
+      scope.Dispose();
+    }
+  });
+
+  it('keeps only the largest piece of the body', () => {
+    const scope = new WasmScope();
+
+    try {
+      const big = scope.Track(wasm.Manifold.cube([10, 10, 10]));
+      const fragment = scope.Track(
+        wasm.Manifold.cube([1, 1, 1]).translate(20, 0, 0),
+      );
+      const solid = scope.Track(wasm.Manifold.compose([big, fragment]));
+      const cleaned = KeepLargestPiece(wasm, scope, solid);
+
+      expect(cleaned.decompose().length).toBe(1);
+      expect(cleaned.volume()).toBeCloseTo(1000, 6);
+      expect(KeepLargestPiece(wasm, scope, big)).toBe(big);
     } finally {
       scope.Dispose();
     }

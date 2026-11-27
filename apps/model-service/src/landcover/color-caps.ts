@@ -54,41 +54,64 @@ export function BuildCapFloor(
 }
 
 /**
+ * Options of a color cap.
+ * - `levelMm`: how far the cap sits below the terrain surface (0 = flush,
+ *   negative = recessed). The cap keeps `capDepthMm` thickness below it.
+ * - `clearanceTopZ`: the pocket reaches at least this high, so a cap claimed
+ *   after the buildings also takes their volume above the body.
+ */
+export interface ColorCapOptions {
+  levelMm?: number;
+  clearanceTopZ?: number;
+}
+
+/**
  * Cap of one color region: the top `capDepthMm` of the body inside the
- * region. `floor` comes from `BuildCapFloor`. Returns null when nothing of
- * the body is inside.
- * - Pocket (clearance): everything above the floor inside the region grown
- *   by `partGapMm`.
- * - Cap: the body inside the region, above the floor moved up by
- *   `capLiftGaps` gaps. Its walls stay one gap inside the pocket walls and
- *   its floor `capLiftGaps` gaps above the pocket floor, so the cap and the
- *   body never touch. Its top is the body top.
+ * region, moved down by `levelMm`. `floor` comes from `BuildCapFloor`.
+ * Returns null when nothing of the body is inside.
+ * - Level floor: `floor` moved down by `levelMm` (the same triangles, so the
+ *   pocket floor and the cap floor stay matching surfaces).
+ * - Pocket (clearance): everything above the level floor inside the region
+ *   grown by `partGapMm`. A recessed cap leaves air above itself.
+ * - Cap: the body moved down by `levelMm`, inside the region, above the
+ *   level floor moved up by `capLiftGaps` gaps. Its walls stay one gap inside
+ *   the pocket walls and its floor `capLiftGaps` gaps above the pocket floor,
+ *   so the cap and the body never touch. Its top is the body top moved down.
  */
 export function BuildColorCap(
   wasm: ManifoldToplevel,
   region: CrossSection,
   body: Manifold,
   floor: Manifold,
+  options: ColorCapOptions = {},
 ): ColorCap | null {
   const scope = new WasmScope();
   const gap = generationLimits.partGapMm;
+  const levelMm = options.levelMm ?? 0;
 
   try {
     const topZ =
-      Math.max(body.boundingBox().max[2], floor.boundingBox().max[2]) +
-      topMarginMm;
+      Math.max(
+        body.boundingBox().max[2],
+        floor.boundingBox().max[2],
+        options.clearanceTopZ ?? -Infinity,
+      ) + topMarginMm;
 
     /**
      * Prism of a section from z = 0 (inside the floor) to above the body.
      */
     const Prism = (section: CrossSection): Manifold =>
       scope.Track(section.extrude(topZ));
+    const levelFloor =
+      levelMm === 0 ? floor : scope.Track(floor.translate(0, 0, levelMm));
+    const source =
+      levelMm === 0 ? body : scope.Track(body.translate(0, 0, levelMm));
     const grown = scope.Track(region.offset(gap, 'Miter', 2));
-    const clearance = scope.Track(Prism(grown).subtract(floor));
+    const clearance = scope.Track(Prism(grown).subtract(levelFloor));
     const liftedFloor = scope.Track(
-      floor.translate(0, 0, landCoverGeometry.capLiftGaps * gap),
+      levelFloor.translate(0, 0, landCoverGeometry.capLiftGaps * gap),
     );
-    const inRegion = scope.Track(body.intersect(Prism(region)));
+    const inRegion = scope.Track(source.intersect(Prism(region)));
     const cap = scope.Track(inRegion.subtract(liftedFloor));
 
     for (const [name, solid] of [

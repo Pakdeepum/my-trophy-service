@@ -39,11 +39,11 @@ export interface ProjectTerrainSettings {
 }
 
 /**
- * Raised route ribbon settings.
+ * Raised route ribbon settings. The height is not a setting
+ * (`routeGeometry.heightMm`).
  */
 export interface ProjectRouteSettings {
   widthMm: number;
-  heightMm: number;
 }
 
 /**

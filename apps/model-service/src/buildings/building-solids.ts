@@ -11,24 +11,26 @@ import type {
 } from 'manifold-3d';
 import { WasmScope } from '../manifold/wasm-scope.js';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
+import { RouteCleanupRadii } from '../route/route-footprint.js';
 import type { BuildingMm } from './building-layer-reader.js';
 
 /**
  * Interior ground samples per side at most, so a large building stays cheap.
  */
 const maxLatticeSide = 32;
-const routeClearSegments = 16;
+const clearSegments = 16;
 
 /**
  * Settings of the buildings cutter.
  * - `zScale`: model mm per real meter of height (same as the terrain, exaggeration included).
  * - `cellMm`: ground sample spacing (the grid cell on the model).
- * - `routeFootprint`: the route ribbon footprint; buildings are cleared from it.
+ * - `obstacles`: what wins over buildings (the route ribbon, recessed water
+ *   and roads); buildings are cleared from it.
  */
 export interface BuildingsCutterOptions {
   zScale: number;
   cellMm: number;
-  routeFootprint: CrossSection | null;
+  obstacles: CrossSection | null;
 }
 
 /**
@@ -114,28 +116,29 @@ export function SampleGroundRange(
 }
 
 /**
- * Region where buildings may stand: all footprints minus the route footprint.
- * Next to the route, an opening (shrink then grow by half the minimum
- * feature) removes slivers left by the cut; farther away the footprints are
- * kept as they are, so they still match the map. Null when nothing is left.
+ * Region where buildings may stand: all footprints minus the obstacles.
+ * Next to the obstacles, an opening (shrink then grow by the cleanup radius
+ * of a minimum-feature ribbon, 0.32 mm) removes slivers left by the cut, while
+ * 0.8 mm wide pieces survive; farther away the footprints are kept as they
+ * are, so they still match the map. Null when nothing is left.
  */
-function ClearRoute(
+function ClearObstacles(
   wasm: ManifoldToplevel,
   scope: WasmScope,
   sections: CrossSection[],
-  routeFootprint: CrossSection,
+  obstacles: CrossSection,
 ): CrossSection | null {
-  const radius = generationLimits.minFeatureMm / 2;
+  const { openRadius } = RouteCleanupRadii(generationLimits.minFeatureMm);
   const footprints = scope.Track(wasm.CrossSection.union(sections));
-  const cut = scope.Track(footprints.subtract(routeFootprint));
-  const shrunk = scope.Track(cut.offset(-radius, 'Miter', 2));
-  const opened = scope.Track(shrunk.offset(radius, 'Miter', 2));
+  const cut = scope.Track(footprints.subtract(obstacles));
+  const shrunk = scope.Track(cut.offset(-openRadius, 'Miter', 2));
+  const opened = scope.Track(shrunk.offset(openRadius, 'Miter', 2));
   const near = scope.Track(
-    routeFootprint.offset(
+    obstacles.offset(
       generationLimits.minFeatureMm,
       'Round',
       2,
-      routeClearSegments,
+      clearSegments,
     ),
   );
   const far = scope.Track(cut.subtract(near));
@@ -151,8 +154,8 @@ function ClearRoute(
  * - bottom: `embedMm` below the lowest ground under its footprint
  * - roof: ground + height x zScale (clamped to `maxPrintHeightMm`), and at
  *   least `minRoofClearanceMm` above the highest ground under it
- * The prisms are unioned, then cleared from the route footprint so the route
- * stays visible. The pocket is the same shape grown by `partGapMm` on the
+ * The prisms are unioned, then cleared from the obstacles (route, water,
+ * roads), which win over buildings. The pocket is the same shape grown by `partGapMm` on the
  * walls and the floor (exact, from 2D offsets), so the body never touches the
  * buildings. Returns live manifolds the caller must delete.
  */
@@ -233,9 +236,9 @@ export function BuildBuildingsCutter(
     let cutter = Union(prisms);
     let pocket = Union(pocketPrisms);
 
-    // Keep the route visible: no building over the ribbon
-    if (options.routeFootprint) {
-      const allowed = ClearRoute(wasm, scope, sections, options.routeFootprint);
+    // The route, water and roads win: no building over them
+    if (options.obstacles) {
+      const allowed = ClearObstacles(wasm, scope, sections, options.obstacles);
 
       if (!allowed) {
         return null;

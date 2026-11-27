@@ -7,8 +7,29 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 - `model.generate { modelId, project: { projectId, area, frame, terrain, route, buildings, roads, colors, palette }, grid: BuildGridResult, route: RouteFileRef, buildings: BuildingLayerRef | null, roads: RoadLayerRef | null }` returns `{ modelId, files[], parts[], triangleCount, stats }`.
   - `palette` holds the catalog filament of every color slot. Each must have the slot's id, the project's material and a hex color.
   - With `project.buildings.enabled`, `buildings` must be a layer ref; with it off, null. The same for `roads`.
-  - When some terrain type has a filament other than the `terrain` one (`NeedsLandCover`), `grid.classPath` must point at the class grid.
+  - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
+
+## Implemented (D1, surface levels and priority)
+
+**Levels:** water sits 0.2 mm and roads 0.1 mm below the terrain surface (`landCoverGeometry.levelMm`); the other color caps are flush.
+- `BuildColorCap(region, body, floor, { levelMm, clearanceTopZ })`: the level floor is the cap floor moved by `levelMm` (the same triangles, so pocket and cap floors still match). The pocket is everything above the level floor inside the region grown by one gap, up to `clearanceTopZ` (above the buildings), so a recessed cap leaves air above itself. The cap is the body moved down by `levelMm`, inside the region, above the level floor plus `capLiftGaps` (20) gaps.
+- `capLiftGaps` 20 keeps cap and pocket floors one gap apart across slopes up to 19:1 (5 gaps left overlaps after export rounding at 15× exaggeration on coastal cliffs).
+
+**Water is always a region:** `GroupTerrainTypes` gives water its own group whatever its filament (never shared with another type), so the class grid is always read, lakes are always flattened, and with the `terrain` filament the water part merges into the body (`Terrain + Water`) and shows as a groove. The attribution always names ESA WorldCover.
+
+**Level strips** (`landcover/level-strips.ts`, `CleanLevelStrips`): runs on the water region and the road footprint before any cap.
+1. Cut both back from the route footprint shrunk by `routeInsetMm` (0.05 mm), so their pocket walls stay under the ribbon, then open them (Miter, 0.32 mm): recessed strips under about 0.64 mm beside the ribbon (a road under a route along it) go back to terrain.
+2. Fill terrain strips under 0.8 mm between water, roads, the route and the frame edge (Round closing of their union plus a ring outside the outline). A fill piece touching water joins water, else one touching a road joins roads; pieces under 0.01 mm wide are ignored.
+3. Remove tails under 0.01 mm (Miter opening by 0.005 mm) and water pieces under 2 mm². No second simplify: it drifted edges along the outline into micron tails that turned into overlap after export rounding.
+
+**Priority:** claims are `[other color caps…, buildings, water, roads, route]`, so route > roads > water > buildings > other caps > body. Buildings are cleared in 2D from the route, water and roads (`BuildBuildingsCutter` option `obstacles`; the opening next to them is 0.32 mm, so 0.8 mm pieces survive).
+
+**Route:** `routeGeometry.heightMm` 0.6 (a constant; `project.route` has only `widthMm`), embed 0.6 mm: at least 0.4 mm from every top and floor (0, −0.1, −0.2, −1.0, −1.1, −1.2 mm). The ribbon stays at terrain + 0.6 over water and roads.
+
+**Body fragments:** `AssembleParts` keeps only the body's largest piece (`KeepLargestPiece`). On very steep slopes the body's own tessellation can rise above the ribbon top, and the claims cut small fragments loose. (A taller route clearance was tried: built from a separate cutter it broke the hairline gap; a raised or stacked copy of the ribbon made tunnels in the body on steep slopes.)
+
+**Thickness:** `minThicknessMm` 7.4 = hole 5.2 + roof 1 + 1 mm water cap recessed 0.2. Lowest points at the minimum: water cap about 6.22, road cap 6.32, route groove 6.8 mm.
 
 ## Implemented (terrain smoothing)
 
@@ -27,7 +48,7 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 **Magnet holes** (`base/magnet-holes.ts`):
 - `MagnetHolePoints`: 48-segment polygon drawn outside the circle, so the hole is never under Ø5.2.
 - `CutMagnetHoles`: after `AssembleParts`, the body (only) loses 3 blind holes from z = −1 to 5.2. The body keeps genus 0.
-- `CheckMagnetRoof`: every other part must stay at or above 5.2 + 1 − 0.01 mm, else MODEL_FAILED. Holds by construction with the 7.2 mm minimum thickness (caps reach down to about 6.2 mm, the route groove and building pockets to about 6.6 mm).
+- `CheckMagnetRoof`: every other part must stay at or above 5.2 + 1 − 0.01 mm, else MODEL_FAILED. Holds by construction with the minimum thickness (7.4 mm since D1; caps reach down to about 6.22 mm).
 
 **Base tray** (`base/base-solid.ts`):
 - `BuildBaseManifold(shape, sizeMm)`: tray = outline grown by clearance + rim (Miter), 10.4 mm tall; minus the pocket (outline grown by 0.3 mm, from the 6.4 mm floor up, plus a 45° lead-in: the hull of a thin slab at the wall top and a wider slab above the tray; a hull with the whole wall would slope from the floor), the text and the magnet holes. Checks: NoError, genus 0, bounds, no bad edges.
@@ -42,11 +63,11 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 **Part colors and names:** every part takes its filament from `palette`: the body prints in the `terrain` slot, every other part in the slot of the same name. The 3MF part name is the member names joined with ` + `, then ` - ` and the full filament label, for example `Green + Urban - Bambu Lab PLA Basic Beige (10201)`.
 
-**Land cover** (`landcover/`, `PrepareLandCover` in the generator), only when `NeedsLandCover`:
+**Land cover** (`landcover/`, `PrepareLandCover` in the generator), for every model since D1:
 - `class-grid-reader.ts`: `ReadClassGrid` checks the path, the size and every value.
 - `color-labels.ts`: `GroupTerrainTypes` groups the terrain types by filament. Types with the `terrain` filament stay in the body (label 0); each other filament gets one label, so types that share a filament form one region. `BuildColorLabels`: no data becomes water at height 0 or below (open sea), terrain elsewhere.
 - `class-cleanup.ts` (`CleanLabels`): opening of each label with a square of max(2, ceil(0.8 × √2 / cellMm)) nodes (padded with repeated edge nodes, so both grid edges behave alike), then 4-connected patches under 2 mm² are removed, then removed nodes take the nearest kept label (multi-source BFS, higher priority on ties).
-- `water-flatten.ts` (`FlattenWater`): a water patch whose heights span at most 10 m (10th to 90th percentile) is set to its 10th percentile. Only when water has its own filament. Runs before the height range, so exaggeration sees the flat water.
+- `water-flatten.ts` (`FlattenWater`): a water patch whose heights span at most 10 m (10th to 90th percentile) is set to its 10th percentile. Runs before the height range, so exaggeration sees the flat water.
 - `region-polygons.ts`: `BuildLabelPolygons` is multi-label marching squares (edge midpoints, saddles go to the higher priority label, runs of whole cells become one rectangle). `BuildRegionSection` unions a label's polygons, clips to the outline, opens by half of 0.8 mm (removes strips along the frame edge), simplifies at 0.01 mm and drops pieces under 2 mm².
 
 **Color caps** (`landcover/color-caps.ts`):
@@ -57,12 +78,12 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 **Roads** (`roads/`):
 - `road-layer-reader.ts`: `ReadRoadLayer` checks the version, the id, the count, the area, shape and size, and every feature. `ProjectRoadsMm` projects the pieces with `ToLocalMeters` around the area center.
 - `road-footprint.ts` (`BuildRoadFootprint`): one capsule per segment at the class width, all unioned in one pass (Positive fill rule); closing ±0.4 mm (fills gaps under 0.8 mm, for example between the two halves of a dual carriageway); clip to the outline; opening at `RouteCleanupRadii` of the narrowest road; simplify. Null when nothing is left.
-- The road part is a color cap of that footprint (`BuildColorCap`), so it is a flush inlay 1 mm deep.
+- The road part is a color cap of that footprint (`BuildColorCap`), 1 mm thick, recessed 0.1 mm since D1.
 - `roadCount` counts the road pieces; it is set only when roads were on (0 means no road part).
 
-**Parts:** claims are `[color caps…, roads, buildings, route]`, so the priority is route > buildings > roads > color caps > body. Every part is checked on its own first (`CheckPart`), then `parts/part-merge.ts` (`MergePartsByFilament`) joins parts that share a filament with `Manifold.compose` (they are disjoint, so no union). Parts come out in `modelPartOrder`; a merged part takes the first role of its members and lists them all in `members`.
+**Parts:** (before D1) claims were `[color caps…, roads, buildings, route]`, so the priority was route > buildings > roads > color caps > body. Every part is checked on its own first (`CheckPart`), then `parts/part-merge.ts` (`MergePartsByFilament`) joins parts that share a filament with `Manifold.compose` (they are disjoint, so no union). Parts come out in `modelPartOrder`; a merged part takes the first role of its members and lists them all in `members`.
 
-**Export:** the attribution names ESA WorldCover only when there is a terrain color part, and OSM (buildings and roads) only when there is a buildings or roads part.
+**Export:** the attribution names OSM (buildings and roads) only when there is a buildings or roads part (ESA WorldCover always since D1).
 
 ## Implemented (P4.5, buildings)
 
@@ -146,7 +167,7 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 
 1. **Scale:** `scale = sizeMm / areaMeters`. Mesh units are mm. Sizes are 100, 150 or 200 mm.
 2. **Exaggeration:** heights are smoothed first (small areas only). Auto mode fits the relief to about 20 mm, within the 10× and noise caps. Manual mode uses the project value.
-3. **Thickness:** the solid under the lowest point must be at least 7.2 mm: magnet hole (5.2 mm) + roof (1 mm) + the deepest cut from the top (1 mm cap).
+3. **Thickness:** the solid under the lowest point must be at least 7.4 mm: magnet hole (5.2 mm) + roof (1 mm) + the deepest cut from the top (1 mm water cap recessed 0.2 mm).
 4. **Frame solid:**
    - Build the outline with `CrossSection`: pentagon (point-up), square, hexagon (flat-top), circle, ellipse (4:3, a scaled circle).
    - Extrude it, run `refineToLength(cell)`, then `warp()` the top vertices to the terrain height.
@@ -154,11 +175,11 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 5. **Route:**
    - Clip the GPX path to the frame. Simplify it with Douglas–Peucker (about 0.2 mm tolerance).
    - Build a stroke from the `hull` of circles at consecutive points, then union.
-   - Make a raised ribbon of the project's width (0.4–2.0 mm), 0.8 mm high, that follows the terrain surface. It is a separate part.
+   - Make a raised ribbon of the project's width (0.4–2.0 mm), 0.6 mm high, that follows the terrain surface. It is a separate part.
 6. **Terrain colors and roads (done in P5):**
    - Group terrain types by filament, clean the class grid, flatten lakes, turn the labels into polygons (multi-label marching squares, custom code).
    - Each terrain filament other than the `terrain` one becomes a cap part: the top 1 mm of the body inside its region. Roads are a cap of their stroked footprint.
-   - Priority: route > buildings > roads > color caps > body.
+   - Priority: route > roads > water > buildings > other color caps > body. Water and roads are recessed 0.2 / 0.1 mm.
    - Parts that share a filament merge into one part. The whole print has at most `colors.maxColors` (4 or 7) filaments.
 7. **Magnet holes (done in P6):** subtract 3 holes, Ø5.2 × 5.2 mm, from the body's underside, at the layout shared with the base.
 8. **Export:**

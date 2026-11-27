@@ -85,10 +85,13 @@ describe('magnet roof', () => {
   });
 
   it('leaves room for the roof and the deepest top cut in the minimum thickness', () => {
+    const deepestLevelMm = -Math.min(...Object.values(landCoverGeometry.levelMm));
+
     expect(generationLimits.minThicknessMm).toBeGreaterThanOrEqual(
       magnetGeometry.holeDepthMm +
         magnetGeometry.holeRoofMm +
-        landCoverGeometry.capDepthMm,
+        landCoverGeometry.capDepthMm +
+        deepestLevelMm,
     );
   });
 

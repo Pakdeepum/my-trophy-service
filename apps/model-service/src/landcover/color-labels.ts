@@ -41,7 +41,9 @@ export interface ColorGrouping {
 /**
  * Group the terrain types by filament. Types printed with the `terrain`
  * filament stay in the body (label 0); each other filament gets the next
- * label from 1, in `terrainTypes` order.
+ * label from 1, in `terrainTypes` order. Water is always a group of its own,
+ * whatever its filament: it is recessed below the terrain, so it needs its
+ * own region (a part that shares a filament is merged later).
  */
 export function GroupTerrainTypes(filaments: SlotFilaments): ColorGrouping {
   const groups: ColorGroup[] = [];
@@ -53,12 +55,19 @@ export function GroupTerrainTypes(filaments: SlotFilaments): ColorGrouping {
       continue;
     }
 
-    if (filaments[type] === filaments.terrain) {
+    if (type !== 'water' && filaments[type] === filaments.terrain) {
       labelByType[type] = bodyLabel;
       continue;
     }
 
-    let group = groups.find((item) => item.filamentId === filaments[type]);
+    let group =
+      type === 'water'
+        ? undefined
+        : groups.find(
+            (item) =>
+              item.filamentId === filaments[type] &&
+              !item.types.includes('water'),
+          );
 
     if (!group) {
       group = {

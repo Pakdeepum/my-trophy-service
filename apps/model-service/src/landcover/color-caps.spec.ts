@@ -219,7 +219,7 @@ describe('BuildColorCap', () => {
         // Voids: the 5-gap layer under each cap, plus what the route leaves
         const joined = Keep(wasm.Manifold.compose(solids));
         const voids = Keep(reference.subtract(joined));
-        const capLayers = 0.005 * (lake.area() + forest.area());
+        const capLayers = 0.02 * (lake.area() + forest.area());
 
         expect(voids.volume()).toBeGreaterThan(capLayers * 0.9);
         expect(voids.volume()).toBeLessThan(capLayers * 1.1 + 2.5);
@@ -231,6 +231,130 @@ describe('BuildColorCap', () => {
     },
     30_000,
   );
+
+  it('recesses water 0.2 mm and roads 0.1 mm, 1 mm thick, disjoint from the body and the route', () => {
+    const sampler = HillSampler();
+    const outline = BuildFrameOutlineMm('square', 100);
+    const handles: Array<{ delete(): void }> = [];
+    const Keep = <T extends { delete(): void }>(handle: T): T => {
+      handles.push(handle);
+
+      return handle;
+    };
+
+    /**
+     * Highest terrain top inside a rectangle (0.25 mm lattice).
+     */
+    const HighestIn = (x0: number, y0: number, x1: number, y1: number) => {
+      let highest = -Infinity;
+
+      for (let x = x0; x <= x1; x += 0.25) {
+        for (let y = y0; y <= y1; y += 0.25) {
+          highest = Math.max(highest, sampler(x, y));
+        }
+      }
+
+      return highest;
+    };
+
+    try {
+      const water = Keep(wasm.CrossSection.ofPolygons([Rect(-50, -50, -10, 50)]));
+      const road = Keep(wasm.CrossSection.ofPolygons([Rect(-50, 20, 50, 21.2)]));
+      const body = BuildTerrainManifold(wasm, sampler, outline, 1);
+      const floor = Keep(BuildCapFloor(wasm, sampler, outline, 1));
+      const waterCap = BuildColorCap(wasm, water, body, floor, { levelMm: -0.2 });
+      const roadCap = BuildColorCap(wasm, road, body, floor, { levelMm: -0.1 });
+      const footprint = BuildRouteFootprint(
+        wasm,
+        [
+          [-40, -30],
+          [40, 30],
+        ],
+        outline,
+        0.8,
+      );
+
+      if (!waterCap || !roadCap || !footprint) {
+        throw new Error('caps and route expected');
+      }
+
+      handles.push(
+        waterCap.cutter,
+        waterCap.clearance,
+        roadCap.cutter,
+        roadCap.clearance,
+        footprint,
+      );
+
+      const routeCutter = Keep(
+        BuildSurfaceCutter(footprint, sampler, {
+          bottomOffsetMm: -0.6,
+          topOffsetMm: 0.6,
+          cellMm: 1,
+        }),
+      );
+      const parts = AssembleParts(
+        wasm,
+        body,
+        [
+          { role: 'water', ...waterCap },
+          { role: 'roads', ...roadCap },
+          { role: 'route', cutter: routeCutter },
+        ],
+        outline,
+      );
+
+      parts.forEach((part) => Keep(part.solid));
+
+      const [bodyPart, waterPart, roadPart, routePart] = parts.map(
+        (part) => part.solid,
+      );
+
+      expect(bodyPart.genus()).toBe(0);
+
+      for (const part of parts) {
+        expect(part.solid.status()).toBe('NoError');
+      }
+
+      // Tops sit at their level (body simplify moves the surface by up to 0.02 mm)
+      expect(waterPart.boundingBox().max[2]).toBeCloseTo(
+        HighestIn(-50, -50, -10, 50) - 0.2,
+        1,
+      );
+      expect(roadPart.boundingBox().max[2]).toBeCloseTo(
+        HighestIn(-50, 20, 50, 21.2) - 0.1,
+        1,
+      );
+
+      // About 1 mm thick: the road takes a strip of the water, the route a little more
+      expect(waterPart.volume() / water.area()).toBeGreaterThan(0.93);
+      expect(waterPart.volume() / water.area()).toBeLessThan(1.02);
+      expect(roadPart.volume() / road.area()).toBeGreaterThan(0.85);
+      expect(roadPart.volume() / road.area()).toBeLessThan(1.02);
+
+      // The ribbon still stands 0.6 mm above the unrecessed surface
+      expect(routePart.boundingBox().max[2]).toBeGreaterThan(
+        HighestIn(-40, -30, 40, 30) + 0.5,
+      );
+
+      const rounded = parts.map((part) => Keep(Rounded3mf(wasm, part.solid)));
+
+      for (let first = 0; first < rounded.length; first++) {
+        for (let second = first + 1; second < rounded.length; second++) {
+          const overlap = Keep(rounded[first].intersect(rounded[second]));
+
+          expect(Math.abs(overlap.volume())).toBeLessThan(1e-12);
+        }
+      }
+
+      expect(bodyPart.minGap(waterPart, 0.1)).toBeGreaterThan(0.0002);
+      expect(waterPart.minGap(roadPart, 0.1)).toBeGreaterThan(0.0002);
+    } finally {
+      for (const handle of handles) {
+        handle.delete();
+      }
+    }
+  }, 30_000);
 
   it('returns null for a region outside the body', () => {
     const sampler = HillSampler();

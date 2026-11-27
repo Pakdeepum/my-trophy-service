@@ -144,18 +144,18 @@ describe('ApplyProjectChanges', () => {
 });
 
 describe('route width', () => {
-  it('merges the width, keeps the height and does not refit the area', () => {
+  it('merges the width and does not refit the area', () => {
     const project = Project();
     const changed = Apply(project, {
       route: { widthMm: 0.30000000000000004 + 0.1 },
     });
 
-    expect(changed.route).toEqual({ widthMm: 0.4, heightMm: 0.8 });
+    expect(changed.route).toEqual({ widthMm: 0.4 });
     expect(changed.area).toBe(project.area);
   });
 
   it('starts new projects at 0.8 mm', () => {
-    expect(Project().route).toEqual({ widthMm: 0.8, heightMm: 0.8 });
+    expect(Project().route).toEqual({ widthMm: 0.8 });
   });
 });
 
@@ -377,5 +377,13 @@ describe('WithProjectDefaults', () => {
     );
     expect(project.colors.filaments.water).toBe(defaults.water);
     expect(project.colors.filaments.route).toBe(defaults.route);
+  });
+
+  it('drops the stored route height of old rows', () => {
+    const row = { ...Project(), route: { widthMm: 1.2, heightMm: 0.8 } };
+
+    expect(WithProjectDefaults(row as never, catalog).route).toEqual({
+      widthMm: 1.2,
+    });
   });
 });

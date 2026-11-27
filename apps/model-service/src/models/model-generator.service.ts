@@ -6,10 +6,8 @@ import {
   FilamentLabel,
   ModelDownloadName,
   ModelFilePath,
-  NeedsLandCover,
   StorageService,
   storageAreas,
-  type PlanePoint,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -34,7 +32,7 @@ import {
   type ModelProjectConfig,
   type SlotFilaments,
 } from '@app/contracts';
-import type { Manifold } from 'manifold-3d';
+import type { CrossSection, Manifold } from 'manifold-3d';
 import {
   IsBuildingLayerRef,
   ProjectBuildingsMm,
@@ -58,17 +56,21 @@ import {
   IsClassGridRef,
   ReadClassGrid,
 } from '../landcover/class-grid-reader.js';
-import { BuildCapFloor, BuildColorCap } from '../landcover/color-caps.js';
+import {
+  BuildCapFloor,
+  BuildColorCap,
+  type ColorCapOptions,
+} from '../landcover/color-caps.js';
 import {
   BuildColorLabels,
   GroupTerrainTypes,
-  bodyLabel,
   type ColorGrouping,
 } from '../landcover/color-labels.js';
 import {
   BuildLabelPolygons,
   BuildRegionSection,
 } from '../landcover/region-polygons.js';
+import { CleanLevelStrips } from '../landcover/level-strips.js';
 import { FlattenWater } from '../landcover/water-flatten.js';
 import { ManifoldService } from '../manifold/manifold.service.js';
 import { WasmScope } from '../manifold/wasm-scope.js';
@@ -100,7 +102,7 @@ import {
 
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const maxRouteHeightMm = 10;
+
 
 /**
  * Part name shown in slicers, followed by the filament label.
@@ -116,17 +118,6 @@ const partNames: Record<ModelPartRole, string> = {
   snow: 'Snow',
   roads: 'Roads',
 };
-
-/**
- * Roles of the terrain color parts (caps).
- */
-const landCoverRoles: readonly ModelPartRole[] = [
-  'water',
-  'forest',
-  'green',
-  'urban',
-  'snow',
-];
 
 /**
  * A finished part: its mesh, display color, 3MF name and the roles it prints.
@@ -175,20 +166,15 @@ function PartFilament(
 }
 
 /**
- * Data attribution written into the 3MF and the STL ZIP. The WorldCover line
- * is added only when the model has a terrain color part, the OSM line only
- * when it has a buildings or a roads part.
+ * Data attribution written into the 3MF and the STL ZIP. WorldCover is always
+ * read (water is always its own region); the OSM line is added only when the
+ * model has a buildings or a roads part.
  */
-function AttributionText(hasLandCover: boolean, hasOsm: boolean): string {
+function AttributionText(hasOsm: boolean): string {
   const lines = [
     'Elevation data: AWS Terrain Tiles (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)',
+    'Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0 (https://esa-worldcover.org)',
   ];
-
-  if (hasLandCover) {
-    lines.push(
-      'Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0 (https://esa-worldcover.org)',
-    );
-  }
 
   if (hasOsm) {
     lines.push(
@@ -220,9 +206,9 @@ export class ModelGeneratorService {
   /**
    * Build the parts, check them, merge parts that share a filament, and write
    * `models/<modelId>/`: one `<role>.stl` per part, `base.stl`, `model.3mf`
-   * and `parts.zip`. The class grid is read only when a terrain type has its own
-   * filament. Heights are smoothed first (small areas only), so every part
-   * sees the same surface. The height range for exaggeration only counts
+   * and `parts.zip`. The class grid is always read: water is always its own
+   * recessed region. Heights are smoothed first (small areas only), so every
+   * part sees the same surface. The height range for exaggeration only counts
    * terrain inside the outline (after water is flattened).
    */
   async Generate(payload: GenerateModelPayload): Promise<GenerateModelResult> {
@@ -245,13 +231,11 @@ export class ModelGeneratorService {
           ? ReadRoadLayer(this.storageService, payload.roads, project)
           : Promise.resolve([]),
       ]);
-    const classes = NeedsLandCover(project.colors)
-      ? await ReadClassGrid(
-          this.storageService,
-          gridResult,
-          grid.cols * grid.rows,
-        )
-      : null;
+    const classes = await ReadClassGrid(
+      this.storageService,
+      gridResult,
+      grid.cols * grid.rows,
+    );
     const outlineMm = BuildFrameOutlineMm(shape, sizeMm);
     const scaleMmPerMeter = sizeMm / project.area.sizeMeters;
     const cellMm = grid.cellMeters * scaleMmPerMeter;
@@ -260,22 +244,18 @@ export class ModelGeneratorService {
     const smoothingMeters = SmoothHeights(grid);
 
     // Before the height range: flat water changes the heights
-    const landCover = classes
-      ? this.PrepareLandCover(
-          grid,
-          classes,
-          project.colors.filaments,
-          cellMm,
-          modelId,
-        )
-      : null;
-    const regionPolygons = landCover
-      ? BuildLabelPolygons(
-          landCover.labels,
-          { ...grid, scaleMmPerMeter },
-          landCover.grouping.priorities,
-        )
-      : new Map<number, PlanePoint[][]>();
+    const landCover = this.PrepareLandCover(
+      grid,
+      classes,
+      project.colors.filaments,
+      cellMm,
+      modelId,
+    );
+    const regionPolygons = BuildLabelPolygons(
+      landCover.labels,
+      { ...grid, scaleMmPerMeter },
+      landCover.grouping.priorities,
+    );
     const heightRange = ComputeOutlineHeightRange(
       grid,
       outlineMm,
@@ -327,70 +307,92 @@ export class ModelGeneratorService {
         scope.Track(footprint);
       }
 
-      // Claim order sets the priority: route > buildings > roads > color caps > body
+      // Claim order sets the priority (later wins):
+      // route > roads > water > buildings > other color caps > body
+      const waterGroup = landCover.grouping.groups.find((group) =>
+        group.types.includes('water'),
+      );
+      const RegionOf = (label: number | undefined) => {
+        const polygons =
+          label === undefined ? undefined : regionPolygons.get(label);
+        const region = polygons
+          ? BuildRegionSection(wasm, polygons, outlineMm)
+          : null;
+
+        return region ? scope.Track(region) : null;
+      };
+      const flatRegions = landCover.grouping.groups
+        .filter((group) => group !== waterGroup)
+        .map((group) => ({ group, region: RegionOf(group.label) }));
+
+      // Water and roads are recessed: clean their steps against each other and the route
+      const waterInput = RegionOf(waterGroup?.label);
+      const levels = CleanLevelStrips(
+        wasm,
+        {
+          water: waterInput ? scope.Release(waterInput) : null,
+          roads:
+            roadsMm.length > 0
+              ? BuildRoadFootprint(wasm, roadsMm, outlineMm)
+              : null,
+        },
+        footprint,
+        outlineMm,
+      );
+      const waterRegion = levels.water ? scope.Track(levels.water) : null;
+      const roadRegion = levels.roads ? scope.Track(levels.roads) : null;
       const capFloor =
-        regionPolygons.size > 0 || roadsMm.length > 0
+        flatRegions.some((item) => item.region) || waterRegion || roadRegion
           ? scope.Track(BuildCapFloor(wasm, sampler, outlineMm, cellMm))
           : null;
 
-      for (const group of landCover?.grouping.groups ?? []) {
-        const polygons = regionPolygons.get(group.label);
-        const region =
-          polygons && capFloor
-            ? BuildRegionSection(wasm, polygons, outlineMm)
-            : null;
-
+      /**
+       * Claim the cap of one region (the region is freed).
+       */
+      const ClaimCap = (
+        role: ModelPartRole,
+        region: CrossSection | null,
+        options: ColorCapOptions,
+      ): void => {
         if (!region || !capFloor) {
-          continue;
+          return;
         }
 
-        scope.Track(region);
-
-        const cap = BuildColorCap(wasm, region, body, capFloor);
+        const cap = BuildColorCap(wasm, region, body, capFloor, options);
 
         scope.Free(region);
 
         if (cap) {
           claims.push({
-            role: group.types[0],
+            role,
             cutter: scope.Track(cap.cutter),
             clearance: scope.Track(cap.clearance),
           });
-          membersByRole.set(group.types[0], [...group.types]);
         }
+      };
+
+      for (const { group, region } of flatRegions) {
+        ClaimCap(group.types[0], region, {});
+        membersByRole.set(group.types[0], [...group.types]);
       }
 
-      // Roads: a flush inlay, the same top layer as a color cap
-      const roadRegion =
-        capFloor && roadsMm.length > 0
-          ? BuildRoadFootprint(wasm, roadsMm, outlineMm)
+      // Buildings give way to the route, water and roads
+      const obstacleParts = [footprint, waterRegion, roadRegion].filter(
+        (section): section is CrossSection => section !== null,
+      );
+      const obstacles =
+        obstacleParts.length > 0
+          ? scope.Track(wasm.CrossSection.union(obstacleParts))
           : null;
-
-      if (roadRegion && capFloor) {
-        scope.Track(roadRegion);
-
-        const roadCap = BuildColorCap(wasm, roadRegion, body, capFloor);
-
-        scope.Free(roadRegion);
-
-        if (roadCap) {
-          claims.push({
-            role: 'roads',
-            cutter: scope.Track(roadCap.cutter),
-            clearance: scope.Track(roadCap.clearance),
-          });
-        }
-      }
-
-      if (capFloor) {
-        scope.Free(capFloor);
-      }
-
       const buildings = BuildBuildingsCutter(wasm, buildingsMm, sampler, {
         zScale: scale.zScale,
         cellMm,
-        routeFootprint: footprint,
+        obstacles,
       });
+
+      if (obstacles) {
+        scope.Free(obstacles);
+      }
 
       if (buildings) {
         buildingCount = buildings.count;
@@ -401,13 +403,31 @@ export class ModelGeneratorService {
         });
       }
 
+      // Recessed caps also take the building volume above the body
+      const clearanceTopZ = buildings
+        ? buildings.cutter.boundingBox().max[2]
+        : undefined;
+
+      ClaimCap('water', waterRegion, {
+        levelMm: landCoverGeometry.levelMm.water,
+        clearanceTopZ,
+      });
+      ClaimCap('roads', roadRegion, {
+        levelMm: landCoverGeometry.levelMm.roads,
+        clearanceTopZ,
+      });
+
+      if (capFloor) {
+        scope.Free(capFloor);
+      }
+
       if (footprint) {
         claims.push({
           role: 'route',
           cutter: scope.Track(
             BuildSurfaceCutter(footprint, sampler, {
               bottomOffsetMm: -routeGeometry.embedMm,
-              topOffsetMm: project.route.heightMm,
+              topOffsetMm: routeGeometry.heightMm,
               cellMm,
             }),
           ),
@@ -487,7 +507,6 @@ export class ModelGeneratorService {
     const hasRoute = HasMember(['route']);
     const hasBuildings = HasMember(['buildings']);
     const hasRoads = HasMember(['roads']);
-    const hasLandCover = HasMember(landCoverRoles);
 
     if (!hasRoute) {
       this.logger.warn(`Model ${modelId}: route left no printable part`);
@@ -504,7 +523,7 @@ export class ModelGeneratorService {
       modelId,
       builtParts,
       base,
-      AttributionText(hasLandCover, hasBuildings || hasRoads),
+      AttributionText(hasBuildings || hasRoads),
     );
     const bodyBox = builtParts[0].mesh.boundingBox;
     const minZ = Math.min(
@@ -557,8 +576,8 @@ export class ModelGeneratorService {
   /**
    * Color labels of the grid nodes: terrain types grouped by filament, no
    * data resolved, then cleaned so every patch can print. Water patches that
-   * are nearly level are flattened in `grid.heights` (only when water has its
-   * own filament).
+   * are nearly level are flattened in `grid.heights` (water is always its own
+   * group, so lakes print flat in every model).
    */
   private PrepareLandCover(
     grid: HeightGrid,
@@ -578,16 +597,12 @@ export class ModelGeneratorService {
       OpeningSize(cellMm),
       MinPatchNodes(cellMm),
     );
-    const waterLabel = grouping.labelByType.water;
-    const flattened =
-      waterLabel === bodyLabel
-        ? 0
-        : FlattenWater(
-            grid.heights,
-            { ...layout, labels },
-            waterLabel,
-            landCoverGeometry.waterFlatRangeM,
-          );
+    const flattened = FlattenWater(
+      grid.heights,
+      { ...layout, labels },
+      grouping.labelByType.water,
+      landCoverGeometry.waterFlatRangeM,
+    );
 
     this.logger.log(
       `Model ${modelId}: ${grouping.groups.length} color groups, ${flattened} water patches flattened`,
@@ -741,8 +756,7 @@ export class ModelGeneratorService {
   /**
    * Reject payloads that cannot be built. Throws INVALID_PAYLOAD, or
    * TOO_MANY_COLORS when the print needs more colors than the project allows.
-   * When a terrain type has its own filament, the grid must carry its class
-   * grid.
+   * The grid must always carry its class grid (water is always a region).
    */
   private ValidatePayload(payload: GenerateModelPayload): void {
     const project = payload?.project;
@@ -790,9 +804,8 @@ export class ModelGeneratorService {
         projectSettingLimits.minRouteWidthMm,
         projectSettingLimits.maxRouteWidthMm,
       ) &&
-      InRange(project.route?.heightMm, 0.1, maxRouteHeightMm) &&
       colorsValid &&
-      (!NeedsLandCover(colors) || IsClassGridRef(payload.grid)) &&
+      IsClassGridRef(payload.grid) &&
       buildingsValid &&
       roadsValid &&
       IsRouteFileRef(payload.route);

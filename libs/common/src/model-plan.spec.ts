@@ -24,7 +24,7 @@ const terrain: ProjectTerrainSettings = {
   minThicknessMm: 5.5,
   cellMm: 0.4,
 };
-const route: ProjectRouteSettings = { widthMm: 1.2, heightMm: 0.8 };
+const route: ProjectRouteSettings = { widthMm: 1.2 };
 
 /**
  * A test PLA filament.
@@ -135,12 +135,9 @@ describe('ComputeModelConfigHash', () => {
     expect(other).not.toBe(first);
   });
 
-  it('changes with route settings and printed filaments', () => {
+  it('changes with the route width and printed filaments', () => {
     const first = ComputeModelConfigHash(project);
 
-    expect(
-      ComputeModelConfigHash({ ...project, route: { ...route, heightMm: 1 } }),
-    ).not.toBe(first);
     expect(
       ComputeModelConfigHash({ ...project, route: { ...route, widthMm: 0.4 } }),
     ).not.toBe(first);

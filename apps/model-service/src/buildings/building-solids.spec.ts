@@ -67,12 +67,12 @@ describe('BuildBuildingsCutter', () => {
     buildings: BuildingMm[],
     sampler: SurfaceSampler,
     zScale: number,
-    routeFootprint: CrossSection | null = null,
+    obstacles: CrossSection | null = null,
   ): { cutter: Manifold; pocket: Manifold; count: number } | null {
     const result = BuildBuildingsCutter(wasm, buildings, sampler, {
       zScale,
       cellMm: 0.5,
-      routeFootprint,
+      obstacles,
     });
 
     if (result) {

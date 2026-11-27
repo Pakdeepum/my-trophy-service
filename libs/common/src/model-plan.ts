@@ -24,8 +24,11 @@ import { PrintSlots } from './print-colors.js';
  * 9: OSM major roads part.
  * 10: magnet holes, 7.2 mm minimum thickness, separate base in 3MF and ZIP.
  * 11: height smoothing for small areas, noise cap on auto exaggeration.
+ * 12: water and roads recessed (-0.2 / -0.1 mm) and winning over buildings,
+ *     water always its own region, 0.6 mm route ribbon, 7.4 mm minimum
+ *     thickness.
  */
-export const modelPipelineVersion = 11;
+export const modelPipelineVersion = 12;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -89,7 +92,7 @@ export function ComputeModelConfigHash(project: {
       terrain.minThicknessMm,
       terrain.cellMm,
     ],
-    route: [route.widthMm, route.heightMm],
+    route: [route.widthMm],
     buildings: [buildings.enabled],
     roads: [roads.enabled],
     material: colors.material,

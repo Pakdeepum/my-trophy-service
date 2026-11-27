@@ -58,7 +58,7 @@ The following endpoints exist; the rest come in later phases:
 - `roads.enabled` (boolean).
 - project-service checks the ids against the catalog and the color limit (`INVALID_PAYLOAD`, `TOO_MANY_COLORS`).
 
-**Generation:** `terrain.buildGrid` gets `withLandCover: NeedsLandCover(project.colors)`, so the class grid is built only when some terrain type has its own filament. While `project.roads.enabled`, `terrain.buildRoads` runs in parallel with the grid, the route file and the buildings, with `withBuildings: project.buildings.enabled` (with buildings on, the roads come from the same Overpass answer). Its ref goes into `model.generate` as `roads` (null when off), plus `project.roads` and `project.palette`. The roads call gets the time left before the 120 s deadline.
+**Generation:** `terrain.buildGrid` always gets `withLandCover: true`: water is always its own recessed region, so every model needs the class grid. While `project.roads.enabled`, `terrain.buildRoads` runs in parallel with the grid, the route file and the buildings, with `withBuildings: project.buildings.enabled` (with buildings on, the roads come from the same Overpass answer). Its ref goes into `model.generate` as `roads` (null when off), plus `project.roads` and `project.palette`. The roads call gets the time left before the 120 s deadline.
 
 **Errors:** `TOO_MANY_COLORS` is 400. `LANDCOVER_UNAVAILABLE` and `ROADS_UNAVAILABLE` are 502.
 

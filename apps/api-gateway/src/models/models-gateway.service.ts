@@ -11,7 +11,6 @@ import { ClientProxy } from '@nestjs/microservices';
 import {
   FrameExtentMeters,
   ModelDownloadName,
-  NeedsLandCover,
   ParseModelFileName,
   PlanGridResolution,
   StorageService,
@@ -168,7 +167,8 @@ export class ModelsGatewayService {
           widthMeters: extent.widthMeters,
           heightMeters: extent.heightMeters,
           cellMeters: resolution.cellMeters,
-          withLandCover: NeedsLandCover(project.colors),
+          // Water is always its own recessed region, so the class grid is always needed
+          withLandCover: true,
         },
         this.Remaining(deadline),
       ),

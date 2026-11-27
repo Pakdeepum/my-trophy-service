@@ -230,8 +230,8 @@ describe('ProjectsService', () => {
       changes: { route: { widthMm: 0.5 } },
     });
 
-    expect(updated.route).toEqual({ widthMm: 0.5, heightMm: 0.8 });
-    expect(projects.rows[0].route).toEqual({ widthMm: 0.5, heightMm: 0.8 });
+    expect(updated.route).toEqual({ widthMm: 0.5 });
+    expect(projects.rows[0].route).toEqual({ widthMm: 0.5 });
   });
 
   it('fills buildings defaults for old rows and saves the toggle', async () => {

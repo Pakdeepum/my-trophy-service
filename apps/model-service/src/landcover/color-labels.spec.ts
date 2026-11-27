@@ -40,12 +40,27 @@ describe('GroupTerrainTypes', () => {
     expect(priorities).toEqual([-1, 5, 2, 4]);
   });
 
-  it('makes no group when every type prints with the terrain filament', () => {
+  it('keeps water as its own group when every type prints with the terrain filament', () => {
     const same = Object.fromEntries(
       terrainTypes.map((type) => [type, 'beige']),
     ) as Record<(typeof terrainTypes)[number], string>;
+    const { groups, labelByType } = GroupTerrainTypes({ ...filaments, ...same });
 
-    expect(GroupTerrainTypes({ ...filaments, ...same }).groups).toEqual([]);
+    expect(groups.map((group) => [group.label, group.types])).toEqual([
+      [1, ['water']],
+    ]);
+    expect(labelByType.forest).toBe(bodyLabel);
+    expect(labelByType.water).toBe(1);
+  });
+
+  it('never puts another type into the water group, even with the same filament', () => {
+    const { groups } = GroupTerrainTypes({ ...filaments, snow: 'blue' });
+
+    expect(groups.map((group) => [group.filamentId, group.types])).toEqual([
+      ['blue', ['water']],
+      ['green', ['forest', 'green']],
+      ['blue', ['snow']],
+    ]);
   });
 });
 

@@ -71,6 +71,40 @@ export function DropSlivers(
 }
 
 /**
+ * Keep only the largest piece of a part. The body must be one piece: on very
+ * steep slopes its own tessellation can rise above the route ribbon's top,
+ * and the claims then cut small fragments loose from it. Returns the cleaned
+ * part (a new manifold tracked by `scope`, or the same one when it is one
+ * piece). A replaced `solid` is freed if `scope` tracks it.
+ */
+export function KeepLargestPiece(
+  wasm: ManifoldToplevel,
+  scope: WasmScope,
+  solid: Manifold,
+): Manifold {
+  const pieces = solid.decompose().map((piece) => scope.Track(piece));
+
+  if (pieces.length <= 1) {
+    pieces.forEach((piece) => scope.Free(piece));
+
+    return solid;
+  }
+
+  const largest = pieces.reduce((best, piece) =>
+    piece.volume() > best.volume() ? piece : best,
+  );
+
+  pieces.forEach((piece) => {
+    if (piece !== largest) {
+      scope.Free(piece);
+    }
+  });
+  scope.Free(solid);
+
+  return largest;
+}
+
+/**
  * How far below the copies go, in gaps. A sloped floor needs the copies moved
  * sideways to also drop by (1 + slope) gaps to cover its downhill bottom
  * edge; 5 covers slopes up to 4:1 (76 degrees).
@@ -118,7 +152,8 @@ export function BuildClearance(
  * cutter trimmed flush to the outline, and every part before it gives up the
  * claim's clearance (the cutter grown by `partGapMm`). The hairline gap keeps
  * the parts disjoint after export rounding (touching faces would overlap).
- * A claim whose part is empty is skipped. Sliver pieces are dropped at the end.
+ * A claim whose part is empty is skipped. Sliver pieces are dropped at the
+ * end; the body keeps only its largest piece.
  * Takes ownership of `body`. Does not delete the cutters or clearances.
  */
 export function AssembleParts(
@@ -182,7 +217,10 @@ export function AssembleParts(
     }
 
     for (const part of parts) {
-      part.solid = DropSlivers(wasm, scope, part.solid);
+      part.solid =
+        part.role === 'body'
+          ? KeepLargestPiece(wasm, scope, part.solid)
+          : DropSlivers(wasm, scope, part.solid);
     }
 
     return parts.map((part) => ({

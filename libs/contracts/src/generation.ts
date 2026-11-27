@@ -8,8 +8,8 @@ export const generationLimits = {
   maxTiles: 64,
   maxTriangles: 1_000_000,
   // Solid under the lowest point: a magnet hole (5.2) + its roof (1) + the
-  // deepest cut from the top, a color cap or road inlay (1)
-  minThicknessMm: 7.2,
+  // deepest cut from the top: a water cap (1) recessed 0.2 below the surface
+  minThicknessMm: 7.4,
   simplifyToleranceMm: 0.02,
   maxTileZoom: 15,
   maxAutoExaggeration: 10,
@@ -27,7 +27,11 @@ export const generationLimits = {
 /**
  * Route ribbon geometry.
  * - `simplifyMm`: Douglas-Peucker tolerance on the model, mm.
- * - `embedMm`: how deep the ribbon sits below the terrain surface.
+ * - `heightMm`: how far the ribbon stands above the terrain surface (not a
+ *   project setting). It stays at this height over recessed water and roads.
+ * - `embedMm`: how deep the ribbon sits below the terrain surface. 0.6 keeps
+ *   its bottom at least 0.4 mm away from every cap top and floor (0, -0.1,
+ *   -0.2, -1.0, -1.1, -1.2 mm).
  * - `circleSegments`: segments of each round cap and offset corner.
  * - `edgeOvershootMm`: the ribbon is built this far past the outline, then trimmed flush.
  * - `minStepMm`: consecutive points closer than this are dropped.
@@ -37,6 +41,7 @@ export const generationLimits = {
  */
 export const routeGeometry = {
   simplifyMm: 0.2,
+  heightMm: 0.6,
   embedMm: 0.6,
   circleSegments: 16,
   edgeOvershootMm: 0.1,
@@ -155,7 +160,15 @@ export const roadLimits = {
  *   span at most this is set to its 10th percentile, so lakes print flat.
  * - `regionSimplifyMm`: tolerance of the 2D region outlines.
  * - `capLiftGaps`: the cap floor sits this many part gaps above the pocket
- *   floor in the body, so they stay apart on steep slopes too.
+ *   floor in the body, so they stay apart on steep slopes too (the distance
+ *   across a slope s is 20 / sqrt(1 + s²) gaps: at least one gap up to 19:1).
+ * - `levelMm`: recessed caps sit this far below the terrain surface, so the
+ *   print steps water < roads < terrain (a road over water reads like a
+ *   bridge). The other caps are flush. Caps keep `capDepthMm` thickness below
+ *   their level.
+ * - `routeInsetMm`: water and roads are cut back from the route footprint
+ *   shrunk by this much, so their pocket walls stay under the ribbon and
+ *   never coincide with the route's.
  */
 export const landCoverGeometry = {
   capDepthMm: 1,
@@ -163,7 +176,12 @@ export const landCoverGeometry = {
   minWidthMm: 0.8,
   waterFlatRangeM: 10,
   regionSimplifyMm: 0.01,
-  capLiftGaps: 5,
+  capLiftGaps: 20,
+  levelMm: {
+    water: -0.2,
+    roads: -0.1,
+  },
+  routeInsetMm: 0.05,
 } as const;
 
 /**
