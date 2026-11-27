@@ -16,7 +16,8 @@ import {
   BuildRouteFootprint,
   RouteCleanupRadii,
 } from '../route/route-footprint.js';
-import { AssembleParts } from './part-assembler.js';
+import { WasmScope } from '../manifold/wasm-scope.js';
+import { AssembleParts, DropSlivers } from './part-assembler.js';
 
 /**
  * 101 x 101 grid over 1000 m with a smooth hill (200 m to 300 m).
@@ -68,6 +69,38 @@ function HillSampler(): SurfaceSampler {
         minThicknessMm: 5.5,
         cellMm: 1,
       },
+    }),
+  );
+}
+
+/**
+ * Copy of a solid with coordinates rounded like an export: 4 decimals (3MF)
+ * or float32 (STL). The caller must delete it.
+ */
+function ExportRounded(
+  wasm: ManifoldToplevel,
+  solid: Manifold,
+  mode: '3mf' | 'stl',
+): Manifold {
+  const mesh = solid.getMesh();
+  const positions = new Float32Array(mesh.numVert * 3);
+  const rounded: number[] = [];
+
+  for (let vertex = 0; vertex < mesh.numVert; vertex++) {
+    for (let axis = 0; axis < 3; axis++) {
+      const value = mesh.vertProperties[vertex * mesh.numProp + axis];
+
+      rounded.push(mode === 'stl' ? value : Math.round(value * 1e4) / 1e4);
+    }
+  }
+
+  positions.set(rounded);
+
+  return new wasm.Manifold(
+    new wasm.Mesh({
+      numProp: 3,
+      vertProperties: positions,
+      triVerts: new Uint32Array(mesh.triVerts),
     }),
   );
 }
@@ -276,12 +309,26 @@ describe('AssembleParts', () => {
       expect(ribbon.status()).toBe('NoError');
       expect(IsClosed(body)).toBe(true);
       expect(IsClosed(ribbon)).toBe(true);
-      expect(overlap.volume()).toBeLessThan(1e-3);
-      expect(body.minGap(ribbon, 0.1)).toBeLessThan(1e-6);
+      expect(Math.abs(overlap.volume())).toBeLessThan(1e-12);
+
+      // Hairline gap everywhere, edges included: well above the 3MF rounding
+      // error (under 0.0001 mm), at most a few gaps
+      expect(body.minGap(ribbon, 0.1)).toBeGreaterThan(0.0002);
+      expect(body.minGap(ribbon, 0.1)).toBeLessThan(0.002);
 
       // Booleans clean up the body surface next to the groove within the
-      // 0.02 mm tolerance, so a tiny volume differs from the reference
-      expect(voids.volume()).toBeLessThan(0.5);
+      // 0.02 mm tolerance; the gap adds about 0.005 mm under the ribbon
+      expect(voids.volume()).toBeLessThan(2.5);
+
+      // Still disjoint after export rounding (3MF 4 decimals, STL float32)
+      for (const mode of ['3mf', 'stl'] as const) {
+        const roundedBody = ExportRounded(wasm, body, mode);
+        const roundedRibbon = ExportRounded(wasm, ribbon, mode);
+        const roundedOverlap = roundedBody.intersect(roundedRibbon);
+
+        handles.push(roundedBody, roundedRibbon, roundedOverlap);
+        expect(Math.abs(roundedOverlap.volume())).toBeLessThan(1e-12);
+      }
       expect(routeBox.min[0]).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-4);
       // The ribbon top is 0.8 mm above the surface at its inner (uphill) edge
       expect(routeBox.max[2]).toBeCloseTo(sampler(19.4, 0) + 0.8, 1);
@@ -356,7 +403,11 @@ describe('AssembleParts', () => {
         wasm,
         BuildTerrainManifold(wasm, sampler, outline, 1),
         [
-          { role: 'buildings', cutter: buildings.cutter },
+          {
+            role: 'buildings',
+            cutter: buildings.cutter,
+            clearance: buildings.pocket,
+          },
           { role: 'route', cutter: routeCutter },
         ],
         outline,
@@ -364,6 +415,7 @@ describe('AssembleParts', () => {
       const handles: Array<{ delete(): void }> = [
         footprint,
         buildings.cutter,
+        buildings.pocket,
         routeCutter,
         reference,
         ...parts.map((part) => part.solid),
@@ -393,11 +445,29 @@ describe('AssembleParts', () => {
         }
 
         for (const overlap of pairs) {
-          expect(overlap.volume()).toBeLessThan(1e-3);
+          expect(Math.abs(overlap.volume())).toBeLessThan(1e-12);
         }
 
-        expect(voids.volume()).toBeLessThan(0.5);
+        expect(voids.volume()).toBeLessThan(2.5);
         expect(buildings.count).toBe(2);
+
+        // The hairline gaps keep every pair apart after export rounding
+        for (const mode of ['3mf', 'stl'] as const) {
+          const rounded = [body, houses, ribbon].map((solid) =>
+            ExportRounded(wasm, solid, mode),
+          );
+          const overlaps = [
+            rounded[0].intersect(rounded[1]),
+            rounded[0].intersect(rounded[2]),
+            rounded[1].intersect(rounded[2]),
+          ];
+
+          handles.push(...rounded, ...overlaps);
+
+          for (const overlap of overlaps) {
+            expect(Math.abs(overlap.volume())).toBeLessThan(1e-12);
+          }
+        }
       } finally {
         for (const handle of handles) {
           handle.delete();
@@ -438,7 +508,13 @@ describe('AssembleParts', () => {
     const parts = AssembleParts(
       wasm,
       body,
-      [{ role: 'buildings', cutter: buildings.cutter }],
+      [
+        {
+          role: 'buildings',
+          cutter: buildings.cutter,
+          clearance: buildings.pocket,
+        },
+      ],
       outline,
     );
 
@@ -448,7 +524,34 @@ describe('AssembleParts', () => {
       expect(parts[1].solid.boundingBox().max[2]).toBeCloseTo(cutterTop, 6);
     } finally {
       buildings.cutter.delete();
+      buildings.pocket.delete();
       parts.forEach((part) => part.solid.delete());
+    }
+  });
+
+  it('drops sliver pieces and keeps real ones', () => {
+    const scope = new WasmScope();
+
+    try {
+      const big = scope.Track(wasm.Manifold.cube([10, 10, 10]));
+      const small = scope.Track(
+        wasm.Manifold.cube([1, 1, 1]).translate(20, 0, 0),
+      );
+      const sliver = scope.Track(
+        wasm.Manifold.cube([0.01, 0.01, 0.001]).translate(-5, 0, 0),
+      );
+      const solid = scope.Track(wasm.Manifold.compose([big, small, sliver]));
+      const cleaned = DropSlivers(wasm, scope, solid);
+      const pieces = cleaned.decompose().map((piece) => scope.Track(piece));
+
+      expect(pieces.length).toBe(2);
+      expect(cleaned.volume()).toBeCloseTo(1001, 6);
+
+      const single = scope.Track(wasm.Manifold.cube([1, 1, 1]));
+
+      expect(DropSlivers(wasm, scope, single)).toBe(single);
+    } finally {
+      scope.Dispose();
     }
   });
 

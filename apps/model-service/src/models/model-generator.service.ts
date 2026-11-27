@@ -225,7 +225,11 @@ export class ModelGeneratorService {
 
       if (buildings) {
         buildingCount = buildings.count;
-        claims.push({ role: 'buildings', cutter: scope.Track(buildings.cutter) });
+        claims.push({
+          role: 'buildings',
+          cutter: scope.Track(buildings.cutter),
+          clearance: scope.Track(buildings.pocket),
+        });
       }
 
       if (footprint) {

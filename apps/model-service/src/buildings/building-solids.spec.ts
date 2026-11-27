@@ -68,7 +68,7 @@ describe('BuildBuildingsCutter', () => {
     sampler: SurfaceSampler,
     zScale: number,
     routeFootprint: CrossSection | null = null,
-  ): { cutter: Manifold; count: number } | null {
+  ): { cutter: Manifold; pocket: Manifold; count: number } | null {
     const result = BuildBuildingsCutter(wasm, buildings, sampler, {
       zScale,
       cellMm: 0.5,
@@ -76,11 +76,33 @@ describe('BuildBuildingsCutter', () => {
     });
 
     if (result) {
-      handles.push(result.cutter);
+      handles.push(result.cutter, result.pocket);
     }
 
     return result;
   }
+
+  it('makes the pocket 0.001 mm larger on the walls and the floor', () => {
+    const result = Build([Building([Rect(-5, -5, 5, 5)], 20)], flat, 0.5);
+
+    if (!result) {
+      throw new Error('cutter expected');
+    }
+
+    const outside = result.cutter.subtract(result.pocket);
+    const pocketBox = result.pocket.boundingBox();
+
+    handles.push(outside);
+    expect(outside.volume()).toBeLessThan(1e-9);
+    expect(pocketBox.min[0]).toBeCloseTo(-5.001, 9);
+    expect(pocketBox.min[2]).toBeCloseTo(9.399, 9);
+    expect(pocketBox.max[2]).toBeCloseTo(20, 9);
+    // Walls: perimeter 40 x height 10.601 x gap; floor: 100 x gap (plus corners)
+    expect(result.pocket.volume() - result.cutter.volume()).toBeCloseTo(
+      (40 * 10.601 + 100) * 0.001,
+      4,
+    );
+  });
 
   it('extrudes from below the lowest ground to ground + height x zScale', () => {
     const result = Build([Building([Rect(-5, -5, 5, 5)], 20)], flat, 0.5);

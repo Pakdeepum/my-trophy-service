@@ -15,6 +15,11 @@ export const generationLimits = {
   // Two 0.4 mm nozzle widths: gaps narrower than this are filled, and it caps
   // the size of edge pieces the route cleanup removes. Not the route width.
   minFeatureMm: 0.8,
+
+  // Hairline gap between parts. Export rounds coordinates (3MF 4 decimals,
+  // STL float32), so faces that touch exactly would overlap after export;
+  // the gap keeps parts disjoint and is far below print resolution.
+  partGapMm: 0.001,
 } as const;
 
 /**

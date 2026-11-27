@@ -32,11 +32,13 @@ export interface BuildingsCutterOptions {
 }
 
 /**
- * The buildings cutter and how many buildings were extruded.
- * The caller must delete `cutter`.
+ * The buildings part shape (`cutter`), the pocket the body gives up (the same
+ * shape grown by `partGapMm` on the walls and the floor), and how many
+ * buildings were extruded. The caller must delete `cutter` and `pocket`.
  */
 export interface BuildingsCutter {
   cutter: Manifold;
+  pocket: Manifold;
   count: number;
 }
 
@@ -150,7 +152,9 @@ function ClearRoute(
  * - roof: ground + height x zScale (clamped to `maxPrintHeightMm`), and at
  *   least `minRoofClearanceMm` above the highest ground under it
  * The prisms are unioned, then cleared from the route footprint so the route
- * stays visible. Returns a live manifold the caller must delete.
+ * stays visible. The pocket is the same shape grown by `partGapMm` on the
+ * walls and the floor (exact, from 2D offsets), so the body never touches the
+ * buildings. Returns live manifolds the caller must delete.
  */
 export function BuildBuildingsCutter(
   wasm: ManifoldToplevel,
@@ -163,10 +167,35 @@ export function BuildBuildingsCutter(
   }
 
   const scope = new WasmScope();
+  const gap = generationLimits.partGapMm;
+
+  /**
+   * Prism of a section from `baseZ` to `roofZ` (the extrusion is freed).
+   */
+  const Prism = (section: CrossSection, baseZ: number, roofZ: number) => {
+    const extruded = scope.Track(section.extrude(roofZ - baseZ));
+    const prism = scope.Track(extruded.translate(0, 0, baseZ));
+
+    scope.Free(extruded);
+
+    return prism;
+  };
+
+  /**
+   * Union of prisms (the prisms are freed).
+   */
+  const Union = (prisms: Manifold[]) => {
+    const union = scope.Track(wasm.Manifold.union(prisms));
+
+    prisms.forEach((prism) => scope.Free(prism));
+
+    return union;
+  };
 
   try {
     const sections: CrossSection[] = [];
     const prisms: Manifold[] = [];
+    const pocketPrisms: Manifold[] = [];
     let bottomZ = Infinity;
     let topZ = -Infinity;
 
@@ -187,12 +216,13 @@ export function BuildBuildingsCutter(
         ground.min + heightMm,
         ground.max + buildingGeometry.minRoofClearanceMm,
       );
-      const extruded = scope.Track(section.extrude(roofZ - baseZ));
+      const grown = scope.Track(section.offset(gap, 'Miter', 2));
 
-      prisms.push(scope.Track(extruded.translate(0, 0, baseZ)));
-      scope.Free(extruded);
+      prisms.push(Prism(section, baseZ, roofZ));
+      pocketPrisms.push(Prism(grown, baseZ - gap, roofZ));
+      scope.Free(grown);
       sections.push(section);
-      bottomZ = Math.min(bottomZ, baseZ);
+      bottomZ = Math.min(bottomZ, baseZ - gap);
       topZ = Math.max(topZ, roofZ);
     }
 
@@ -200,11 +230,8 @@ export function BuildBuildingsCutter(
       return null;
     }
 
-    let cutter = scope.Track(wasm.Manifold.union(prisms));
-
-    for (const prism of prisms) {
-      scope.Free(prism);
-    }
+    let cutter = Union(prisms);
+    let pocket = Union(pocketPrisms);
 
     // Keep the route visible: no building over the ribbon
     if (options.routeFootprint) {
@@ -214,26 +241,41 @@ export function BuildBuildingsCutter(
         return null;
       }
 
-      const column = scope.Track(allowed.extrude(topZ - bottomZ + 2));
-      const allowedPrism = scope.Track(column.translate(0, 0, bottomZ - 1));
+      const allowedGrown = scope.Track(allowed.offset(gap, 'Miter', 2));
+      const columnBottom = bottomZ - 1;
+      const columnTop = topZ + 1;
 
-      cutter = scope.Track(cutter.intersect(allowedPrism));
+      cutter = scope.Track(
+        cutter.intersect(Prism(allowed, columnBottom, columnTop)),
+      );
+      pocket = scope.Track(
+        pocket.intersect(Prism(allowedGrown, columnBottom, columnTop)),
+      );
     }
 
-    const status = cutter.status();
+    for (const [name, solid] of [
+      ['cutter', cutter],
+      ['pocket', pocket],
+    ] as const) {
+      const status = solid.status();
 
-    if (status !== 'NoError') {
-      throw CreateRpcError(
-        apiErrorCodes.modelFailed,
-        `Buildings cutter is not a valid manifold (${status})`,
-      );
+      if (status !== 'NoError') {
+        throw CreateRpcError(
+          apiErrorCodes.modelFailed,
+          `Buildings ${name} is not a valid manifold (${status})`,
+        );
+      }
     }
 
     if (cutter.isEmpty()) {
       return null;
     }
 
-    return { cutter: scope.Release(cutter), count: prisms.length };
+    return {
+      cutter: scope.Release(cutter),
+      pocket: scope.Release(pocket),
+      count: prisms.length,
+    };
   } finally {
     scope.Dispose();
   }

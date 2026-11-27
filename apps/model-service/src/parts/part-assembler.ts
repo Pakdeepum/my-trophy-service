@@ -1,14 +1,17 @@
 import type { PlanePoint } from '@app/common';
-import type { ModelPartRole } from '@app/contracts';
+import { generationLimits, type ModelPartRole } from '@app/contracts';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import { WasmScope } from '../manifold/wasm-scope.js';
 
 /**
  * A part that claims the volume of a cutter (e.g. the route ribbon).
+ * `clearance` is what earlier parts give up: the cutter grown by `partGapMm`.
+ * When missing, it is built with `BuildClearance`.
  */
 export interface PartClaim {
   role: ModelPartRole;
   cutter: Manifold;
+  clearance?: Manifold;
 }
 
 /**
@@ -22,11 +25,101 @@ export interface AssembledPart {
 const tallMarginMm = 5;
 
 /**
- * Split the model into disjoint parts that share faces.
+ * Pieces of a part smaller than this are dropped. Where two clearances almost
+ * meet, booleans can leave sub-micron slivers; the smallest printable building
+ * (0.8 x 0.8 x 0.6 mm) is far larger.
+ */
+const minPieceVolumeMm3 = 0.001;
+
+/**
+ * Drop sliver pieces from a part, keeping at least its largest piece.
+ * Returns the cleaned part (a new manifold tracked by `scope`, or the same one
+ * when nothing changed). A replaced `solid` is freed if `scope` tracks it.
+ */
+export function DropSlivers(
+  wasm: ManifoldToplevel,
+  scope: WasmScope,
+  solid: Manifold,
+): Manifold {
+  const pieces = solid.decompose().map((piece) => scope.Track(piece));
+
+  if (pieces.length <= 1) {
+    pieces.forEach((piece) => scope.Free(piece));
+
+    return solid;
+  }
+
+  const largest = pieces.reduce((best, piece) =>
+    piece.volume() > best.volume() ? piece : best,
+  );
+  const kept = pieces.filter(
+    (piece) => piece === largest || piece.volume() >= minPieceVolumeMm3,
+  );
+
+  if (kept.length === pieces.length) {
+    pieces.forEach((piece) => scope.Free(piece));
+
+    return solid;
+  }
+
+  const cleaned = scope.Track(wasm.Manifold.compose(kept));
+
+  pieces.forEach((piece) => scope.Free(piece));
+  scope.Free(solid);
+
+  return cleaned;
+}
+
+/**
+ * How far below the copies go, in gaps. A sloped floor needs the copies moved
+ * sideways to also drop by (1 + slope) gaps to cover its downhill bottom
+ * edge; 5 covers slopes up to 4:1 (76 degrees).
+ */
+const clearanceDropGaps = 5;
+
+/**
+ * A solid grown sideways and below by about `gapMm`: the union of the solid,
+ * a copy moved straight down 5 gaps and 4 copies moved diagonally (+-gap,
+ * +-gap) and down 5 gaps. A diagonal copy moves any vertical wall out by at
+ * least one gap. The copies reuse the same vertices, so the gap does not
+ * depend on how the surface was meshed (fine for parts whose top is above
+ * everything else, like the route ribbon). Returns a live manifold the caller
+ * must delete.
+ */
+export function BuildClearance(
+  wasm: ManifoldToplevel,
+  solid: Manifold,
+  gapMm: number,
+): Manifold {
+  const scope = new WasmScope();
+  const drop = -clearanceDropGaps * gapMm;
+  const shifts: Array<[number, number]> = [
+    [0, 0],
+    [gapMm, gapMm],
+    [gapMm, -gapMm],
+    [-gapMm, gapMm],
+    [-gapMm, -gapMm],
+  ];
+
+  try {
+    const copies = shifts.map(([dx, dy]) =>
+      scope.Track(solid.translate(dx, dy, drop)),
+    );
+
+    return wasm.Manifold.union([solid, ...copies]);
+  } finally {
+    scope.Dispose();
+  }
+}
+
+/**
+ * Split the model into disjoint parts.
  * Claims are applied in order (later claims win): each claim's part is its
- * cutter trimmed flush to the outline, and the cutter is subtracted from
- * every part before it. A claim whose part is empty is skipped.
- * Takes ownership of `body`. Does not delete the cutters.
+ * cutter trimmed flush to the outline, and every part before it gives up the
+ * claim's clearance (the cutter grown by `partGapMm`). The hairline gap keeps
+ * the parts disjoint after export rounding (touching faces would overlap).
+ * A claim whose part is empty is skipped. Sliver pieces are dropped at the end.
+ * Takes ownership of `body`. Does not delete the cutters or clearances.
  */
 export function AssembleParts(
   wasm: ManifoldToplevel,
@@ -47,9 +140,12 @@ export function AssembleParts(
 
     // The trim prism must cover the body and every cutter (buildings can rise
     // far above the body), or a claim would be cut off silently
-    const boxes = [body, ...claims.map((claim) => claim.cutter)].map((solid) =>
-      solid.boundingBox(),
-    );
+    const boxes = [
+      body,
+      ...claims.flatMap((claim) =>
+        claim.clearance ? [claim.cutter, claim.clearance] : [claim.cutter],
+      ),
+    ].map((solid) => solid.boundingBox());
     const bottomZ = Math.min(...boxes.map((box) => box.min[2]));
     const topZ = Math.max(...boxes.map((box) => box.max[2]));
     const height = topZ - bottomZ + 2 * tallMarginMm;
@@ -67,15 +163,26 @@ export function AssembleParts(
         continue;
       }
 
-      // Earlier parts give up the claimed volume
+      const clearance =
+        claim.clearance ??
+        scope.Track(
+          BuildClearance(wasm, claim.cutter, generationLimits.partGapMm),
+        );
+
+      // Earlier parts give up the claimed volume plus the hairline gap
       for (const part of parts) {
-        const remaining = scope.Track(part.solid.subtract(claim.cutter));
+        const remaining = scope.Track(part.solid.subtract(clearance));
 
         scope.Free(part.solid);
         part.solid = remaining;
       }
 
+      scope.Free(clearance);
       parts.push({ role: claim.role, solid: claimed });
+    }
+
+    for (const part of parts) {
+      part.solid = DropSlivers(wasm, scope, part.solid);
     }
 
     return parts.map((part) => ({
