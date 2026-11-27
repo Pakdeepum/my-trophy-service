@@ -1,7 +1,10 @@
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
 import { frameShapes } from '@app/contracts';
+import { BuildBaseLayout } from '../base/base-layout.js';
+import { CheckMagnetRoof, CutMagnetHoles } from '../base/magnet-holes.js';
 import { BuildBuildingsCutter } from '../buildings/building-solids.js';
+import { BuildCapFloor, BuildColorCap } from '../landcover/color-caps.js';
 import { CountBadEdges } from '../export/mesh-check.js';
 import type { HeightGrid } from '../grid/grid-reader.js';
 import { LoadManifold } from '../manifold/manifold.service.js';
@@ -730,4 +733,101 @@ describe('narrow route widths', () => {
       }
     }
   });
+});
+
+describe('magnet holes with the color parts (P6)', () => {
+  let wasm: ManifoldToplevel;
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
+  });
+
+  it.each(frameShapes)(
+    '%s: holes stay under the roof of a color cap and the route',
+    (shape) => {
+      const scope = new WasmScope();
+
+      try {
+        const sampler = HillSampler();
+        const outline = BuildFrameOutlineMm(shape, 100);
+        const body = BuildTerrainManifold(wasm, sampler, outline, 1);
+        const floor = scope.Track(BuildCapFloor(wasm, sampler, outline, 1));
+        const region = scope.Track(
+          wasm.CrossSection.ofPolygons([
+            [
+              [-40, -40],
+              [40, -40],
+              [40, 40],
+              [-40, 40],
+            ],
+          ]),
+        );
+        const cap = BuildColorCap(wasm, region, body, floor);
+        const footprint = BuildRouteFootprint(
+          wasm,
+          [
+            [-30, 10],
+            [30, 10],
+          ],
+          outline,
+          1.2,
+        );
+
+        if (!cap || !footprint) {
+          throw new Error('cap and route expected');
+        }
+
+        scope.Track(footprint);
+
+        const parts = AssembleParts(
+          wasm,
+          body,
+          [
+            {
+              role: 'water',
+              cutter: scope.Track(cap.cutter),
+              clearance: scope.Track(cap.clearance),
+            },
+            {
+              role: 'route',
+              cutter: scope.Track(
+                BuildSurfaceCutter(footprint, sampler, {
+                  bottomOffsetMm: -0.6,
+                  topOffsetMm: 0.8,
+                  cellMm: 1,
+                }),
+              ),
+            },
+          ],
+          outline,
+        );
+
+        parts.forEach((part) => scope.Track(part.solid));
+
+        const [assembledBody, ...others] = parts;
+        const drilled = scope.Track(
+          CutMagnetHoles(
+            wasm,
+            assembledBody.solid,
+            BuildBaseLayout(shape, 100).holes,
+          ),
+        );
+
+        expect(drilled.status()).toBe('NoError');
+        expect(drilled.genus()).toBe(0);
+        expect(IsClosed(drilled)).toBe(true);
+
+        for (const part of others) {
+          expect(() => CheckMagnetRoof(part.role, part.solid)).not.toThrow();
+
+          const overlap = scope.Track(drilled.intersect(part.solid));
+
+          expect(Math.abs(overlap.volume())).toBeLessThan(1e-12);
+        }
+      } finally {
+        scope.Dispose();
+      }
+    },
+    30_000,
+  );
 });

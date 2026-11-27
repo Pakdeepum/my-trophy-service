@@ -39,6 +39,8 @@ import {
   ReadBuildingLayer,
 } from '../buildings/building-layer-reader.js';
 import { BuildBuildingsCutter } from '../buildings/building-solids.js';
+import { BuildBaseLayout } from '../base/base-layout.js';
+import { CheckMagnetRoof, CutMagnetHoles } from '../base/magnet-holes.js';
 import { CountBadEdges } from '../export/mesh-check.js';
 import { EncodeBinaryStl } from '../export/stl-writer.js';
 import { EncodeStlZip } from '../export/stl-zip.js';
@@ -407,9 +409,23 @@ export class ModelGeneratorService {
         claims,
         outlineMm,
       );
+      const holeCenters = BuildBaseLayout(shape, sizeMm).holes;
 
+      // Magnet holes go into the body's underside; every other part stays above their roof
       for (const part of assembled) {
         scope.Track(part.solid);
+
+        if (part.role === 'body') {
+          const drilled = scope.Track(
+            CutMagnetHoles(wasm, part.solid, holeCenters),
+          );
+
+          scope.Free(part.solid);
+          part.solid = drilled;
+        } else {
+          CheckMagnetRoof(part.role, part.solid);
+        }
+
         this.CheckPart(part.role, part.solid);
       }
 

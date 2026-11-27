@@ -22,9 +22,11 @@ describe('ComputeVerticalScale', () => {
 
     expect(scale.exaggeration).toBeCloseTo(2);
     expect(scale.reliefMm).toBeCloseTo(20);
-    expect(scale.heightMm).toBeCloseTo(25.5);
-    expect(TopZ(scale, 200)).toBeCloseTo(5.5);
-    expect(TopZ(scale, 300)).toBeCloseTo(25.5);
+    // A stored 5.5 mm minimum (projects from before P6) is lifted to 7.2
+    expect(scale.baseMm).toBeCloseTo(7.2);
+    expect(scale.heightMm).toBeCloseTo(27.2);
+    expect(TopZ(scale, 200)).toBeCloseTo(7.2);
+    expect(TopZ(scale, 300)).toBeCloseTo(27.2);
   });
 
   it('caps auto exaggeration at 10x for flat areas', () => {
@@ -49,7 +51,7 @@ describe('ComputeVerticalScale', () => {
     });
 
     expect(scale.exaggeration).toBe(1);
-    expect(scale.heightMm).toBeCloseTo(5.5);
+    expect(scale.heightMm).toBeCloseTo(7.2);
   });
 
   it('uses the manual value and rejects invalid ones', () => {

@@ -7,7 +7,9 @@ export const generationLimits = {
   maxGridCells: 1_000_000,
   maxTiles: 64,
   maxTriangles: 1_000_000,
-  minThicknessMm: 5.5,
+  // Solid under the lowest point: a magnet hole (5.2) + its roof (1) + the
+  // deepest cut from the top, a color cap or road inlay (1)
+  minThicknessMm: 7.2,
   simplifyToleranceMm: 0.02,
   maxTileZoom: 15,
   maxAutoExaggeration: 10,
