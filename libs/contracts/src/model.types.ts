@@ -43,6 +43,20 @@ export interface ModelPart {
 }
 
 /**
+ * The base tray of a model (from P6 on): printed separately, no color. Its
+ * STL is `models/<id>/base.stl`. The terrain piece sits in its pocket with
+ * its bottom `pocketFloorMm` above the base bottom.
+ */
+export interface ModelBase {
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+  pocketFloorMm: number;
+  triangleCount: number;
+  volumeMm3: number;
+}
+
+/**
  * Facts about a generated model. Route fields exist from P4 on.
  * `buildingCount` is set only when buildings were on and `roadCount` only
  * when roads were on (0 means none printed).
