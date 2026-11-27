@@ -1,3 +1,4 @@
+import type { FrameShape } from './domain.js';
 import type { ModelFileFormat, ModelFileRole } from './generation.js';
 import type {
   ProjectArea,
@@ -20,7 +21,10 @@ export interface ModelFile {
  * Facts about a generated model.
  */
 export interface ModelStats {
+  shape: FrameShape;
   sizeMm: number;
+  widthMm: number;
+  depthMm: number;
   cellMm: number;
   exaggeration: number;
   reliefMm: number;

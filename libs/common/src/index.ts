@@ -6,5 +6,6 @@ export * from './fs-atomic.js';
 export * from './storage.service.js';
 export * from './geo.js';
 export * from './grid.js';
+export * from './frame-outline.js';
 export * from './model-plan.js';
 export * from './rpc-error.js';

@@ -13,6 +13,7 @@ export const projectPatterns = {
   findAll: 'project.findAll',
   findById: 'project.findById',
   getRoute: 'project.getRoute',
+  update: 'project.update',
 } as const;
 
 /**

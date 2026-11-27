@@ -81,7 +81,10 @@ function SavePayload(
     ],
     triangleCount: 100,
     stats: {
+      shape: 'square',
       sizeMm: 100,
+      widthMm: 100,
+      depthMm: 100,
       cellMm: 0.4,
       exaggeration: 2,
       reliefMm: 20,

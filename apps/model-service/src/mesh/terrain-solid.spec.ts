@@ -1,4 +1,6 @@
 import type { ManifoldToplevel } from 'manifold-3d';
+import { BuildFrameOutlineMm } from '@app/common';
+import { frameShapes } from '@app/contracts';
 import { CountBadEdges } from '../export/mesh-check.js';
 import {
   EncodeBinaryStl,
@@ -6,7 +8,7 @@ import {
 } from '../export/stl-writer.js';
 import type { HeightGrid } from '../grid/grid-reader.js';
 import { LoadManifold } from '../manifold/manifold.service.js';
-import { BuildSquareTerrainSolid } from './terrain-solid.js';
+import { BuildTerrainSolid } from './terrain-solid.js';
 import { ComputeVerticalScale } from './vertical-scale.js';
 
 /**
@@ -40,36 +42,70 @@ function HillGrid(): HeightGrid {
   };
 }
 
-describe('BuildSquareTerrainSolid', () => {
+/**
+ * Vertical scale for the hill grid at 100 mm over 1000 m.
+ */
+function HillScale(grid: HeightGrid) {
+  return ComputeVerticalScale({
+    minHeight: grid.minHeight,
+    maxHeight: grid.maxHeight,
+    sizeMm: 100,
+    sizeMeters: 1000,
+    terrain: {
+      exaggerationMode: 'auto',
+      exaggeration: 1,
+      targetReliefMm: 20,
+      minThicknessMm: 5.5,
+      cellMm: 1,
+    },
+  });
+}
+
+describe('BuildTerrainSolid', () => {
   let wasm: ManifoldToplevel;
 
   beforeAll(async () => {
     wasm = await LoadManifold();
   });
 
-  it('builds a valid 100 mm solid that survives an STL round trip', () => {
-    const grid = HillGrid();
-    const scale = ComputeVerticalScale({
-      minHeight: grid.minHeight,
-      maxHeight: grid.maxHeight,
-      sizeMm: 100,
-      sizeMeters: 1000,
-      terrain: {
-        exaggerationMode: 'auto',
-        exaggeration: 1,
-        targetReliefMm: 20,
-        minThicknessMm: 5.5,
-        cellMm: 1,
-      },
-    });
-    const solid = BuildSquareTerrainSolid(wasm, grid, scale, 100, 1);
-    const { min, max } = solid.boundingBox;
+  it.each(frameShapes)(
+    '%s: valid solid matching the outline bounds',
+    (shape) => {
+      const grid = HillGrid();
+      const outline = BuildFrameOutlineMm(shape, 100);
+      const solid = BuildTerrainSolid(wasm, grid, HillScale(grid), outline, 1);
+      const { min, max } = solid.boundingBox;
+      const ys = outline.map((point) => point[1]);
 
-    expect(min[0]).toBeCloseTo(-50, 2);
-    expect(min[1]).toBeCloseTo(-50, 2);
-    expect(min[2]).toBeCloseTo(0, 5);
-    expect(max[0]).toBeCloseTo(50, 2);
-    expect(max[1]).toBeCloseTo(50, 2);
+      expect(min[0]).toBeCloseTo(-50, 2);
+      expect(max[0]).toBeCloseTo(50, 2);
+      expect(min[1]).toBeCloseTo(Math.min(...ys), 2);
+      expect(max[1]).toBeCloseTo(Math.max(...ys), 2);
+      expect(min[2]).toBeCloseTo(0, 5);
+      expect(CountBadEdges(solid.triVerts, solid.numVert)).toBe(0);
+    },
+  );
+
+  it('rejects a clockwise outline', () => {
+    const grid = HillGrid();
+    const clockwise = [...BuildFrameOutlineMm('square', 100)].reverse();
+
+    expect(() =>
+      BuildTerrainSolid(wasm, grid, HillScale(grid), clockwise, 1),
+    ).toThrow();
+  });
+
+  it('builds a valid 100 mm square that survives an STL round trip', () => {
+    const grid = HillGrid();
+    const solid = BuildTerrainSolid(
+      wasm,
+      grid,
+      HillScale(grid),
+      BuildFrameOutlineMm('square', 100),
+      1,
+    );
+    const { max } = solid.boundingBox;
+
     expect(Math.abs(max[2] - 25.5)).toBeLessThan(0.1);
     expect(CountBadEdges(solid.triVerts, solid.numVert)).toBe(0);
     expect(solid.triangleCount).toBeLessThan(1_000_000);

@@ -6,6 +6,7 @@ import {
   type ProjectIdPayload,
   type ProjectView,
   type RouteFeature,
+  type UpdateProjectPayload,
 } from '@app/contracts';
 import { ProjectsService } from './projects.service.js';
 
@@ -38,6 +39,14 @@ export class ProjectsController {
   @MessagePattern(projectPatterns.findById)
   FindById(@Payload() payload: ProjectIdPayload): Promise<ProjectView> {
     return this.projectsService.FindById(payload);
+  }
+
+  /**
+   * Change frame, padding or exaggeration.
+   */
+  @MessagePattern(projectPatterns.update)
+  Update(@Payload() payload: UpdateProjectPayload): Promise<ProjectView> {
+    return this.projectsService.Update(payload);
   }
 
   /**

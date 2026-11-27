@@ -10,6 +10,7 @@ import {
 import { ClientProxy } from '@nestjs/microservices';
 import {
   ComputeModelConfigHash,
+  FrameExtentMeters,
   PlanGridResolution,
   StorageService,
   storageAreas,
@@ -139,14 +140,20 @@ export class ModelsGatewayService {
       sizeMeters: project.area.sizeMeters,
       cellMm: project.terrain.cellMm,
     });
+
+    // The grid covers the outline's bounding box (not square for pentagon, hexagon, ellipse)
+    const extent = FrameExtentMeters(
+      project.frame.shape,
+      project.area.sizeMeters,
+    );
     const grid = await SendRpc<BuildGridResult, BuildGridPayload>(
       this.terrainClient,
       terrainPatterns.buildGrid,
       {
         centerLat: project.area.centerLat,
         centerLon: project.area.centerLon,
-        widthMeters: project.area.sizeMeters,
-        heightMeters: project.area.sizeMeters,
+        widthMeters: extent.widthMeters,
+        heightMeters: extent.heightMeters,
         cellMeters: resolution.cellMeters,
         withLandCover: false,
       },

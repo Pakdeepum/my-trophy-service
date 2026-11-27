@@ -43,6 +43,16 @@ The following endpoints exist; the rest come in later phases:
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
 
+## Implemented (P3)
+
+**`PATCH /api/projects/:id`:**
+- Body is `UpdateProjectDto`, with nested class-validator DTOs.
+- Allowed fields: `frame.shape`, `frame.sizeMm` (50/100/150), `area.paddingPct` (integer 0–100), `terrain.exaggerationMode`, `terrain.exaggeration` (0.5–20).
+
+**Validation errors:** the global `ValidationPipe` uses `CreateValidationException`. It returns 400 with `code: INVALID_PAYLOAD` and messages flattened as `path: reason`.
+
+**Generation:** the grid size comes from `FrameExtentMeters(shape, sizeMeters)`, so the grid is not square for the pentagon, hexagon and ellipse.
+
 ## Implemented (P2)
 
 **Endpoints:**

@@ -46,10 +46,18 @@ class MemoryRepository<T extends { id: string }> implements Repository<T> {
   }
 
   /**
-   * Not used in these tests.
+   * Merge a patch into a row.
    */
-  Update(): Promise<T | null> {
-    return Promise.resolve(null);
+  Update(id: string, patch: Partial<Omit<T, 'id'>>): Promise<T | null> {
+    const index = this.rows.findIndex((row) => row.id === id);
+
+    if (index === -1) {
+      return Promise.resolve(null);
+    }
+
+    this.rows[index] = { ...this.rows[index], ...patch };
+
+    return Promise.resolve(this.rows[index]);
   }
 
   /**
@@ -163,5 +171,33 @@ describe('ProjectsService', () => {
     expect(route.geometry.type).toBe('LineString');
     expect(route.geometry.coordinates.length).toBeGreaterThan(1);
     expect(route.bbox).toEqual([98.9805, 18.7835, 98.9945, 18.7955]);
+  });
+
+  it('updates settings, refits the area and returns the frame outline', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const updated = await service.Update({
+      id: view.id,
+      changes: { frame: { shape: 'hexagon' }, area: { paddingPct: 20 } },
+    });
+
+    expect(view.frameOutline.geometry.coordinates[0]).toHaveLength(5);
+    expect(updated.frame.shape).toBe('hexagon');
+    expect(updated.area.paddingPct).toBe(20);
+    expect(updated.area.sizeMeters).toBeGreaterThan(view.area.sizeMeters);
+    expect(updated.frameOutline.geometry.coordinates[0]).toHaveLength(7);
+    expect(projects.rows[0].frame.shape).toBe('hexagon');
+  });
+
+  it('rejects invalid changes and unknown projects', async () => {
+    expect(() =>
+      service.Update({ id: 'x', changes: { frame: { sizeMm: 120 } } as never }),
+    ).toThrow();
+    await expect(
+      service.Update({ id: 'missing', changes: { area: { paddingPct: 5 } } }),
+    ).rejects.toMatchObject({ error: { code: 'NOT_FOUND' } });
   });
 });

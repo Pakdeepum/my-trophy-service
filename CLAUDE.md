@@ -45,6 +45,8 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `grids/<gridId>.json` + `grids/<gridId>.f32`: height grids. The id comes from the grid layout, so the same area reuses the grid.
 - `models/<modelId>/body.stl`: generated files.
 
+**Frame geometry:** `libs/common/src/frame-outline.ts` is the single source of the outline math, shared by project-service (map GeoJSON), the gateway (grid extent) and model-service (mesh). Never duplicate it in the backend.
+
 **Generation limits:** `generationLimits` in `libs/contracts/src/generation.ts`:
 - at most 300 cells per side
 - at most 64 tiles

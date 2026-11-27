@@ -13,6 +13,12 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 ## Message patterns
 
 - `project.create`, `project.findAll`, `project.findById`, `project.update`, `project.getRoute`
+- Every project view includes `frameOutline`, a GeoJSON Polygon built with `BuildFrameOutlineFeature`.
+- `project.update { id, changes }`:
+  - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode` and `terrain.exaggeration`.
+  - Validated by `ValidateProjectChanges`.
+  - The area is fitted again from the GPX bbox (`FitFrameArea`) when the shape or padding changes.
+  - Updates to one project run one at a time (`RunSerialized`).
 - `model.save`, `model.findByProject`, `model.findById`
 - `wording.findAll`
 

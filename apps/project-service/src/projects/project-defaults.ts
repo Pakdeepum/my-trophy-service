@@ -1,4 +1,4 @@
-import { BboxCenter, BboxSizeMeters } from '@app/common';
+import { FitFrameArea } from '@app/common';
 import type { Bbox, ProjectRecord } from '@app/contracts';
 
 /**
@@ -19,25 +19,15 @@ const defaultPaddingPct = 10;
  * bbox plus padding. Later phases let the user change frame, terrain and colors.
  */
 export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
-  const [centerLon, centerLat] = BboxCenter(input.bbox);
-  const { widthMeters, heightMeters } = BboxSizeMeters(input.bbox);
-  const sizeMeters = Math.max(
-    1,
-    Math.round(
-      Math.max(widthMeters, heightMeters) * (1 + defaultPaddingPct / 100),
-    ),
-  );
-
   return {
     id: input.id,
     name: input.name,
     gpxFileId: input.gpxFileId,
-    area: {
-      centerLat,
-      centerLon,
-      sizeMeters,
+    area: FitFrameArea({
+      bbox: input.bbox,
+      shape: 'square',
       paddingPct: defaultPaddingPct,
-    },
+    }),
     frame: { shape: 'square', sizeMm: 100 },
     terrain: {
       exaggerationMode: 'auto',

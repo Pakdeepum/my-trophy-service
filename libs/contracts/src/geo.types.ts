@@ -1,3 +1,5 @@
+import type { FrameShape, FrameSizeMm } from './domain.js';
+
 /**
  * GeoJSON position: [longitude, latitude].
  */
@@ -14,6 +16,29 @@ export type Bbox = [number, number, number, number];
 export interface LineStringGeometry {
   type: 'LineString';
   coordinates: LonLat[];
+}
+
+/**
+ * GeoJSON Polygon geometry (rings closed, outer ring counter-clockwise).
+ */
+export interface PolygonGeometry {
+  type: 'Polygon';
+  coordinates: LonLat[][];
+}
+
+/**
+ * Frame cut outline on the map. Built from the same vertices as the mesh outline.
+ */
+export interface FrameOutlineFeature {
+  type: 'Feature';
+  bbox: Bbox;
+  geometry: PolygonGeometry;
+  properties: {
+    shape: FrameShape;
+    sizeMm: FrameSizeMm;
+    widthMeters: number;
+    heightMeters: number;
+  };
 }
 
 /**

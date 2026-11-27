@@ -6,16 +6,22 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 - `model.generate { modelId, project: { projectId, area, frame, terrain }, grid: BuildGridResult }` returns `{ modelId, files[], triangleCount, stats }`.
 
-## Implemented (P2)
+## Implemented (P2–P3)
 
-- Square frame only. Other shapes get `INVALID_PAYLOAD` until P3. Output is one `body.stl`.
+- All 5 frame shapes. Output is one `body.stl`.
+- **Outline:**
+  - `BuildFrameOutlineMm(shape, sizeMm)` from `@app/common` gives a counter-clockwise convex polygon.
+  - `CrossSection.ofPolygons` needs it counter-clockwise; a clockwise ring comes back empty.
+  - After building, the solid's footprint must match the outline bounds within 0.01 mm and its bottom must sit at z = 0.
+- **Height range:** `mesh/outline-heights.ts` uses only grid nodes inside the outline, plus a 1.5-cell margin, for min/max height and auto exaggeration.
+- **Stats** include `shape`, `widthMm` and `depthMm`, taken from the solid's bounding box.
 - `manifold/manifold.service.ts`: `LoadManifold()` loads the WASM once (`Module()` then `setup()`).
 - `mesh/vertical-scale.ts`:
   - `scale = sizeMm / area.sizeMeters`
   - auto exaggeration = `targetReliefMm / natural relief`, capped at 10×
   - base = `max(minThicknessMm, 5.5)` mm under the lowest point
-- `mesh/terrain-solid.ts`:
-  - `CrossSection.square` → `extrude(1)` → `refineToLength(cellMm)`
+- `mesh/terrain-solid.ts` (`BuildTerrainSolid`):
+  - `CrossSection.ofPolygons([outline])` → `extrude(1)` → `refineToLength(cellMm)`
   - `warpBatch` sets top z = `z * TopZ(height)`, so the bottom stays at 0 and the walls stay vertical
   - then `simplify(0.02)`
   - checks: status `NoError`, genus 0, triangle cap

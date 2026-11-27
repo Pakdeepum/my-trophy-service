@@ -4,7 +4,7 @@ import type {
   FrameSizeMm,
   TerrainType,
 } from './domain.js';
-import type { Bbox, LonLat } from './geo.types.js';
+import type { Bbox, FrameOutlineFeature, LonLat } from './geo.types.js';
 
 /**
  * Area of the map covered by the terrain piece.
@@ -111,9 +111,31 @@ export interface RouteSummary {
 }
 
 /**
- * Project as returned to the frontend.
+ * Project as returned to the frontend. `frameOutline` is the cut outline on the map.
  */
-export type ProjectView = ProjectRecord & { routeSummary: RouteSummary };
+export type ProjectView = ProjectRecord & {
+  routeSummary: RouteSummary;
+  frameOutline: FrameOutlineFeature;
+};
+
+/**
+ * Settings the user can change (PATCH /api/projects/:id). All fields optional.
+ */
+export interface ProjectChanges {
+  frame?: Partial<ProjectFrame>;
+  area?: { paddingPct?: number };
+  terrain?: Partial<
+    Pick<ProjectTerrainSettings, 'exaggerationMode' | 'exaggeration'>
+  >;
+}
+
+/**
+ * TCP payload of `projectPatterns.update`.
+ */
+export interface UpdateProjectPayload {
+  id: string;
+  changes: ProjectChanges;
+}
 
 /**
  * TCP payload of `projectPatterns.create`. The GPX file is already in storage.

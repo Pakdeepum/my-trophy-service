@@ -32,6 +32,45 @@
   "unit.km": { "th": "กม.", "en": "km" },
   "editor.back": { "th": "กลับไปหน้ารายการ", "en": "Back to projects" },
   "editor.section.map": { "th": "แผนที่และพื้นที่", "en": "Map and area" },
+  "editor.section.frame": {
+    "th": "กรอบและความสูง",
+    "en": "Frame and height"
+  },
+  "area.padding": {
+    "th": "พื้นที่เผื่อรอบเส้นทาง (0–100%)",
+    "en": "Padding around the route (0–100%)"
+  },
+  "area.size": { "th": "ขนาดพื้นที่จริง", "en": "Ground size" },
+  "frame.shape": { "th": "รูปทรงกรอบ", "en": "Frame shape" },
+  "frame.shape.pentagon": { "th": "ห้าเหลี่ยม", "en": "Pentagon" },
+  "frame.shape.square": { "th": "สี่เหลี่ยม", "en": "Square" },
+  "frame.shape.hexagon": { "th": "หกเหลี่ยม", "en": "Hexagon" },
+  "frame.shape.circle": { "th": "วงกลม", "en": "Circle" },
+  "frame.shape.ellipse": { "th": "วงรี", "en": "Ellipse" },
+  "frame.size": {
+    "th": "ขนาดชิ้นงาน (ด้านกว้างสุด)",
+    "en": "Piece size (widest side)"
+  },
+  "frame.exaggeration": {
+    "th": "การขยายความสูง",
+    "en": "Vertical exaggeration"
+  },
+  "frame.exaggeration.auto": {
+    "th": "อัตโนมัติ (สูงสุด 10 เท่า)",
+    "en": "Automatic (up to 10×)"
+  },
+  "frame.exaggeration.manual": { "th": "กำหนดเอง", "en": "Manual" },
+  "frame.exaggeration.value": {
+    "th": "ตัวคูณ (0.5–20)",
+    "en": "Multiplier (0.5–20)"
+  },
+  "settings.apply": { "th": "บันทึกการตั้งค่า", "en": "Apply settings" },
+  "settings.saving": { "th": "กำลังบันทึก…", "en": "Saving…" },
+  "generate.outdated": {
+    "th": "การตั้งค่าเปลี่ยนหลังจากสร้างโมเดลนี้ กดสร้างใหม่เพื่ออัปเดต",
+    "en": "Settings changed after this model was generated. Generate again to update."
+  },
+  "generate.shape": { "th": "รูปทรง", "en": "Shape" },
   "editor.section.generate": {
     "th": "สร้างโมเดลและดาวน์โหลด",
     "en": "Generate and download"
@@ -91,6 +130,10 @@
   "error.terrainUnavailable": {
     "th": "ดึงข้อมูลความสูงไม่สำเร็จ",
     "en": "Could not load elevation data"
+  },
+  "error.invalidInput": {
+    "th": "ค่าที่กรอกไม่ถูกต้อง",
+    "en": "Some values are not valid"
   },
   "error.modelFailed": {
     "th": "สร้างโมเดลไม่สำเร็จ",

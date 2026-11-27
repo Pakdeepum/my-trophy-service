@@ -6,6 +6,7 @@ import {
   Param,
   ParseFilePipe,
   ParseUUIDPipe,
+  Patch,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -18,6 +19,7 @@ import {
   type RouteFeature,
 } from '@app/contracts';
 import { CreateProjectDto } from './dto/create-project.dto.js';
+import { UpdateProjectDto } from './dto/update-project.dto.js';
 import { GpxFileValidator } from './gpx-file.validator.js';
 import { ProjectsGatewayService } from './projects-gateway.service.js';
 
@@ -75,6 +77,17 @@ export class ProjectsController {
   @Get(':id')
   Get(@Param('id', uuidPipe) id: string): Promise<ProjectView> {
     return this.projectsGatewayService.GetProject(id);
+  }
+
+  /**
+   * PATCH /api/projects/:id: change frame shape/size, padding or exaggeration.
+   */
+  @Patch(':id')
+  Update(
+    @Param('id', uuidPipe) id: string,
+    @Body() dto: UpdateProjectDto,
+  ): Promise<ProjectView> {
+    return this.projectsGatewayService.UpdateProject(id, dto);
   }
 
   /**

@@ -26,6 +26,16 @@ export const terrainTypes = ['terrain', 'water', 'snow', 'vegetation'] as const;
 export type TerrainType = (typeof terrainTypes)[number];
 
 /**
+ * Allowed ranges for user settings.
+ */
+export const projectSettingLimits = {
+  minPaddingPct: 0,
+  maxPaddingPct: 100,
+  minExaggeration: 0.5,
+  maxExaggeration: 20,
+} as const;
+
+/**
  * Vertical exaggeration modes.
  */
 export const exaggerationModes = ['auto', 'manual'] as const;

@@ -9,7 +9,7 @@ import {
 /**
  * Bump when the mesh pipeline changes output for the same settings.
  */
-export const modelPipelineVersion = 1;
+export const modelPipelineVersion = 2;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

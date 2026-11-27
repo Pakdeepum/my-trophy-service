@@ -14,9 +14,11 @@ import {
   type ProjectIdPayload,
   type ProjectView,
   type RouteFeature,
+  type UpdateProjectPayload,
 } from '@app/contracts';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 import type { CreateProjectDto } from './dto/create-project.dto.js';
+import type { UpdateProjectDto } from './dto/update-project.dto.js';
 
 const maxOriginalNameLength = 255;
 
@@ -105,6 +107,21 @@ export class ProjectsGatewayService {
       this.projectClient,
       projectPatterns.findById,
       { id },
+    );
+  }
+
+  /**
+   * Change project settings. Sends a plain JSON copy of the validated DTO.
+   */
+  UpdateProject(id: string, dto: UpdateProjectDto): Promise<ProjectView> {
+    const changes = JSON.parse(
+      JSON.stringify(dto),
+    ) as UpdateProjectPayload['changes'];
+
+    return SendRpc<ProjectView, UpdateProjectPayload>(
+      this.projectClient,
+      projectPatterns.update,
+      { id, changes },
     );
   }
 

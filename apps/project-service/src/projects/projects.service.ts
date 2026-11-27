@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { CreateRpcError, IsErrnoCode, StorageService } from '@app/common';
+import {
+  BuildFrameOutlineFeature,
+  CreateRpcError,
+  IsErrnoCode,
+  StorageService,
+} from '@app/common';
 import {
   apiErrorCodes,
   gpxUpload,
@@ -11,11 +16,17 @@ import {
   type ProjectRecord,
   type ProjectView,
   type RouteFeature,
+  type UpdateProjectPayload,
 } from '@app/contracts';
 import { GpxParseError, ParseGpx, type ParsedGpx } from '../gpx/gpx-parser.js';
+import { RunSerialized } from '../persistence/json-file-io.js';
 import type { Repository } from '../persistence/repository.js';
 import { repositoryTokens } from '../persistence/repository-tokens.js';
 import { BuildDefaultProject } from './project-defaults.js';
+import {
+  ApplyProjectChanges,
+  ValidateProjectChanges,
+} from './project-update.js';
 
 const storedGpxPathPattern = /^gpx\/[0-9a-f-]{36}\.gpx$/;
 const maxOriginalNameLength = 255;
@@ -36,6 +47,7 @@ function ToProjectView(
       bbox: gpxFile.bbox,
       source: gpxFile.source,
     },
+    frameOutline: BuildFrameOutlineFeature(project),
   };
 }
 
@@ -138,6 +150,45 @@ export class ProjectsService {
     const { project, gpxFile } = await this.LoadProject(payload);
 
     return ToProjectView(project, gpxFile);
+  }
+
+  /**
+   * Change frame, padding or exaggeration. Updates of one project run one at a
+   * time so two quick PATCHes cannot overwrite each other.
+   * Throws INVALID_PAYLOAD or NOT_FOUND.
+   */
+  Update(payload: UpdateProjectPayload): Promise<ProjectView> {
+    if (!ValidateProjectChanges(payload?.changes)) {
+      throw CreateRpcError(
+        apiErrorCodes.invalidPayload,
+        'Invalid project changes',
+      );
+    }
+
+    return RunSerialized(`project:${String(payload.id)}`, async () => {
+      const { project, gpxFile } = await this.LoadProject(payload);
+      const changed = ApplyProjectChanges(
+        project,
+        gpxFile.bbox,
+        payload.changes,
+        new Date().toISOString(),
+      );
+      const saved = await this.projectRepository.Update(project.id, {
+        area: changed.area,
+        frame: changed.frame,
+        terrain: changed.terrain,
+        updatedAt: changed.updatedAt,
+      });
+
+      if (!saved) {
+        throw CreateRpcError(
+          apiErrorCodes.notFound,
+          `Project ${project.id} not found`,
+        );
+      }
+
+      return ToProjectView(saved, gpxFile);
+    });
   }
 
   /**
