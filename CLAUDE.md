@@ -1,0 +1,72 @@
+# MyTrophyService (backend)
+
+NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. Read the root `../CLAUDE.md` first for product decisions and coding rules.
+
+## Layout
+
+| Path | Type | Role | Port |
+|---|---|---|---|
+| `apps/api-gateway` | HTTP | The only HTTP entry point. REST, upload, download, orchestrates generation. | 4000 |
+| `apps/project-service` | TCP | Projects, GPX parsing, wordings. The only owner of `db/`. | 4001 |
+| `apps/terrain-service` | TCP | Elevation tiles, land cover, height and class grids. | 4002 |
+| `apps/model-service` | TCP | Mesh generation, 3MF and STL export. | 4003 |
+| `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `FrameSizeMm`). | — |
+| `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`. | — |
+
+Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
+
+## Transport rules
+
+- Services talk over TCP (`@nestjs/microservices`), with no broker. Use constants from `libs/contracts`, not string literals.
+- Never send large data over TCP. Height grids, class grids and meshes are written to `storage/`, and messages carry only ids and paths.
+- All services share the local filesystem for the POC. Later it becomes object storage.
+- The gateway applies an RxJS `timeout` to every client call (120 s for generation).
+
+## Folders (gitignored)
+
+- `db/`: JSON collections, one file per collection.
+- `storage/gpx`, `storage/grids`, `storage/models`, `storage/tile-cache`: uploaded and generated files.
+
+## Database
+
+- JSON files now, PostgreSQL later.
+- Access data only through the `Repository<T>` interface: `FindById`, `FindAll(filter)`, `Create`, `Update`, `Delete`.
+- `JsonFileRepository<T>` writes atomically (temp file + rename) and serializes writes per collection.
+- Repositories bind to DI tokens (`projectRepository` and so on). The PostgreSQL move adds new repository classes and changes only the provider binding.
+
+## Validation
+
+- Use `class-validator` DTOs with `ValidationPipe` at the gateway.
+- Rules: at most 4 terrain colors, size in {50, 100, 150}, shape in the 5 allowed shapes.
+
+## Toolchain notes
+
+- NestJS 12, ESM only (`"type": "module"`). Relative imports end in `.js`. Use `import.meta.dirname`, not `__dirname`.
+- Import shared code through the aliases `@app/contracts` and `@app/common`.
+- Import interfaces used in decorated signatures with `import type` (required by `isolatedModules` + `emitDecoratorMetadata`).
+- Builder is `tsc` (`nest-cli.json`). The default `rspack` builder is blocked on this machine by Windows Application Control, so do not switch back.
+- Build output keeps the source tree: `dist/apps/<app>/apps/<app>/src/main.js`.
+- Tests: Vitest (`vi.fn()`, not `jest.fn()`). Lint: oxlint.
+- `.npmrc` sets `legacy-peer-deps=true` because npm 10.9.x crashes on vitest's peer set. List needed peer deps explicitly in `package.json`.
+- Every TCP service root module imports `ConfigModule.forRoot({ isGlobal: true })`. `StartTcpService()` (`@app/common`) waits for `.env`, then listens.
+- Constants and DI tokens use lowerCamelCase names, for example `healthPatterns`, `serviceClients`.
+
+## Commands
+
+Run from `MyTrophyService/`. Copy `.env.example` to `.env` first.
+
+| Command | Purpose |
+|---|---|
+| `npm run dev:gateway` | api-gateway in watch mode (HTTP 4000) |
+| `npm run dev:project` | project-service in watch mode (TCP 4001) |
+| `npm run dev:terrain` | terrain-service in watch mode (TCP 4002) |
+| `npm run dev:model` | model-service in watch mode (TCP 4003) |
+| `npm run build` | Build all 4 apps |
+| `npm run typecheck` | `tsc` over apps and libs, including specs |
+| `npm run lint` | oxlint (type-aware) |
+| `npm test` | Vitest unit tests |
+| `npm run format` | Prettier |
+
+Run each `dev:*` script in its own terminal. Check with `curl http://localhost:4000/api/health`.
+
+**Pre-commit check:** `npm run typecheck && npm run lint && npm test`
