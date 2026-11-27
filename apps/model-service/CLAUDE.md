@@ -10,6 +10,16 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - When some terrain type has a filament other than the `terrain` one (`NeedsLandCover`), `grid.classPath` must point at the class grid.
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
+## Implemented (terrain smoothing)
+
+**Smoothing** (`mesh/terrain-smooth.ts`, `SmoothHeights`): runs right after `ReadHeightGrid`, before the land cover, so water flattening, labels, the height range and every part see the same surface.
+- Gaussian with sigma `SmoothingSigmaMeters` = √(60² − cell²) m: the cell already covers part of the 60 m footprint. Skipped under 0.5 cell, so wide areas (cells of about 60 m or more) are not changed.
+- Separable blur, edge nodes repeated.
+- Sea nodes (height 0 or below) stay as they are. Land nodes take a weighted mean of land nodes only (normalized convolution), so the coast is not pulled toward 0.
+- Updates `grid.minHeight` and `grid.maxHeight`. The sigma used is in the generation log.
+
+**Noise cap** (`mesh/vertical-scale.ts`, `NoiseExaggerationCap`): auto exaggeration is also capped at max(1, 0.8 mm / (3 m × scaleMmPerMeter)), so data noise stays small on the print. Manual mode has no noise cap.
+
 ## Implemented (P6, magnet holes and base tray)
 
 **Layout** (`base/base-layout.ts`, `BuildBaseLayout(shape, sizeMm)`): the one source of hole and text positions for the terrain piece and the base. Center = average of the outline vertices ((0, 0) except the point-up pentagon). One ray per `magnetGeometry.holeAnglesDeg` (90, 210, 330); each hole sits at `ringRatio` (0.65) of the distance to the outline along its ray.
@@ -119,7 +129,7 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 - `manifold/manifold.service.ts`: `LoadManifold()` loads the WASM once (`Module()` then `setup()`).
 - `mesh/vertical-scale.ts`:
   - `scale = sizeMm / area.sizeMeters`
-  - auto exaggeration = `targetReliefMm / natural relief`, capped at 10×
+  - auto exaggeration = `targetReliefMm / natural relief`, capped at 10× and at the noise cap
   - base = `max(minThicknessMm, 5.5)` mm under the lowest point
 - `mesh/terrain-solid.ts` (`BuildTerrainManifold` returns a live manifold for part assembly; `BuildTerrainSolid` returns a plain mesh):
   - `CrossSection.ofPolygons([outline])` → `extrude(1)` → `refineToLength(cellMm)`
@@ -135,7 +145,7 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 ## Pipeline (manifold-3d)
 
 1. **Scale:** `scale = sizeMm / areaMeters`. Mesh units are mm. Sizes are 100, 150 or 200 mm.
-2. **Exaggeration:** auto mode fits the relief to about 20 mm. Manual mode uses the project value.
+2. **Exaggeration:** heights are smoothed first (small areas only). Auto mode fits the relief to about 20 mm, within the 10× and noise caps. Manual mode uses the project value.
 3. **Thickness:** the solid under the lowest point must be at least 7.2 mm: magnet hole (5.2 mm) + roof (1 mm) + the deepest cut from the top (1 mm cap).
 4. **Frame solid:**
    - Build the outline with `CrossSection`: pentagon (point-up), square, hexagon (flat-top), circle, ellipse (4:3, a scaled circle).
