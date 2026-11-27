@@ -21,7 +21,8 @@ const defaultMinIntervalMs = 1000;
 const defaultRetryDelayMs = 2000;
 const maxRetryAfterMs = 5000;
 const maxResponseBytes = 64 * 1024 * 1024;
-const retryStatuses = new Set([429, 503, 504]);
+// 502 is what the public server answers when its queue is full
+const retryStatuses = new Set([429, 502, 503, 504]);
 const failedRemarkPattern = /runtime error|timed out|out of memory/i;
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -233,7 +234,7 @@ export class OverpassClientService {
   }
 
   /**
-   * Download with one retry for HTTP 429/503/504 and network errors (not for
+   * Download with one retry for HTTP 429/502/503/504 and network errors (not for
    * a timeout). A `Retry-After` over 5 s means no retry. Both attempts share
    * one `timeoutMs` budget, so the whole download never takes longer.
    */

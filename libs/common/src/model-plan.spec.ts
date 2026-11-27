@@ -28,7 +28,14 @@ const colors: ProjectColors = {
   buildingColor: '#e0e0e0',
   terrainColors: { terrain: '#c9b38f' },
 };
-const project = { area, frame, terrain, route, colors };
+const project = {
+  area,
+  frame,
+  terrain,
+  route,
+  buildings: { enabled: true },
+  colors,
+};
 
 describe('PlanGridResolution', () => {
   it('keeps 0.4 mm cells at 100 mm', () => {
@@ -109,6 +116,26 @@ describe('ComputeModelConfigHash', () => {
       ComputeModelConfigHash({
         ...project,
         colors: { ...colors, routeColor: '#D32F2F' },
+      }),
+    ).toBe(first);
+  });
+
+  it('changes with the buildings toggle, and with the building color only while on', () => {
+    const first = ComputeModelConfigHash(project);
+    const off = { ...project, buildings: { enabled: false } };
+    const recolored = { ...colors, buildingColor: '#808080' };
+
+    expect(ComputeModelConfigHash(off)).not.toBe(first);
+    expect(
+      ComputeModelConfigHash({ ...project, colors: recolored }),
+    ).not.toBe(first);
+    expect(ComputeModelConfigHash({ ...off, colors: recolored })).toBe(
+      ComputeModelConfigHash(off),
+    );
+    expect(
+      ComputeModelConfigHash({
+        ...project,
+        colors: { ...colors, buildingColor: '#E0E0E0' },
       }),
     ).toBe(first);
   });

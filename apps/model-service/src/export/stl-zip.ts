@@ -1,4 +1,4 @@
-import { zipSync } from 'fflate';
+import { strToU8, zipSync } from 'fflate';
 
 /**
  * One file in the STL ZIP.
@@ -10,9 +10,13 @@ export interface StlZipEntry {
 
 /**
  * Pack binary STL files into one ZIP. All parts share one coordinate frame,
- * so a slicer can load them together as one aligned object.
+ * so a slicer can load them together as one aligned object. `textFiles`
+ * adds plain text files (e.g. `ATTRIBUTION.txt`).
  */
-export function EncodeStlZip(entries: StlZipEntry[]): Uint8Array {
+export function EncodeStlZip(
+  entries: StlZipEntry[],
+  textFiles: Record<string, string> = {},
+): Uint8Array {
   const files: Record<string, Uint8Array> = {};
 
   for (const entry of entries) {
@@ -21,6 +25,14 @@ export function EncodeStlZip(entries: StlZipEntry[]): Uint8Array {
     }
 
     files[entry.name] = entry.stl;
+  }
+
+  for (const [name, text] of Object.entries(textFiles)) {
+    if (files[name]) {
+      throw new Error(`Duplicate ZIP entry: ${name}`);
+    }
+
+    files[name] = strToU8(text);
   }
 
   return zipSync(files, { level: 6 });

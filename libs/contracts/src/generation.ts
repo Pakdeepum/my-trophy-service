@@ -64,15 +64,30 @@ export const buildingLimits = {
   simplifyMm: 0.05,
   maxBuildings: 5000,
   maxTotalVertices: 60_000,
-  maxAreaMeters: 10_000,
+  maxAreaMeters: 40_000,
 } as const;
 
 /**
- * Roles of model parts (one color each): the body, the route, or one terrain type.
+ * Building solids on the model.
+ * - `embedMm`: the flat bottom sits this far below the lowest ground under the footprint.
+ * - `minRoofClearanceMm`: the roof is at least this far above the highest ground
+ *   under the footprint, so uphill buildings on steep slopes stay visible.
+ * - `maxPrintHeightMm`: taller buildings are clamped to this height above the ground.
+ */
+export const buildingGeometry = {
+  embedMm: 0.6,
+  minRoofClearanceMm: 0.4,
+  maxPrintHeightMm: 20,
+} as const;
+
+/**
+ * Roles of model parts (one color each): the body, the route, the buildings,
+ * or one terrain type.
  */
 export const modelPartRoles = [
   'body',
   'route',
+  'buildings',
   'terrain',
   'water',
   'snow',

@@ -211,7 +211,7 @@ describe('BuildingsService', () => {
   });
 
   it('skips areas over the limit without asking OSM', async () => {
-    const ref = await service.BuildBuildings({ ...payload, sizeMeters: 20000 });
+    const ref = await service.BuildBuildings({ ...payload, sizeMeters: 50000 });
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(ref).toMatchObject({ count: 0, skippedReason: 'areaTooLarge' });

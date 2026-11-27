@@ -138,6 +138,23 @@ describe('EncodeThreeMf', () => {
     }
   });
 
+  it('writes the description metadata only when given', () => {
+    const part = CubePart(wasm, 'Terrain', '#c9b38f', 0);
+    const withText = strFromU8(
+      unzipSync(EncodeThreeMf([part], 'MyTrophy', 'Data © OSM & co'))[
+        '3D/3dmodel.model'
+      ],
+    );
+    const without = strFromU8(
+      unzipSync(EncodeThreeMf([part], 'MyTrophy'))['3D/3dmodel.model'],
+    );
+
+    expect(withText).toContain(
+      '<metadata name="Description">Data © OSM &amp; co</metadata>',
+    );
+    expect(without).not.toContain('name="Description"');
+  });
+
   it('rejects a bad color and an empty part list', () => {
     expect(() => EncodeThreeMf([], 'x')).toThrow();
     expect(() =>
@@ -177,5 +194,24 @@ describe('EncodeStlZip', () => {
         { name: 'a.stl', stl },
       ]),
     ).toThrow();
+  });
+
+  it('adds text files such as the attribution', () => {
+    const part = CubePart(wasm, 'Terrain', '#c9b38f', 0);
+    const stl = EncodeBinaryStl(
+      part.vertProperties,
+      part.triVerts,
+      part.numProp,
+    );
+    const entries = unzipSync(
+      EncodeStlZip([{ name: 'a-body.stl', stl }], {
+        'ATTRIBUTION.txt': '© OpenStreetMap contributors\n',
+      }),
+    );
+
+    expect(Object.keys(entries)).toEqual(['a-body.stl', 'ATTRIBUTION.txt']);
+    expect(strFromU8(entries['ATTRIBUTION.txt'])).toBe(
+      '© OpenStreetMap contributors\n',
+    );
   });
 });

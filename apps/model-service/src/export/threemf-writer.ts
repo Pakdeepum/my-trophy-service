@@ -152,19 +152,29 @@ function WriteMeshObject(
  * - One parent object made only of components (identity transforms), so a
  *   slicer loads one object whose parts stay aligned.
  * - Only the parent is a build item.
+ * - An optional `description` (e.g. data attribution) goes into the
+ *   `Description` metadata.
  */
-export function EncodeThreeMf(parts: ThreeMfPart[], title: string): Uint8Array {
+export function EncodeThreeMf(
+  parts: ThreeMfPart[],
+  title: string,
+  description?: string,
+): Uint8Array {
   if (parts.length === 0) {
     throw new Error('A 3MF file needs at least one part');
   }
 
   const writer = new Utf8ChunkWriter();
   const parentId = parts.length + 2;
+  const descriptionXml = description
+    ? `<metadata name="Description">${EscapeXml(description)}</metadata>`
+    : '';
 
   writer.Write(
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
       '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">' +
       `<metadata name="Title">${EscapeXml(title)}</metadata>` +
+      descriptionXml +
       '<metadata name="Application">MyTrophy</metadata><resources><basematerials id="1">',
   );
 

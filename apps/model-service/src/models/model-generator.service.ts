@@ -22,6 +22,12 @@ import {
   type ModelProjectConfig,
 } from '@app/contracts';
 import type { Manifold } from 'manifold-3d';
+import {
+  IsBuildingLayerRef,
+  ProjectBuildingsMm,
+  ReadBuildingLayer,
+} from '../buildings/building-layer-reader.js';
+import { BuildBuildingsCutter } from '../buildings/building-solids.js';
 import { CountBadEdges } from '../export/mesh-check.js';
 import { EncodeBinaryStl } from '../export/stl-writer.js';
 import { EncodeStlZip } from '../export/stl-zip.js';
@@ -58,6 +64,7 @@ const maxRouteHeightMm = 10;
 const partNames: Record<ModelPartRole, string> = {
   body: 'Terrain',
   route: 'Route',
+  buildings: 'Buildings',
   terrain: 'Terrain',
   water: 'Water',
   snow: 'Snow',
@@ -99,6 +106,10 @@ function PartColor(role: ModelPartRole, project: ModelProjectConfig): string {
     return colors.routeColor;
   }
 
+  if (role === 'buildings') {
+    return colors.buildingColor;
+  }
+
   if (role === 'body' || role === 'terrain') {
     return colors.terrainColors.terrain;
   }
@@ -107,8 +118,27 @@ function PartColor(role: ModelPartRole, project: ModelProjectConfig): string {
 }
 
 /**
- * Generates model files from a height grid, the route and project settings.
- * P4: terrain body plus a raised route part; part STLs, a 3MF and an STL ZIP.
+ * Data attribution written into the 3MF and the STL ZIP. The OSM line is
+ * added only when the model has a buildings part.
+ */
+function AttributionText(hasBuildings: boolean): string {
+  const lines = [
+    'Elevation data: AWS Terrain Tiles (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)',
+  ];
+
+  if (hasBuildings) {
+    lines.push(
+      'Building data © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)',
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Generates model files from a height grid, the route, the OSM buildings and
+ * project settings: terrain body, a raised route part and a buildings part;
+ * part STLs, a 3MF and an STL ZIP.
  */
 @Injectable()
 export class ModelGeneratorService {
@@ -131,9 +161,13 @@ export class ModelGeneratorService {
 
     const { project, grid: gridResult, modelId } = payload;
     const { shape, sizeMm } = project.frame;
-    const [grid, routeCoordinates] = await Promise.all([
+    const buildingsEnabled = project.buildings.enabled;
+    const [grid, routeCoordinates, buildingFeatures] = await Promise.all([
       ReadHeightGrid(this.storageService, gridResult),
       ReadStoredRoute(this.storageService, payload.route),
+      buildingsEnabled && payload.buildings
+        ? ReadBuildingLayer(this.storageService, payload.buildings, project)
+        : Promise.resolve([]),
     ]);
     const outlineMm = BuildFrameOutlineMm(shape, sizeMm);
     const scaleMmPerMeter = sizeMm / project.area.sizeMeters;
@@ -156,9 +190,15 @@ export class ModelGeneratorService {
       project.area,
       scaleMmPerMeter,
     );
+    const buildingsMm = ProjectBuildingsMm(
+      buildingFeatures,
+      project.area,
+      scaleMmPerMeter,
+    );
     const wasm = this.manifoldService.GetToplevel();
     const scope = new WasmScope();
     let builtParts: BuiltPart[];
+    let buildingCount = 0;
 
     try {
       const body = scope.Track(
@@ -174,6 +214,21 @@ export class ModelGeneratorService {
 
       if (footprint) {
         scope.Track(footprint);
+      }
+
+      // Claim order sets the priority: route > buildings > body
+      const buildings = BuildBuildingsCutter(wasm, buildingsMm, sampler, {
+        zScale: scale.zScale,
+        cellMm,
+        routeFootprint: footprint,
+      });
+
+      if (buildings) {
+        buildingCount = buildings.count;
+        claims.push({ role: 'buildings', cutter: scope.Track(buildings.cutter) });
+      }
+
+      if (footprint) {
         claims.push({
           role: 'route',
           cutter: scope.Track(
@@ -223,12 +278,23 @@ export class ModelGeneratorService {
     }
 
     const hasRoute = builtParts.some((part) => part.role === 'route');
+    const hasBuildings = builtParts.some((part) => part.role === 'buildings');
 
     if (!hasRoute) {
       this.logger.warn(`Model ${modelId}: route left no printable part`);
     }
 
-    const files = await this.WriteFiles(modelId, builtParts);
+    if (buildingFeatures.length > 0 && !hasBuildings) {
+      this.logger.warn(
+        `Model ${modelId}: ${buildingFeatures.length} buildings left no printable part`,
+      );
+    }
+
+    const files = await this.WriteFiles(
+      modelId,
+      builtParts,
+      AttributionText(hasBuildings),
+    );
     const bodyBox = builtParts[0].mesh.boundingBox;
     const minZ = Math.min(
       ...builtParts.map((part) => part.mesh.boundingBox.min[2]),
@@ -267,6 +333,9 @@ export class ModelGeneratorService {
         elapsedMs,
         routeLengthMm: hasRoute ? Round(PathLengthMm(routeMm), 1) : 0,
         routePointCount: routeMm.length,
+        ...(buildingsEnabled
+          ? { buildingCount: hasBuildings ? buildingCount : 0 }
+          : {}),
       },
     };
   }
@@ -301,12 +370,14 @@ export class ModelGeneratorService {
   }
 
   /**
-   * Write one STL per part, the 3MF and the STL ZIP.
+   * Write one STL per part, the 3MF and the STL ZIP. The attribution goes into
+   * the 3MF description and an `ATTRIBUTION.txt` in the ZIP.
    * On a write error the model folder is removed.
    */
   private async WriteFiles(
     modelId: string,
     builtParts: BuiltPart[],
+    attribution: string,
   ): Promise<ModelFile[]> {
     const stls = builtParts.map((part) =>
       EncodeBinaryStl(
@@ -325,12 +396,14 @@ export class ModelGeneratorService {
         numVert: part.mesh.numVert,
       })),
       'MyTrophy',
+      attribution,
     );
     const zip = EncodeStlZip(
       builtParts.map((part, index) => ({
         name: ModelDownloadName(modelId, part.role, 'stl'),
         stl: stls[index],
       })),
+      { 'ATTRIBUTION.txt': `${attribution}\n` },
     );
     const outputs: Array<
       Omit<ModelFile, 'path' | 'bytes'> & { data: Uint8Array }
@@ -387,6 +460,15 @@ export class ModelGeneratorService {
         (color) => typeof color === 'string' && hexColorPattern.test(color),
       ) &&
       typeof terrainColors.terrain === 'string';
+
+    // With buildings on, a layer and a building color are required; off means no layer
+    const buildingsValid =
+      project?.buildings?.enabled === true
+        ? IsBuildingLayerRef(payload.buildings) &&
+          typeof colors?.buildingColor === 'string' &&
+          hexColorPattern.test(colors.buildingColor)
+        : project?.buildings?.enabled === false &&
+          (payload.buildings === null || payload.buildings === undefined);
     const valid =
       typeof payload?.modelId === 'string' &&
       uuidV4Pattern.test(payload.modelId) &&
@@ -402,6 +484,7 @@ export class ModelGeneratorService {
       ) &&
       InRange(project.route?.heightMm, 0.1, maxRouteHeightMm) &&
       colorsValid &&
+      buildingsValid &&
       IsRouteFileRef(payload.route);
 
     if (!valid) {

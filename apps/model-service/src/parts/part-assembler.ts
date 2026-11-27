@@ -45,13 +45,19 @@ export function AssembleParts(
       }));
     }
 
-    const box = body.boundingBox();
-    const height = box.max[2] - box.min[2] + 2 * tallMarginMm + 10;
+    // The trim prism must cover the body and every cutter (buildings can rise
+    // far above the body), or a claim would be cut off silently
+    const boxes = [body, ...claims.map((claim) => claim.cutter)].map((solid) =>
+      solid.boundingBox(),
+    );
+    const bottomZ = Math.min(...boxes.map((box) => box.min[2]));
+    const topZ = Math.max(...boxes.map((box) => box.max[2]));
+    const height = topZ - bottomZ + 2 * tallMarginMm;
     const section = scope.Track(wasm.CrossSection.ofPolygons([outlineMm]));
     const prism = scope.Track(section.extrude(height));
 
     // Outline prism taller than anything a cutter reaches, used to trim flush
-    const tall = scope.Track(prism.translate(0, 0, box.min[2] - tallMarginMm));
+    const tall = scope.Track(prism.translate(0, 0, bottomZ - tallMarginMm));
 
     for (const claim of claims) {
       const claimed = scope.Track(claim.cutter.intersect(tall));

@@ -31,7 +31,9 @@ export const bboxSnapDegrees = 0.0025;
  * Allowed server-side minimum perimeters, meters. A bucket keeps the cache
  * shared between nearby scales.
  */
-export const perimeterBucketsM = [0, 10, 20, 40, 80, 160, 320] as const;
+export const perimeterBucketsM = [
+  0, 10, 20, 40, 80, 160, 320, 640, 1280,
+] as const;
 
 /**
  * Safety factor on the perimeter bound (geodesic length vs. local projection,

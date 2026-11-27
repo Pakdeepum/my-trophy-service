@@ -115,7 +115,8 @@ describe('ParseGpx', () => {
     ExpectParseError(BuildGpx([['18.0,99.0']]), 'NO_POINTS');
   });
 
-  it('keeps the endpoints and caps the display path at 5000 points', () => {
+  // 20 s limit: about 3 s alone, but over 5 s while the full suite runs in parallel
+  it('keeps the endpoints and caps the display path at 5000 points', { timeout: 20_000 }, () => {
     const points: string[] = [];
 
     // Zig-zag track of 20000 points so simplification cannot drop them all

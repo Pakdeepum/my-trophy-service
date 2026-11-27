@@ -143,6 +143,35 @@ describe('ModelsService', () => {
     });
   });
 
+  it('saves a buildings part with its STL and count', async () => {
+    const base = SavePayload();
+    const saved = await service.Save(
+      SavePayload({
+        files: [
+          ...base.files,
+          {
+            role: 'buildings',
+            format: 'stl',
+            path: `models/${modelId}/buildings.stl`,
+            bytes: 10,
+          },
+        ],
+        parts: [
+          ...base.parts,
+          { role: 'buildings', color: '#e0e0e0', triangleCount: 40, volumeMm3: 50 },
+        ],
+        stats: { ...base.stats, buildingCount: 3 },
+      }),
+    );
+
+    expect(saved.parts?.map((part) => part.role)).toEqual([
+      'body',
+      'route',
+      'buildings',
+    ]);
+    expect(saved.stats.buildingCount).toBe(3);
+  });
+
   it('rejects a file path outside the model folder', async () => {
     await expect(
       service.Save(

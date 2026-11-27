@@ -3,6 +3,7 @@ import {
   generationLimits,
   terrainTypes,
   type ProjectArea,
+  type ProjectBuildingSettings,
   type ProjectColors,
   type ProjectFrame,
   type ProjectRouteSettings,
@@ -13,8 +14,9 @@ import {
  * Bump when the mesh pipeline changes output for the same settings.
  * 3: route part, 3MF and STL ZIP.
  * 4: route cleanup scales with the route width; finer footprint simplify.
+ * 5: buildings part.
  */
-export const modelPipelineVersion = 4;
+export const modelPipelineVersion = 5;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -47,17 +49,19 @@ export function PlanGridResolution(input: {
 
 /**
  * Short stable hash of the settings that affect the generated files.
- * Route and terrain colors count (they are written into the 3MF);
- * the base color does not (preview only).
+ * Route, building and terrain colors count (they are written into the 3MF);
+ * the base color does not (preview only). The building color counts only
+ * while buildings are on. The OSM data itself is not part of the hash.
  */
 export function ComputeModelConfigHash(project: {
   area: ProjectArea;
   frame: ProjectFrame;
   terrain: ProjectTerrainSettings;
   route: ProjectRouteSettings;
+  buildings: ProjectBuildingSettings;
   colors: ProjectColors;
 }): string {
-  const { area, frame, terrain, route, colors } = project;
+  const { area, frame, terrain, route, buildings, colors } = project;
   const terrainColors: Record<string, string | undefined> =
     colors.terrainColors;
 
@@ -74,6 +78,9 @@ export function ComputeModelConfigHash(project: {
       terrain.cellMm,
     ],
     route: [route.widthMm, route.heightMm],
+    buildings: buildings.enabled
+      ? [true, colors.buildingColor.toLowerCase()]
+      : [false],
     colors: [
       colors.routeColor.toLowerCase(),
       ...terrainTypes.map((type) => terrainColors[type]?.toLowerCase() ?? null),

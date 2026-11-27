@@ -1,6 +1,7 @@
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
 import { frameShapes } from '@app/contracts';
+import { BuildBuildingsCutter } from '../buildings/building-solids.js';
 import { CountBadEdges } from '../export/mesh-check.js';
 import type { HeightGrid } from '../grid/grid-reader.js';
 import { LoadManifold } from '../manifold/manifold.service.js';
@@ -288,6 +289,166 @@ describe('AssembleParts', () => {
       for (const handle of handles) {
         handle.delete();
       }
+    }
+  });
+
+  it.each(frameShapes)(
+    '%s: disjoint body, buildings and route with no voids',
+    (shape) => {
+      const sampler = HillSampler();
+      const outline = BuildFrameOutlineMm(shape, 100);
+      const route: PlanePoint[] = [
+        [-20, -20],
+        [20, -20],
+        [20, 20],
+        [-20, 20],
+        [-20, -20],
+        [-60, -20],
+      ];
+      const footprint = BuildRouteFootprint(wasm, route, outline, 1.2);
+
+      if (!footprint) {
+        throw new Error('footprint expected');
+      }
+
+      // One building away from the route, one the route crosses (x = 20)
+      const buildings = BuildBuildingsCutter(
+        wasm,
+        [
+          {
+            rings: [
+              [
+                [-33, -3],
+                [-27, -3],
+                [-27, 3],
+                [-33, 3],
+              ],
+            ],
+            heightM: 30,
+          },
+          {
+            rings: [
+              [
+                [15, -3],
+                [25, -3],
+                [25, 3],
+                [15, 3],
+              ],
+            ],
+            heightM: 30,
+          },
+        ],
+        sampler,
+        { zScale: 0.2, cellMm: 1, routeFootprint: footprint },
+      );
+
+      if (!buildings) {
+        throw new Error('buildings expected');
+      }
+
+      const routeCutter = BuildSurfaceCutter(footprint, sampler, {
+        bottomOffsetMm: -0.6,
+        topOffsetMm: 0.8,
+        cellMm: 1,
+      });
+      const reference = BuildTerrainManifold(wasm, sampler, outline, 1);
+      const parts = AssembleParts(
+        wasm,
+        BuildTerrainManifold(wasm, sampler, outline, 1),
+        [
+          { role: 'buildings', cutter: buildings.cutter },
+          { role: 'route', cutter: routeCutter },
+        ],
+        outline,
+      );
+      const handles: Array<{ delete(): void }> = [
+        footprint,
+        buildings.cutter,
+        routeCutter,
+        reference,
+        ...parts.map((part) => part.solid),
+      ];
+
+      try {
+        const [body, houses, ribbon] = parts.map((part) => part.solid);
+        const pairs = [
+          body.intersect(houses),
+          body.intersect(ribbon),
+          houses.intersect(ribbon),
+        ];
+        const joined = body.add(houses).add(ribbon);
+        const voids = reference.subtract(joined);
+
+        handles.push(...pairs, joined, voids);
+        expect(parts.map((part) => part.role)).toEqual([
+          'body',
+          'buildings',
+          'route',
+        ]);
+        expect(body.genus()).toBe(0);
+
+        for (const solid of [body, houses, ribbon]) {
+          expect(solid.status()).toBe('NoError');
+          expect(IsClosed(solid)).toBe(true);
+        }
+
+        for (const overlap of pairs) {
+          expect(overlap.volume()).toBeLessThan(1e-3);
+        }
+
+        expect(voids.volume()).toBeLessThan(0.5);
+        expect(buildings.count).toBe(2);
+      } finally {
+        for (const handle of handles) {
+          handle.delete();
+        }
+      }
+    },
+  );
+
+  it('does not cut a building that rises far above the body', () => {
+    const sampler = HillSampler();
+    const outline = BuildFrameOutlineMm('square', 100);
+    const body = BuildTerrainManifold(wasm, sampler, outline, 1);
+    const bodyTop = body.boundingBox().max[2];
+    const buildings = BuildBuildingsCutter(
+      wasm,
+      [
+        {
+          rings: [
+            [
+              [-3, -3],
+              [3, -3],
+              [3, 3],
+              [-3, 3],
+            ],
+          ],
+          heightM: 1000,
+        },
+      ],
+      sampler,
+      { zScale: 1, cellMm: 1, routeFootprint: null },
+    );
+
+    if (!buildings) {
+      throw new Error('buildings expected');
+    }
+
+    const cutterTop = buildings.cutter.boundingBox().max[2];
+    const parts = AssembleParts(
+      wasm,
+      body,
+      [{ role: 'buildings', cutter: buildings.cutter }],
+      outline,
+    );
+
+    try {
+      // Hilltop building clamped to 20 mm: its roof is above the old trim height
+      expect(cutterTop).toBeGreaterThan(bodyTop + 15);
+      expect(parts[1].solid.boundingBox().max[2]).toBeCloseTo(cutterTop, 6);
+    } finally {
+      buildings.cutter.delete();
+      parts.forEach((part) => part.solid.delete());
     }
   });
 

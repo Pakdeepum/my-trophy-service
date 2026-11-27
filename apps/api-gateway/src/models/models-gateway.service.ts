@@ -37,6 +37,7 @@ import {
   type RouteFileRef,
   type SaveModelPayload,
 } from '@app/contracts';
+import { BuildingsGatewayService } from '../buildings/buildings-gateway.service.js';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 
@@ -55,6 +56,7 @@ export class ModelsGatewayService {
     @Inject(serviceClients.terrain) private readonly terrainClient: ClientProxy,
     @Inject(serviceClients.model) private readonly modelClient: ClientProxy,
     private readonly storageService: StorageService,
+    private readonly buildingsGatewayService: BuildingsGatewayService,
   ) {}
 
   /**
@@ -128,8 +130,9 @@ export class ModelsGatewayService {
   }
 
   /**
-   * Orchestration: project -> terrain grid and route file (in parallel) ->
-   * mesh parts -> save record.
+   * Orchestration: project -> terrain grid, route file and (when on) the
+   * building layer, in parallel -> mesh parts -> save record.
+   * The map usually built the building layer already, so it comes from cache.
    * All steps share one 120 s deadline. Generated files are removed if saving fails.
    */
   private async RunGeneration(projectId: string): Promise<ModelRecord> {
@@ -150,7 +153,7 @@ export class ModelsGatewayService {
       project.frame.shape,
       project.area.sizeMeters,
     );
-    const [grid, route] = await Promise.all([
+    const [grid, route, buildings] = await Promise.all([
       SendRpc<BuildGridResult, BuildGridPayload>(
         this.terrainClient,
         terrainPatterns.buildGrid,
@@ -170,6 +173,12 @@ export class ModelsGatewayService {
         { id: project.id },
         this.Remaining(deadline),
       ),
+      project.buildings.enabled
+        ? this.buildingsGatewayService.RequestLayer(
+            project,
+            this.Remaining(deadline),
+          )
+        : Promise.resolve(null),
     ]);
     const modelId = randomUUID();
     const generated = await SendRpc<GenerateModelResult, GenerateModelPayload>(
@@ -183,10 +192,12 @@ export class ModelsGatewayService {
           frame: project.frame,
           terrain: project.terrain,
           route: project.route,
+          buildings: project.buildings,
           colors: project.colors,
         },
         grid,
         route,
+        buildings,
       },
       this.Remaining(deadline),
     );
