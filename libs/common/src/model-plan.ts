@@ -50,9 +50,10 @@ export function PlanGridResolution(input: {
 
 /**
  * Short stable hash of the settings that affect the generated files.
- * Route, building and terrain colors count (they are written into the 3MF);
- * the base color does not (preview only). The building color counts only
- * while buildings are on. The OSM data itself is not part of the hash.
+ * Route, building and the six terrain colors count (they are written into
+ * the 3MF); the base color and the color limit do not (they do not change
+ * the print). The building color counts only while buildings are on. The
+ * OSM data itself is not part of the hash.
  */
 export function ComputeModelConfigHash(project: {
   area: ProjectArea;
@@ -63,8 +64,6 @@ export function ComputeModelConfigHash(project: {
   colors: ProjectColors;
 }): string {
   const { area, frame, terrain, route, buildings, colors } = project;
-  const terrainColors: Record<string, string | undefined> =
-    colors.terrainColors;
 
   // Fixed key order so the hash does not depend on how the record was built
   const canonical = JSON.stringify({
@@ -84,7 +83,7 @@ export function ComputeModelConfigHash(project: {
       : [false],
     colors: [
       colors.routeColor.toLowerCase(),
-      ...terrainTypes.map((type) => terrainColors[type]?.toLowerCase() ?? null),
+      ...terrainTypes.map((type) => colors.terrainColors[type].toLowerCase()),
     ],
   });
 

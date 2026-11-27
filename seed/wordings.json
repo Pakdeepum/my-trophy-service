@@ -36,6 +36,48 @@
     "th": "กรอบและความสูง",
     "en": "Frame and height"
   },
+  "editor.section.colors": { "th": "สี", "en": "Colors" },
+  "colors.terrainTitle": {
+    "th": "สีพื้นที่ (จาก ESA WorldCover)",
+    "en": "Land cover colors (from ESA WorldCover)"
+  },
+  "colors.type.terrain": {
+    "th": "พื้นดินทั่วไป",
+    "en": "Bare ground and other land"
+  },
+  "colors.type.water": { "th": "น้ำ", "en": "Water" },
+  "colors.type.forest": { "th": "ป่าไม้", "en": "Forest" },
+  "colors.type.green": {
+    "th": "ไม้พุ่ม ทุ่งหญ้า ไร่นา",
+    "en": "Shrubs, grass and crops"
+  },
+  "colors.type.urban": { "th": "เมือง", "en": "Urban" },
+  "colors.type.snow": { "th": "หิมะและน้ำแข็ง", "en": "Snow and ice" },
+  "colors.route": { "th": "เส้นทาง", "en": "Route" },
+  "colors.buildings": { "th": "ตึก", "en": "Buildings" },
+  "colors.buildingsOff": {
+    "th": "ตึกปิดอยู่ จึงไม่นับสีนี้",
+    "en": "Buildings are off, so this color is not counted"
+  },
+  "colors.base": {
+    "th": "ฐาน (เฉพาะตัวอย่าง 3 มิติ ไม่นับ)",
+    "en": "Base (3D preview only, not counted)"
+  },
+  "colors.maxColors": {
+    "th": "จำนวนสีสูงสุดของงานพิมพ์",
+    "en": "Maximum print colors"
+  },
+  "colors.maxColors.4": { "th": "4 สี", "en": "4 colors" },
+  "colors.maxColors.7": { "th": "7 สี (ทดสอบ)", "en": "7 colors (testing)" },
+  "colors.inUse": { "th": "สีที่ใช้", "en": "Colors in use" },
+  "colors.hint": {
+    "th": "ประเภทที่ใช้สีเดียวกันพิมพ์เป็นชิ้นเดียวกัน ใช้สีซ้ำเพื่อให้อยู่ในจำนวนสีสูงสุด",
+    "en": "Types with the same color print as one part. Reuse a color to stay within the limit."
+  },
+  "colors.tooMany": {
+    "th": "ใช้สีเกินจำนวนสูงสุด ใช้สีซ้ำหรือเพิ่มจำนวนสีสูงสุด",
+    "en": "Too many colors. Reuse a color or raise the maximum."
+  },
   "area.padding": {
     "th": "พื้นที่เผื่อรอบเส้นทาง (0–100%)",
     "en": "Padding around the route (0–100%)"
@@ -46,9 +88,13 @@
     "th": "แสดงและพิมพ์ตึกจาก OpenStreetMap",
     "en": "Show and print buildings from OpenStreetMap"
   },
-  "buildings.filamentHint": {
-    "th": "ตึกเป็นชิ้นสีแยก งานพิมพ์ใช้ filament ได้สูงสุด 6 สี",
-    "en": "Buildings are a separate color part, so a print can need up to 6 filaments"
+  "buildings.colorHint": {
+    "th": "ตึกเป็นชิ้นแยก สีตึกนับรวมในจำนวนสีสูงสุด",
+    "en": "Buildings are a separate part. Their color counts toward the color limit."
+  },
+  "buildings.tooManyColors": {
+    "th": "เปิดตึกแล้วจะใช้สีเกินจำนวนสูงสุด ในส่วนสี ให้เปลี่ยนสีตึกให้ซ้ำกับสีที่ใช้อยู่ หรือเพิ่มจำนวนสีสูงสุด",
+    "en": "Turning buildings on would go over the color limit. In Colors, give buildings a color already in use or raise the maximum."
   },
   "buildings.loading": { "th": "กำลังโหลดตึก…", "en": "Loading buildings…" },
   "buildings.count": { "th": "ตึกที่พิมพ์ได้", "en": "Printable buildings" },
@@ -206,5 +252,9 @@
   "error.modelFailed": {
     "th": "สร้างโมเดลไม่สำเร็จ",
     "en": "Could not build the model"
+  },
+  "error.tooManyColors": {
+    "th": "โปรเจกต์ใช้สีเกินจำนวนสูงสุด",
+    "en": "The project uses more colors than its maximum"
   }
 }

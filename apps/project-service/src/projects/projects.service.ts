@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   BuildFrameOutlineFeature,
+  CountPrintColors,
   CreateRpcError,
   IsErrnoCode,
   RouteFilePath,
@@ -32,6 +33,7 @@ import {
 import {
   ApplyProjectChanges,
   ValidateProjectChanges,
+  WorsensColorLimit,
 } from './project-update.js';
 
 const storedGpxPathPattern = /^gpx\/[0-9a-f-]{36}\.gpx$/;
@@ -159,10 +161,11 @@ export class ProjectsService {
   }
 
   /**
-   * Change frame, padding, exaggeration, route width or the buildings toggle.
-   * Updates of one project run one at a time so two quick PATCHes cannot
-   * overwrite each other. The stored row gets the filled-in defaults too.
-   * Throws INVALID_PAYLOAD or NOT_FOUND.
+   * Change frame, padding, exaggeration, route width, the buildings toggle or
+   * the colors. Updates of one project run one at a time so two quick PATCHes
+   * cannot overwrite each other. The stored row gets the filled-in defaults too.
+   * Throws INVALID_PAYLOAD, NOT_FOUND, or TOO_MANY_COLORS when the change puts
+   * the project further over its color limit.
    */
   Update(payload: UpdateProjectPayload): Promise<ProjectView> {
     if (!ValidateProjectChanges(payload?.changes)) {
@@ -180,6 +183,18 @@ export class ProjectsService {
         payload.changes,
         new Date().toISOString(),
       );
+
+      if (WorsensColorLimit(project, changed)) {
+        throw CreateRpcError(
+          apiErrorCodes.tooManyColors,
+          'Too many print colors',
+          {
+            colorCount: CountPrintColors(changed),
+            maxColors: changed.colors.maxColors,
+          },
+        );
+      }
+
       const saved = await this.projectRepository.Update(project.id, {
         area: changed.area,
         frame: changed.frame,

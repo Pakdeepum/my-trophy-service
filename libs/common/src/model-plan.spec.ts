@@ -26,7 +26,15 @@ const colors: ProjectColors = {
   baseColor: '#3a3a3a',
   routeColor: '#d32f2f',
   buildingColor: '#e0e0e0',
-  terrainColors: { terrain: '#c9b38f' },
+  terrainColors: {
+    terrain: '#c9b38f',
+    water: '#4a90d9',
+    forest: '#c9b38f',
+    green: '#c9b38f',
+    urban: '#c9b38f',
+    snow: '#c9b38f',
+  },
+  maxColors: 4,
 };
 const project = {
   area,
@@ -97,10 +105,16 @@ describe('ComputeModelConfigHash', () => {
         ...project,
         colors: {
           ...colors,
-          terrainColors: { terrain: '#c9b38f', water: '#2060c0' },
+          terrainColors: { ...colors.terrainColors, forest: '#2e7d32' },
         },
       }),
     ).not.toBe(first);
+  });
+
+  it('ignores the color limit', () => {
+    expect(
+      ComputeModelConfigHash({ ...project, colors: { ...colors, maxColors: 7 } }),
+    ).toBe(ComputeModelConfigHash(project));
   });
 
   it('ignores the base color and the letter case of colors', () => {

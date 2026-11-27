@@ -246,10 +246,87 @@ describe('ProjectsService', () => {
 
     expect(loaded.buildings).toEqual({ enabled: true });
     expect(loaded.colors.buildingColor).toBe('#e0e0e0');
+    expect(loaded.colors.maxColors).toBe(4);
     expect(listed.buildings).toEqual({ enabled: true });
     expect(updated.buildings).toEqual({ enabled: false });
     expect(projects.rows[0].buildings).toEqual({ enabled: false });
     expect(projects.rows[0].colors.buildingColor).toBe('#e0e0e0');
+    expect(projects.rows[0].colors.terrainColors.forest).toBe('#c9b38f');
+    expect(projects.rows[0].colors.maxColors).toBe(4);
+  });
+
+  it('starts new projects with buildings off', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    expect(view.buildings).toEqual({ enabled: false });
+    expect(projects.rows[0].buildings).toEqual({ enabled: false });
+  });
+
+  it('rejects a color change over the limit with TOO_MANY_COLORS', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    await service.Update({
+      id: view.id,
+      changes: { colors: { terrainColors: { forest: '#2e7d32' } } },
+    });
+
+    await expect(
+      service.Update({
+        id: view.id,
+        changes: { colors: { terrainColors: { urban: '#9e9e9e' } } },
+      }),
+    ).rejects.toMatchObject({
+      error: {
+        code: 'TOO_MANY_COLORS',
+        details: { colorCount: 5, maxColors: 4 },
+      },
+    });
+    expect(projects.rows[0].colors.terrainColors.urban).toBe('#c9b38f');
+
+    const updated = await service.Update({
+      id: view.id,
+      changes: {
+        colors: { terrainColors: { urban: '#9e9e9e' }, maxColors: 7 },
+      },
+    });
+
+    expect(updated.colors.terrainColors.urban).toBe('#9e9e9e');
+    expect(updated.colors.maxColors).toBe(7);
+  });
+
+  it('rejects turning buildings on when their color goes over the limit', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    await service.Update({
+      id: view.id,
+      changes: { colors: { terrainColors: { forest: '#2e7d32' } } },
+    });
+
+    await expect(
+      service.Update({ id: view.id, changes: { buildings: { enabled: true } } }),
+    ).rejects.toMatchObject({ error: { code: 'TOO_MANY_COLORS' } });
+
+    const updated = await service.Update({
+      id: view.id,
+      changes: {
+        buildings: { enabled: true },
+        colors: { buildingColor: '#2e7d32' },
+      },
+    });
+
+    expect(updated.buildings).toEqual({ enabled: true });
   });
 
   it('rejects invalid changes and unknown projects', async () => {

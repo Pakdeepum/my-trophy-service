@@ -19,11 +19,33 @@ export const frameSizesMm = [100, 150, 200] as const;
 export type FrameSizeMm = (typeof frameSizesMm)[number];
 
 /**
- * Terrain types that can have their own color. `terrain` is the default.
+ * Land-cover types, each with its own color. `terrain` is the default (bare
+ * ground and everything not listed); `forest` is dark green (trees), `green`
+ * is light green (shrubs, grass, crops, wetland, moss).
  */
-export const terrainTypes = ['terrain', 'water', 'snow', 'vegetation'] as const;
+export const terrainTypes = [
+  'terrain',
+  'water',
+  'forest',
+  'green',
+  'urban',
+  'snow',
+] as const;
 
 export type TerrainType = (typeof terrainTypes)[number];
+
+/**
+ * Selectable limits for the number of distinct print colors (filament slots).
+ * 4 fits most multi-color printers; 7 is for testing.
+ */
+export const colorLimits = [4, 7] as const;
+
+export type ColorLimit = (typeof colorLimits)[number];
+
+/**
+ * A color as `#rrggbb`.
+ */
+export const hexColorPattern = /^#[0-9a-f]{6}$/i;
 
 /**
  * Allowed ranges for user settings.

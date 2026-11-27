@@ -11,3 +11,4 @@ export * from './model-plan.js';
 export * from './rpc-error.js';
 export * from './model-files.js';
 export * from './building-files.js';
+export * from './print-colors.js';

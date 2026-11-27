@@ -86,17 +86,18 @@ export const buildingGeometry = {
 } as const;
 
 /**
- * Roles of model parts (one color each): the body, the route, the buildings,
- * or one terrain type.
+ * Roles of model parts: the body (the `terrain` type), the route, the
+ * buildings, or one other terrain type.
  */
 export const modelPartRoles = [
   'body',
   'route',
   'buildings',
-  'terrain',
   'water',
+  'forest',
+  'green',
+  'urban',
   'snow',
-  'vegetation',
 ] as const;
 
 export type ModelPartRole = (typeof modelPartRoles)[number];

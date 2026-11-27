@@ -1,4 +1,5 @@
 import type {
+  ColorLimit,
   ExaggerationMode,
   FrameShape,
   FrameSizeMm,
@@ -44,11 +45,9 @@ export interface ProjectRouteSettings {
 }
 
 /**
- * Color per terrain type. `terrain` is required; a missing type falls back to it.
+ * Color per terrain type. Types with the same color print as one part.
  */
-export type TerrainColors = { terrain: string } & Partial<
-  Record<Exclude<TerrainType, 'terrain'>, string>
->;
+export type TerrainColors = Record<TerrainType, string>;
 
 /**
  * OSM buildings settings. When enabled, buildings are drawn on the map and
@@ -59,14 +58,27 @@ export interface ProjectBuildingSettings {
 }
 
 /**
- * Colors of the model. Base color is for the preview only. The building color
- * does not count toward the 4 terrain colors.
+ * Colors of the model. Base color is for the preview only.
+ * `maxColors` caps the distinct print colors: the six terrain colors, the
+ * route, and the buildings while on. The base color does not count.
  */
 export interface ProjectColors {
   baseColor: string;
   routeColor: string;
   buildingColor: string;
   terrainColors: TerrainColors;
+  maxColors: ColorLimit;
+}
+
+/**
+ * Color changes (PATCH). Terrain colors can be changed one type at a time.
+ */
+export interface ProjectColorChanges {
+  baseColor?: string;
+  routeColor?: string;
+  buildingColor?: string;
+  terrainColors?: Partial<TerrainColors>;
+  maxColors?: ColorLimit;
 }
 
 /**
@@ -140,6 +152,7 @@ export interface ProjectChanges {
   >;
   route?: Partial<Pick<ProjectRouteSettings, 'widthMm'>>;
   buildings?: Partial<ProjectBuildingSettings>;
+  colors?: ProjectColorChanges;
 }
 
 /**

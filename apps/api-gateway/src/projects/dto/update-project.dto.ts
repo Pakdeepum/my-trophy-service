@@ -6,19 +6,25 @@ import {
   IsNumber,
   IsObject,
   IsOptional,
+  Matches,
   Max,
   Min,
   ValidateNested,
 } from 'class-validator';
 import {
+  colorLimits,
   exaggerationModes,
   frameShapes,
   frameSizesMm,
+  hexColorPattern,
   projectSettingLimits,
+  type ColorLimit,
   type ExaggerationMode,
   type FrameShape,
   type FrameSizeMm,
 } from '@app/contracts';
+
+const hexColorMessage = '$property must be a color like #a1b2c3';
 
 /**
  * Frame changes.
@@ -81,6 +87,63 @@ export class UpdateBuildingsDto {
 }
 
 /**
+ * Terrain color changes, one `#rrggbb` color per type.
+ */
+export class UpdateTerrainColorsDto {
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  terrain?: string;
+
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  water?: string;
+
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  forest?: string;
+
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  green?: string;
+
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  urban?: string;
+
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  snow?: string;
+}
+
+/**
+ * Color changes: base, route, building and terrain colors, and the color
+ * limit (4 or 7). project-service checks the limit itself.
+ */
+export class UpdateColorsDto {
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  baseColor?: string;
+
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  routeColor?: string;
+
+  @IsOptional()
+  @Matches(hexColorPattern, { message: hexColorMessage })
+  buildingColor?: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateTerrainColorsDto)
+  terrainColors?: UpdateTerrainColorsDto;
+
+  @IsOptional()
+  @IsIn(colorLimits)
+  maxColors?: ColorLimit;
+}
+
+/**
  * Body of `PATCH /api/projects/:id`. Every part is optional.
  */
 export class UpdateProjectDto {
@@ -113,4 +176,10 @@ export class UpdateProjectDto {
   @ValidateNested()
   @Type(() => UpdateBuildingsDto)
   buildings?: UpdateBuildingsDto;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateColorsDto)
+  colors?: UpdateColorsDto;
 }

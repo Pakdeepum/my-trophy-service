@@ -1,13 +1,20 @@
-import { FitFrameArea } from '@app/common';
+import { ExcessPrintColors, FitFrameArea } from '@app/common';
 import {
+  colorLimits,
   exaggerationModes,
   frameShapes,
   frameSizesMm,
+  hexColorPattern,
   projectSettingLimits,
+  terrainTypes,
   type Bbox,
   type ProjectChanges,
+  type ProjectColors,
   type ProjectRecord,
+  type TerrainColors,
 } from '@app/contracts';
+
+const colorKeys = ['baseColor', 'routeColor', 'buildingColor'] as const;
 
 /**
  * True for a plain object (not null, not an array).
@@ -46,6 +53,50 @@ function IsOnStep(value: number, step: number): boolean {
 }
 
 /**
+ * True for a `#rrggbb` color string.
+ */
+function IsHexColor(value: unknown): boolean {
+  return typeof value === 'string' && hexColorPattern.test(value);
+}
+
+/**
+ * Number of color settings in a valid `colors` change, or -1 when invalid.
+ * Allowed: base, route and building colors, any of the six terrain colors,
+ * and the color limit (4 or 7).
+ */
+function CountColorChanges(colors: unknown): number {
+  if (
+    !IsPlainObject(colors) ||
+    !HasOnlyKeys(colors, [...colorKeys, 'terrainColors', 'maxColors'])
+  ) {
+    return -1;
+  }
+
+  const { terrainColors, maxColors } = colors;
+  const colorsValid = colorKeys.every(
+    (key) => colors[key] === undefined || IsHexColor(colors[key]),
+  );
+  const terrainValid =
+    terrainColors === undefined ||
+    (IsPlainObject(terrainColors) &&
+      HasOnlyKeys(terrainColors, [...terrainTypes]) &&
+      Object.values(terrainColors).every(IsHexColor));
+  const limitValid =
+    maxColors === undefined ||
+    (colorLimits as readonly unknown[]).includes(maxColors);
+
+  if (!colorsValid || !terrainValid || !limitValid) {
+    return -1;
+  }
+
+  const terrainCount = IsPlainObject(terrainColors)
+    ? Object.keys(terrainColors).length
+    : 0;
+
+  return Object.keys(colors).length - (terrainColors ? 1 : 0) + terrainCount;
+}
+
+/**
  * Validate PATCH changes received over TCP (mirrors the gateway DTO).
  * At least one setting must be present.
  */
@@ -54,12 +105,19 @@ export function ValidateProjectChanges(
 ): changes is ProjectChanges {
   if (
     !IsPlainObject(changes) ||
-    !HasOnlyKeys(changes, ['frame', 'area', 'terrain', 'route', 'buildings'])
+    !HasOnlyKeys(changes, [
+      'frame',
+      'area',
+      'terrain',
+      'route',
+      'buildings',
+      'colors',
+    ])
   ) {
     return false;
   }
 
-  const { frame, area, terrain, route, buildings } = changes;
+  const { frame, area, terrain, route, buildings, colors } = changes;
   let leafCount = 0;
 
   if (frame !== undefined) {
@@ -161,14 +219,67 @@ export function ValidateProjectChanges(
     leafCount += Object.keys(buildings).length;
   }
 
+  if (colors !== undefined) {
+    const colorCount = CountColorChanges(colors);
+
+    if (colorCount < 0) {
+      return false;
+    }
+
+    leafCount += colorCount;
+  }
+
   return leafCount > 0;
+}
+
+/**
+ * Merge color changes. Colors are stored lowercase, so the color count and
+ * the config hash do not depend on letter case.
+ */
+function ApplyColorChanges(
+  colors: ProjectColors,
+  changes: ProjectChanges['colors'],
+): ProjectColors {
+  if (!changes) {
+    return colors;
+  }
+
+  const terrainColors: TerrainColors = { ...colors.terrainColors };
+
+  for (const type of terrainTypes) {
+    const color = changes.terrainColors?.[type];
+
+    if (color !== undefined) {
+      terrainColors[type] = color.toLowerCase();
+    }
+  }
+
+  return {
+    baseColor: changes.baseColor?.toLowerCase() ?? colors.baseColor,
+    routeColor: changes.routeColor?.toLowerCase() ?? colors.routeColor,
+    buildingColor: changes.buildingColor?.toLowerCase() ?? colors.buildingColor,
+    terrainColors,
+    maxColors: changes.maxColors ?? colors.maxColors,
+  };
+}
+
+/**
+ * True when a change pushes a project further over its color limit: more
+ * colors over the limit than before. A project that is already over its
+ * limit can still save other settings or reduce its colors.
+ */
+export function WorsensColorLimit(
+  before: ProjectRecord,
+  after: ProjectRecord,
+): boolean {
+  return ExcessPrintColors(after) > ExcessPrintColors(before);
 }
 
 /**
  * Apply changes to a project. The area is fitted again from the route bbox
  * when the shape or the padding changes; a size-only change keeps the area.
  * The route width is stored rounded to 0.1 mm so no float noise reaches the
- * config hash. The buildings toggle never refits the area.
+ * config hash. The buildings toggle and the colors never refit the area.
  */
 export function ApplyProjectChanges(
   project: ProjectRecord,
@@ -179,6 +290,7 @@ export function ApplyProjectChanges(
   const frame = { ...project.frame, ...changes.frame };
   const terrain = { ...project.terrain, ...changes.terrain };
   const buildings = { ...project.buildings, ...changes.buildings };
+  const colors = ApplyColorChanges(project.colors, changes.colors);
   const route =
     changes.route?.widthMm === undefined
       ? project.route
@@ -200,6 +312,7 @@ export function ApplyProjectChanges(
     terrain,
     route,
     buildings,
+    colors,
     area,
     updatedAt: now,
   };

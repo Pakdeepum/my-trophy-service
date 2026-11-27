@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   BuildFrameOutlineMm,
+  CountPrintColors,
   CreateRpcError,
   ModelDownloadName,
   ModelFilePath,
@@ -9,11 +10,14 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
+  colorLimits,
   frameShapes,
   frameSizesMm,
   generationLimits,
+  hexColorPattern,
   projectSettingLimits,
   routeGeometry,
+  terrainTypes,
   type GenerateModelPayload,
   type GenerateModelResult,
   type ModelFile,
@@ -55,7 +59,6 @@ import {
 
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const hexColorPattern = /^#[0-9a-f]{6}$/i;
 const maxRouteHeightMm = 10;
 
 /**
@@ -65,10 +68,11 @@ const partNames: Record<ModelPartRole, string> = {
   body: 'Terrain',
   route: 'Route',
   buildings: 'Buildings',
-  terrain: 'Terrain',
   water: 'Water',
+  forest: 'Forest',
+  green: 'Green',
+  urban: 'Urban',
   snow: 'Snow',
-  vegetation: 'Vegetation',
 };
 
 /**
@@ -110,11 +114,11 @@ function PartColor(role: ModelPartRole, project: ModelProjectConfig): string {
     return colors.buildingColor;
   }
 
-  if (role === 'body' || role === 'terrain') {
+  if (role === 'body') {
     return colors.terrainColors.terrain;
   }
 
-  return colors.terrainColors[role] ?? colors.terrainColors.terrain;
+  return colors.terrainColors[role];
 }
 
 /**
@@ -451,7 +455,8 @@ export class ModelGeneratorService {
   }
 
   /**
-   * Reject payloads that cannot be built. Throws INVALID_PAYLOAD.
+   * Reject payloads that cannot be built. Throws INVALID_PAYLOAD, or
+   * TOO_MANY_COLORS when the print needs more colors than the project allows.
    */
   private ValidatePayload(payload: GenerateModelPayload): void {
     const project = payload?.project;
@@ -460,10 +465,12 @@ export class ModelGeneratorService {
     const colorsValid =
       typeof colors?.routeColor === 'string' &&
       hexColorPattern.test(colors.routeColor) &&
-      Object.values(terrainColors).every(
-        (color) => typeof color === 'string' && hexColorPattern.test(color),
+      terrainTypes.every(
+        (type) =>
+          typeof terrainColors[type] === 'string' &&
+          hexColorPattern.test(terrainColors[type]),
       ) &&
-      typeof terrainColors.terrain === 'string';
+      (colorLimits as readonly unknown[]).includes(colors.maxColors);
 
     // With buildings on, a layer and a building color are required; off means no layer
     const buildingsValid =
@@ -495,6 +502,16 @@ export class ModelGeneratorService {
       throw CreateRpcError(
         apiErrorCodes.invalidPayload,
         'Invalid model payload',
+      );
+    }
+
+    const colorCount = CountPrintColors(project);
+
+    if (colorCount > project.colors.maxColors) {
+      throw CreateRpcError(
+        apiErrorCodes.tooManyColors,
+        'Too many print colors',
+        { colorCount, maxColors: project.colors.maxColors },
       );
     }
   }
