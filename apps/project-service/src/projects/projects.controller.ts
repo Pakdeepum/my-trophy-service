@@ -43,7 +43,7 @@ export class ProjectsController {
   }
 
   /**
-   * Change frame, padding or exaggeration.
+   * Change frame, padding, exaggeration or route width.
    */
   @MessagePattern(projectPatterns.update)
   Update(@Payload() payload: UpdateProjectPayload): Promise<ProjectView> {

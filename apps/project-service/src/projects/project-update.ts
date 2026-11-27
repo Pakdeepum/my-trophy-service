@@ -39,6 +39,13 @@ function InRange(value: unknown, min: number, max: number): boolean {
 }
 
 /**
+ * True when a value is a whole multiple of a step (within float noise).
+ */
+function IsOnStep(value: number, step: number): boolean {
+  return Math.abs(value / step - Math.round(value / step)) < 1e-9;
+}
+
+/**
  * Validate PATCH changes received over TCP (mirrors the gateway DTO).
  * At least one setting must be present.
  */
@@ -47,12 +54,12 @@ export function ValidateProjectChanges(
 ): changes is ProjectChanges {
   if (
     !IsPlainObject(changes) ||
-    !HasOnlyKeys(changes, ['frame', 'area', 'terrain'])
+    !HasOnlyKeys(changes, ['frame', 'area', 'terrain', 'route'])
   ) {
     return false;
   }
 
-  const { frame, area, terrain } = changes;
+  const { frame, area, terrain, route } = changes;
   let leafCount = 0;
 
   if (frame !== undefined) {
@@ -118,12 +125,36 @@ export function ValidateProjectChanges(
     leafCount += Object.keys(terrain).length;
   }
 
+  if (route !== undefined) {
+    const validRoute =
+      IsPlainObject(route) &&
+      HasOnlyKeys(route, ['widthMm']) &&
+      (route.widthMm === undefined ||
+        (InRange(
+          route.widthMm,
+          projectSettingLimits.minRouteWidthMm,
+          projectSettingLimits.maxRouteWidthMm,
+        ) &&
+          IsOnStep(
+            route.widthMm as number,
+            projectSettingLimits.routeWidthStepMm,
+          )));
+
+    if (!validRoute) {
+      return false;
+    }
+
+    leafCount += Object.keys(route).length;
+  }
+
   return leafCount > 0;
 }
 
 /**
  * Apply changes to a project. The area is fitted again from the route bbox
  * when the shape or the padding changes; a size-only change keeps the area.
+ * The route width is stored rounded to 0.1 mm so no float noise reaches the
+ * config hash.
  */
 export function ApplyProjectChanges(
   project: ProjectRecord,
@@ -133,6 +164,13 @@ export function ApplyProjectChanges(
 ): ProjectRecord {
   const frame = { ...project.frame, ...changes.frame };
   const terrain = { ...project.terrain, ...changes.terrain };
+  const route =
+    changes.route?.widthMm === undefined
+      ? project.route
+      : {
+          ...project.route,
+          widthMm: Math.round(changes.route.widthMm * 10) / 10,
+        };
   const paddingPct = changes.area?.paddingPct ?? project.area.paddingPct;
   const refit =
     changes.frame?.shape !== undefined ||
@@ -141,5 +179,5 @@ export function ApplyProjectChanges(
     ? FitFrameArea({ bbox: routeBbox, shape: frame.shape, paddingPct })
     : project.area;
 
-  return { ...project, frame, terrain, area, updatedAt: now };
+  return { ...project, frame, terrain, route, area, updatedAt: now };
 }

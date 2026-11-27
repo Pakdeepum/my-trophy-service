@@ -14,7 +14,7 @@ export type FrameShape = (typeof frameShapes)[number];
 /**
  * Terrain piece sizes (widest dimension, mm). Each matches a base variant.
  */
-export const frameSizesMm = [50, 100, 150] as const;
+export const frameSizesMm = [100, 150, 200] as const;
 
 export type FrameSizeMm = (typeof frameSizesMm)[number];
 
@@ -33,6 +33,9 @@ export const projectSettingLimits = {
   maxPaddingPct: 100,
   minExaggeration: 0.5,
   maxExaggeration: 20,
+  minRouteWidthMm: 0.4,
+  maxRouteWidthMm: 2,
+  routeWidthStepMm: 0.1,
 } as const;
 
 /**

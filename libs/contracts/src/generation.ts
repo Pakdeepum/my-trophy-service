@@ -11,6 +11,9 @@ export const generationLimits = {
   simplifyToleranceMm: 0.02,
   maxTileZoom: 15,
   maxAutoExaggeration: 10,
+
+  // Two 0.4 mm nozzle widths: gaps narrower than this are filled, and it caps
+  // the size of edge pieces the route cleanup removes. Not the route width.
   minFeatureMm: 0.8,
 } as const;
 
@@ -22,6 +25,8 @@ export const generationLimits = {
  * - `edgeOvershootMm`: the ribbon is built this far past the outline, then trimmed flush.
  * - `minStepMm`: consecutive points closer than this are dropped.
  * - `maxPoints`: upper bound of stored route points.
+ * - `openWidthRatio`: the opening removes pieces narrower than
+ *   min(minFeatureMm, openWidthRatio x width), so it never erases the ribbon.
  */
 export const routeGeometry = {
   simplifyMm: 0.2,
@@ -30,6 +35,7 @@ export const routeGeometry = {
   edgeOvershootMm: 0.1,
   minStepMm: 0.01,
   maxPoints: 5000,
+  openWidthRatio: 0.8,
 } as const;
 
 /**

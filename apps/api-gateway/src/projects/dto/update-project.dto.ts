@@ -59,6 +59,18 @@ export class UpdateTerrainDto {
 }
 
 /**
+ * Route changes (width only; 0.4 to 2.0 mm in 0.1 mm steps). One decimal
+ * within the range means only the 0.1 mm steps pass.
+ */
+export class UpdateRouteDto {
+  @IsOptional()
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 1 })
+  @Min(projectSettingLimits.minRouteWidthMm)
+  @Max(projectSettingLimits.maxRouteWidthMm)
+  widthMm?: number;
+}
+
+/**
  * Body of `PATCH /api/projects/:id`. Every part is optional.
  */
 export class UpdateProjectDto {
@@ -79,4 +91,10 @@ export class UpdateProjectDto {
   @ValidateNested()
   @Type(() => UpdateTerrainDto)
   terrain?: UpdateTerrainDto;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateRouteDto)
+  route?: UpdateRouteDto;
 }

@@ -60,6 +60,14 @@
     "en": "Automatic (up to 10×)"
   },
   "frame.exaggeration.manual": { "th": "กำหนดเอง", "en": "Manual" },
+  "frame.routeWidth": {
+    "th": "ความกว้างเส้นทาง (0.4–2.0 มม.)",
+    "en": "Route width (0.4–2.0 mm)"
+  },
+  "frame.routeWidth.hint": {
+    "th": "0.4 มม. เท่ากับหัวฉีดมาตรฐาน เป็นเส้นที่บางที่สุดที่พิมพ์ได้",
+    "en": "0.4 mm matches a standard nozzle, the thinnest printable line"
+  },
   "frame.exaggeration.value": {
     "th": "ตัวคูณ (0.5–20)",
     "en": "Multiplier (0.5–20)"

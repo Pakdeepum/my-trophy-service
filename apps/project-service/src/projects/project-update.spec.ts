@@ -28,6 +28,9 @@ describe('ValidateProjectChanges', () => {
     { area: { paddingPct: 0 } },
     { area: { paddingPct: 100 } },
     { terrain: { exaggerationMode: 'manual', exaggeration: 3.5 } },
+    { route: { widthMm: 0.4 } },
+    { route: { widthMm: 2 } },
+    { route: { widthMm: 0.7 } },
   ])('accepts %j', (changes) => {
     expect(ValidateProjectChanges(changes)).toBe(true);
   });
@@ -45,6 +48,12 @@ describe('ValidateProjectChanges', () => {
     { terrain: { exaggeration: '2' } },
     { frame: [] },
     { colors: { baseColor: '#000' } },
+    { route: {} },
+    { route: { widthMm: 0.3 } },
+    { route: { widthMm: 2.1 } },
+    { route: { widthMm: 0.85 } },
+    { route: { widthMm: '1' } },
+    { route: { heightMm: 1 } },
     null,
   ])('rejects %j', (changes) => {
     expect(ValidateProjectChanges(changes)).toBe(false);
@@ -95,5 +104,24 @@ describe('ApplyProjectChanges', () => {
     expect(changed.frame).toEqual({ shape: 'square', sizeMm: 150 });
     expect(changed.terrain.exaggeration).toBe(3);
     expect(changed.terrain.targetReliefMm).toBe(20);
+  });
+});
+
+describe('route width', () => {
+  it('merges the width, keeps the height and does not refit the area', () => {
+    const project = Project();
+    const changed = ApplyProjectChanges(
+      project,
+      bbox,
+      { route: { widthMm: 0.30000000000000004 + 0.1 } },
+      now,
+    );
+
+    expect(changed.route).toEqual({ widthMm: 0.4, heightMm: 0.8 });
+    expect(changed.area).toBe(project.area);
+  });
+
+  it('starts new projects at 0.8 mm', () => {
+    expect(Project().route).toEqual({ widthMm: 0.8, heightMm: 0.8 });
   });
 });

@@ -15,7 +15,8 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 - `project.create`, `project.findAll`, `project.findById`, `project.update`, `project.getRoute`
 - Every project view includes `frameOutline`, a GeoJSON Polygon built with `BuildFrameOutlineFeature`.
 - `project.update { id, changes }`:
-  - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode` and `terrain.exaggeration`.
+  - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode`, `terrain.exaggeration` and `route.widthMm` (0.4–2.0 mm on a 0.1 mm step, stored rounded to 0.1).
+  - New projects start with `route.widthMm` 0.8 (`project-defaults.ts`).
   - Validated by `ValidateProjectChanges`.
   - The area is fitted again from the GPX bbox (`FitFrameArea`) when the shape or padding changes.
   - Updates to one project run one at a time (`RunSerialized`).

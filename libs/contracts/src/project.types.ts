@@ -127,6 +127,7 @@ export interface ProjectChanges {
   terrain?: Partial<
     Pick<ProjectTerrainSettings, 'exaggerationMode' | 'exaggeration'>
   >;
+  route?: Partial<Pick<ProjectRouteSettings, 'widthMm'>>;
 }
 
 /**

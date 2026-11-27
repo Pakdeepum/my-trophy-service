@@ -47,6 +47,12 @@ describe('PlanGridResolution', () => {
       PlanGridResolution({ sizeMm: 150, sizeMeters: 1000, cellMm: 0.4 }).cellMm,
     ).toBe(0.5);
   });
+
+  it('keeps at most 300 cells per side at 200 mm', () => {
+    expect(
+      PlanGridResolution({ sizeMm: 200, sizeMeters: 1000, cellMm: 0.4 }).cellMm,
+    ).toBeCloseTo(200 / 300, 6);
+  });
 });
 
 describe('ComputeModelConfigHash', () => {
@@ -68,6 +74,9 @@ describe('ComputeModelConfigHash', () => {
 
     expect(
       ComputeModelConfigHash({ ...project, route: { ...route, heightMm: 1 } }),
+    ).not.toBe(first);
+    expect(
+      ComputeModelConfigHash({ ...project, route: { ...route, widthMm: 0.4 } }),
     ).not.toBe(first);
     expect(
       ComputeModelConfigHash({

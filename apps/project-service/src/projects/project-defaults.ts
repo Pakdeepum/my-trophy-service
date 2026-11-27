@@ -13,6 +13,7 @@ export interface DefaultProjectInput {
 }
 
 const defaultPaddingPct = 10;
+const defaultRouteWidthMm = 0.8;
 
 /**
  * Build a new project with default settings. The area auto-fits the route
@@ -36,7 +37,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
       minThicknessMm: 5.5,
       cellMm: 0.4,
     },
-    route: { widthMm: 1.2, heightMm: 0.8 },
+    route: { widthMm: defaultRouteWidthMm, heightMm: 0.8 },
     colors: {
       baseColor: '#3a3a3a',
       routeColor: '#d32f2f',

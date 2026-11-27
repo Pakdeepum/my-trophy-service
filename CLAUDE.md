@@ -55,9 +55,9 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - at most 64 tiles
 - at most 1M triangles
 - auto exaggeration capped at 10×
-- minimum feature 0.8 mm
+- minimum feature 0.8 mm (two nozzle lines): the gap-fill size and the cap for edge-piece removal, not the route width
 
-**Route geometry:** `routeGeometry` in the same file (simplify 0.2 mm, embed 0.6 mm, 16 circle segments, 0.1 mm edge overshoot).
+**Route geometry:** `routeGeometry` in the same file (simplify 0.2 mm, embed 0.6 mm, 16 circle segments, 0.1 mm edge overshoot, opening ratio 0.8).
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
@@ -92,7 +92,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 ## Validation
 
 - Use `class-validator` DTOs with `ValidationPipe` at the gateway.
-- Rules: at most 4 terrain colors, size in {50, 100, 150}, shape in the 5 allowed shapes.
+- Rules: at most 4 terrain colors, size in {100, 150, 200}, shape in the 5 allowed shapes, route width 0.4–2.0 mm in 0.1 mm steps.
 
 ## Toolchain notes
 

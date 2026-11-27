@@ -3,7 +3,8 @@ import { generationLimits, routeGeometry } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
 import { WasmScope } from '../manifold/wasm-scope.js';
 
-const footprintSimplifyMm = 0.005;
+// Small enough that a 0.4 mm ribbon keeps its full width (0.005 narrowed it)
+const footprintSimplifyMm = 0.001;
 
 /**
  * Counter-clockwise polygon approximating a circle.
@@ -28,14 +29,36 @@ export function CirclePoints(
 }
 
 /**
+ * Radii of the route cleanup for a ribbon width (mm).
+ * - Closing: half the minimum feature at every width (it only adds material,
+ *   so it never erases a thin ribbon).
+ * - Opening: half of min(minimum feature, openWidthRatio x width), so it stays
+ *   below the ribbon's own width (16-segment caps are about 0.98 x width wide).
+ */
+export function RouteCleanupRadii(widthMm: number): {
+  closeRadius: number;
+  openRadius: number;
+} {
+  return {
+    closeRadius: generationLimits.minFeatureMm / 2,
+    openRadius:
+      Math.min(
+        generationLimits.minFeatureMm,
+        routeGeometry.openWidthRatio * widthMm,
+      ) / 2,
+  };
+}
+
+/**
  * 2D footprint of the route ribbon (mm), or null when nothing printable is left.
  * Returns a live CrossSection the caller must delete.
  * 1. Stroke: hull of the round caps of each segment, all unioned.
- * 2. Closing (grow then shrink by half the minimum feature): fills gaps and
- *    holes narrower than the minimum feature, e.g. between out-and-back passes.
+ * 2. Closing (grow then shrink): fills gaps and holes narrower than the
+ *    minimum feature, e.g. between out-and-back passes.
  * 3. Clip to the outline plus a small overshoot (trimmed flush later).
- * 4. Opening (shrink then grow): removes necks and slivers narrower than the
- *    minimum feature, e.g. where the ribbon grazes the frame edge.
+ * 4. Opening (shrink then grow): removes necks and slivers narrower than
+ *    min(minimum feature, openWidthRatio x width), measured before the flush
+ *    trim, e.g. where the ribbon grazes the frame edge.
  */
 export function BuildRouteFootprint(
   wasm: ManifoldToplevel,
@@ -50,7 +73,7 @@ export function BuildRouteFootprint(
   const scope = new WasmScope();
   const radius = widthMm / 2;
   const segments = routeGeometry.circleSegments;
-  const featureRadius = generationLimits.minFeatureMm / 2;
+  const { closeRadius, openRadius } = RouteCleanupRadii(widthMm);
 
   try {
     let stroke: CrossSection;
@@ -82,11 +105,9 @@ export function BuildRouteFootprint(
       }
     }
 
-    const grown = scope.Track(
-      stroke.offset(featureRadius, 'Round', 2, segments),
-    );
+    const grown = scope.Track(stroke.offset(closeRadius, 'Round', 2, segments));
     const closed = scope.Track(
-      grown.offset(-featureRadius, 'Round', 2, segments),
+      grown.offset(-closeRadius, 'Round', 2, segments),
     );
     const outline = scope.Track(wasm.CrossSection.ofPolygons([outlineMm]));
     const clip = scope.Track(
@@ -94,11 +115,9 @@ export function BuildRouteFootprint(
     );
     const clipped = scope.Track(closed.intersect(clip));
     const shrunk = scope.Track(
-      clipped.offset(-featureRadius, 'Round', 2, segments),
+      clipped.offset(-openRadius, 'Round', 2, segments),
     );
-    const opened = scope.Track(
-      shrunk.offset(featureRadius, 'Round', 2, segments),
-    );
+    const opened = scope.Track(shrunk.offset(openRadius, 'Round', 2, segments));
     const footprint = scope.Track(opened.simplify(footprintSimplifyMm));
 
     if (footprint.isEmpty() || footprint.area() <= 0) {

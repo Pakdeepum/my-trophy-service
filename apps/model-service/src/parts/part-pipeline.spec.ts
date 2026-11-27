@@ -11,7 +11,10 @@ import {
 } from '../mesh/surface-sampler.js';
 import { BuildTerrainManifold } from '../mesh/terrain-solid.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
-import { BuildRouteFootprint } from '../route/route-footprint.js';
+import {
+  BuildRouteFootprint,
+  RouteCleanupRadii,
+} from '../route/route-footprint.js';
 import { AssembleParts } from './part-assembler.js';
 
 /**
@@ -301,6 +304,166 @@ describe('AssembleParts', () => {
       expect(parts.map((part) => part.role)).toEqual(['body']);
     } finally {
       parts.forEach((part) => part.solid.delete());
+    }
+  });
+});
+
+describe('narrow route widths', () => {
+  let wasm: ManifoldToplevel;
+  const square = BuildFrameOutlineMm('square', 100);
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
+  });
+
+  /**
+   * Footprint area of a path (0 when nothing is left); deletes the footprint.
+   */
+  function FootprintArea(path: PlanePoint[], widthMm: number): number {
+    const footprint = BuildRouteFootprint(wasm, path, square, widthMm);
+
+    try {
+      return footprint?.area() ?? 0;
+    } finally {
+      footprint?.delete();
+    }
+  }
+
+  it.each([
+    [0.4, 0.16],
+    [0.8, 0.32],
+    [1.2, 0.4],
+    [2, 0.4],
+  ])('cleanup radii at %f mm: close 0.4, open %f', (widthMm, openRadius) => {
+    const radii = RouteCleanupRadii(widthMm);
+
+    expect(radii.closeRadius).toBeCloseTo(0.4, 9);
+    expect(radii.openRadius).toBeCloseTo(openRadius, 9);
+  });
+
+  it('keeps a 0.4 mm ribbon', () => {
+    const footprint = BuildRouteFootprint(
+      wasm,
+      [
+        [-20, 0],
+        [20, 0],
+      ],
+      square,
+      0.4,
+    );
+
+    try {
+      expect(footprint?.area()).toBeCloseTo(40 * 0.4 + Math.PI * 0.04, 1);
+      expect(footprint?.bounds().max[1]).toBeCloseTo(0.2, 2);
+    } finally {
+      footprint?.delete();
+    }
+  });
+
+  it.each([0.4, 0.8, 1.2, 2])(
+    'keeps a %f mm ribbon at its narrowest direction',
+    (widthMm) => {
+      const angle = Math.PI / 16;
+      const length = 30;
+
+      // 16-segment caps are narrowest at 11.25 degrees
+      const area = FootprintArea(
+        [
+          [0, 0],
+          [length * Math.cos(angle), length * Math.sin(angle)],
+        ],
+        widthMm,
+      );
+
+      expect(area).toBeGreaterThan(0.95 * length * widthMm);
+    },
+  );
+
+  it('fills gaps under 0.8 mm between 0.4 mm passes, not wider ones', () => {
+    const OutAndBack = (gapMm: number): PlanePoint[] => [
+      [-20, 0],
+      [20, 0],
+      [20, gapMm],
+      [-20, gapMm],
+    ];
+
+    expect(FootprintArea(OutAndBack(1.0), 0.4)).toBeGreaterThan(50);
+    expect(FootprintArea(OutAndBack(1.3), 0.4)).toBeLessThan(40);
+  });
+
+  it('handles a 0.4 mm ribbon at the frame edge', () => {
+    const AlongY = (y: number): PlanePoint[] => [
+      [-40, y],
+      [40, y],
+    ];
+    const inside = BuildRouteFootprint(wasm, AlongY(49.7), square, 0.4);
+
+    try {
+      expect(inside).not.toBeNull();
+      expect(inside?.bounds().max[1]).toBeLessThanOrEqual(50.1 + 1e-6);
+    } finally {
+      inside?.delete();
+    }
+
+    expect(BuildRouteFootprint(wasm, AlongY(50.15), square, 0.4)).toBeNull();
+    expect(BuildRouteFootprint(wasm, AlongY(50), square, 0.4)).toBeNull();
+  });
+
+  it('assembles a disjoint 0.4 mm route part', () => {
+    const sampler = HillSampler();
+    const footprint = BuildRouteFootprint(
+      wasm,
+      [
+        [-20, -20],
+        [20, -20],
+        [20, 20],
+        [-20, 20],
+        [-20, -20],
+      ],
+      square,
+      0.4,
+    );
+
+    if (!footprint) {
+      throw new Error('footprint expected');
+    }
+
+    const cutter = BuildSurfaceCutter(footprint, sampler, {
+      bottomOffsetMm: -0.6,
+      topOffsetMm: 0.8,
+      cellMm: 1,
+    });
+    const parts = AssembleParts(
+      wasm,
+      BuildTerrainManifold(wasm, sampler, square, 1),
+      [{ role: 'route', cutter }],
+      square,
+    );
+    const handles: Array<{ delete(): void }> = [
+      footprint,
+      cutter,
+      ...parts.map((part) => part.solid),
+    ];
+
+    try {
+      const [body, ribbon] = parts.map((part) => part.solid);
+      const overlap = body.intersect(ribbon);
+
+      handles.push(overlap);
+      expect(parts.map((part) => part.role)).toEqual(['body', 'route']);
+
+      // The ribbon keeps its full 0.4 mm width (loop centerline at +-20)
+      expect(ribbon.boundingBox().max[1]).toBeCloseTo(20.2, 2);
+      expect(body.status()).toBe('NoError');
+      expect(body.genus()).toBe(0);
+      expect(ribbon.status()).toBe('NoError');
+      expect(IsClosed(body)).toBe(true);
+      expect(IsClosed(ribbon)).toBe(true);
+      expect(overlap.volume()).toBeLessThan(1e-3);
+    } finally {
+      for (const handle of handles) {
+        handle.delete();
+      }
     }
   });
 });

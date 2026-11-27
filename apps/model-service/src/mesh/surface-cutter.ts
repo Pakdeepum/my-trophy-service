@@ -1,8 +1,11 @@
 import { CreateRpcError } from '@app/common';
-import { apiErrorCodes, generationLimits } from '@app/contracts';
+import { apiErrorCodes } from '@app/contracts';
 import type { CrossSection, Manifold } from 'manifold-3d';
 import { WasmScope } from '../manifold/wasm-scope.js';
 import type { SurfaceSampler } from './surface-sampler.js';
+
+// Finer than the body's 0.02 mm: at 0.02 a 0.4 mm ribbon came out 0.37 mm wide
+const cutterSimplifyMm = 0.005;
 
 /**
  * Vertical range of a surface cutter relative to the terrain surface, mm
@@ -50,9 +53,7 @@ export function BuildSurfaceCutter(
         }
       }),
     );
-    const cutter = scope.Track(
-      warped.simplify(generationLimits.simplifyToleranceMm),
-    );
+    const cutter = scope.Track(warped.simplify(cutterSimplifyMm));
     const status = cutter.status();
 
     if (status !== 'NoError' || cutter.isEmpty()) {

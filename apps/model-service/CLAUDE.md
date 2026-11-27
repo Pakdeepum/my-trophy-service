@@ -14,9 +14,10 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 **Route footprint** (`route/route-footprint.ts`, `BuildRouteFootprint`):
 - Stroke: `CrossSection.hull` of the two end circles of each segment, then `CrossSection.union`.
-- Closing (offset +0.4, then −0.4) fills gaps narrower than 0.8 mm.
+- `RouteCleanupRadii(widthMm)` gives the radii. Closing (offset +0.4, then −0.4) fills gaps narrower than 0.8 mm at every width.
 - Clip to the outline offset by 0.1 mm.
-- Opening (offset −0.4, then +0.4) removes slivers narrower than 0.8 mm.
+- Opening (offset −r, then +r, r = min(0.8, 0.8 × width) / 2) removes slivers narrower than 2r, measured before the flush trim. At 1.2 mm and wider r = 0.4; at 0.4 mm r = 0.16, so the ribbon itself survives.
+- The footprint is simplified at 0.001 mm and the cutter at 0.005 mm. The body's 0.02 mm made a 0.4 mm ribbon about 0.37 mm wide.
 - Returns null when nothing is left. The model then has no route part.
 
 **Surface cutter** (`mesh/surface-cutter.ts`): extrude a 2D region, `refineToLength(cellMm)`, then shift each vertical column by the surface height. The route uses −0.6 mm to +0.8 mm. `mesh/surface-sampler.ts` gives the body and the cutter the same height math.
@@ -63,7 +64,7 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 
 ## Pipeline (manifold-3d)
 
-1. **Scale:** `scale = sizeMm / areaMeters`. Mesh units are mm. Sizes are 50, 100 or 150 mm.
+1. **Scale:** `scale = sizeMm / areaMeters`. Mesh units are mm. Sizes are 100, 150 or 200 mm.
 2. **Exaggeration:** auto mode fits the relief to about 20 mm. Manual mode uses the project value.
 3. **Thickness:** the solid under the lowest point must be at least socket depth (4 mm) + 1.5 mm.
 4. **Frame solid:**
@@ -73,7 +74,7 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 5. **Route:**
    - Clip the GPX path to the frame. Simplify it with Douglas–Peucker (about 0.2 mm tolerance).
    - Build a stroke from the `hull` of circles at consecutive points, then union.
-   - Make a raised ribbon 1.2 mm wide × 0.8 mm high that follows the terrain surface. It is a separate part.
+   - Make a raised ribbon of the project's width (0.4–2.0 mm), 0.8 mm high, that follows the terrain surface. It is a separate part.
 6. **Terrain colors:**
    - Turn class masks into polygons (marching squares, custom code).
    - Each non-default type becomes a cap part: region prism ∩ top skin (about 1.0 mm). Subtract the cap from the body.
@@ -87,5 +88,5 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
 ## Rules
 
 - Call `delete()` on every manifold-3d WASM object when done, or memory leaks.
-- Keep the minimum feature size at or above 0.8 mm.
+- Nothing is built narrower than one 0.4 mm nozzle line: route width is 0.4–2.0 mm. Gaps narrower than `minFeatureMm` (0.8 mm, two nozzle lines) are filled. The opening must stay below the ribbon's own width (16-segment caps are about 0.98 × width). Do not lower `minFeatureMm`.
 - Default cell size is 0.4 mm. Cap the cell count to bound memory and triangle count.

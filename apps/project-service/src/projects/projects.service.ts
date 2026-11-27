@@ -156,8 +156,8 @@ export class ProjectsService {
   }
 
   /**
-   * Change frame, padding or exaggeration. Updates of one project run one at a
-   * time so two quick PATCHes cannot overwrite each other.
+   * Change frame, padding, exaggeration or route width. Updates of one
+   * project run one at a time so two quick PATCHes cannot overwrite each other.
    * Throws INVALID_PAYLOAD or NOT_FOUND.
    */
   Update(payload: UpdateProjectPayload): Promise<ProjectView> {
@@ -180,6 +180,7 @@ export class ProjectsService {
         area: changed.area,
         frame: changed.frame,
         terrain: changed.terrain,
+        route: changed.route,
         updatedAt: changed.updatedAt,
       });
 

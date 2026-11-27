@@ -205,6 +205,21 @@ describe('ProjectsService', () => {
     expect(projects.rows[0].frame.shape).toBe('hexagon');
   });
 
+  it('saves a route width change', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const updated = await service.Update({
+      id: view.id,
+      changes: { route: { widthMm: 0.5 } },
+    });
+
+    expect(updated.route).toEqual({ widthMm: 0.5, heightMm: 0.8 });
+    expect(projects.rows[0].route).toEqual({ widthMm: 0.5, heightMm: 0.8 });
+  });
+
   it('rejects invalid changes and unknown projects', async () => {
     expect(() =>
       service.Update({ id: 'x', changes: { frame: { sizeMm: 120 } } as never }),

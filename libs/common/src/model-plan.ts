@@ -12,8 +12,9 @@ import {
 /**
  * Bump when the mesh pipeline changes output for the same settings.
  * 3: route part, 3MF and STL ZIP.
+ * 4: route cleanup scales with the route width; finer footprint simplify.
  */
-export const modelPipelineVersion = 3;
+export const modelPipelineVersion = 4;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -26,7 +27,8 @@ export interface GridResolution {
 
 /**
  * Pick the grid cell size. The requested `cellMm` is raised to stay within
- * `minCellMm` and `maxCellsPerSide` (100 mm keeps 0.4 mm; 150 mm uses 0.5 mm).
+ * `minCellMm` and `maxCellsPerSide` (100 mm keeps 0.4 mm; 150 mm uses 0.5 mm;
+ * 200 mm uses 0.67 mm).
  */
 export function PlanGridResolution(input: {
   sizeMm: number;

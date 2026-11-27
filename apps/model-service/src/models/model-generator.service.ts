@@ -12,6 +12,7 @@ import {
   frameShapes,
   frameSizesMm,
   generationLimits,
+  projectSettingLimits,
   routeGeometry,
   type GenerateModelPayload,
   type GenerateModelResult,
@@ -49,7 +50,7 @@ import {
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const hexColorPattern = /^#[0-9a-f]{6}$/i;
-const maxRouteSizeMm = 10;
+const maxRouteHeightMm = 10;
 
 /**
  * Part name shown in slicers.
@@ -396,10 +397,10 @@ export class ModelGeneratorService {
       typeof project.terrain?.minThicknessMm === 'number' &&
       InRange(
         project.route?.widthMm,
-        generationLimits.minFeatureMm,
-        maxRouteSizeMm,
+        projectSettingLimits.minRouteWidthMm,
+        projectSettingLimits.maxRouteWidthMm,
       ) &&
-      InRange(project.route?.heightMm, 0.1, maxRouteSizeMm) &&
+      InRange(project.route?.heightMm, 0.1, maxRouteHeightMm) &&
       colorsValid &&
       IsRouteFileRef(payload.route);
 
