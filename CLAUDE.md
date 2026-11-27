@@ -22,10 +22,38 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 - All services share the local filesystem for the POC. Later it becomes object storage.
 - The gateway applies an RxJS `timeout` to every client call (120 s for generation).
 
-## Folders (gitignored)
+## Folders
 
-- `db/`: JSON collections, one file per collection.
-- `storage/gpx`, `storage/grids`, `storage/models`, `storage/tile-cache`: uploaded and generated files.
+**Gitignored:**
+- `db/` (`DB_DIR`): JSON collections, one file per collection.
+- `storage/` (`STORAGE_DIR`): `gpx`, `grids`, `models`, `tile-cache` for uploaded and generated files.
+
+**Committed:**
+- `seed/wordings.json` (`WORDINGS_SEED_PATH`): source of wording keys.
+- `test/fixtures/`: sample GPX files for tests and manual checks.
+
+Paths in env are resolved from the working directory (`MyTrophyService/`).
+
+**Storage rules:**
+- Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
+- Never use the client file name on disk.
+
+## Errors
+
+- A TCP service throws `CreateRpcError(code, message, details?)` (`@app/common`).
+- The gateway maps errors with `MapRpcError`:
+
+| Error | HTTP status |
+|---|---|
+| NOT_FOUND | 404 |
+| INVALID_GPX | 422 |
+| INVALID_PAYLOAD / INVALID_FILE | 400 |
+| timeout | 504 |
+| connection refused | 503 |
+| other upstream error | 502 |
+
+- Every HTTP error body is `{ statusCode, code?, message, details? }`.
+- Call TCP services from the gateway with `SendRpc()`, which applies the timeout and the error mapping.
 
 ## Database
 

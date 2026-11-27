@@ -1,0 +1,133 @@
+import type {
+  ExaggerationMode,
+  FrameShape,
+  FrameSizeMm,
+  TerrainType,
+} from './domain.js';
+import type { Bbox, LonLat } from './geo.types.js';
+
+/**
+ * Area of the map covered by the terrain piece.
+ */
+export interface ProjectArea {
+  centerLat: number;
+  centerLon: number;
+  sizeMeters: number;
+  paddingPct: number;
+}
+
+/**
+ * Frame outline and size of the terrain piece.
+ */
+export interface ProjectFrame {
+  shape: FrameShape;
+  sizeMm: FrameSizeMm;
+}
+
+/**
+ * Terrain mesh settings.
+ */
+export interface ProjectTerrainSettings {
+  exaggerationMode: ExaggerationMode;
+  exaggeration: number;
+  targetReliefMm: number;
+  minThicknessMm: number;
+  cellMm: number;
+}
+
+/**
+ * Raised route ribbon settings.
+ */
+export interface ProjectRouteSettings {
+  widthMm: number;
+  heightMm: number;
+}
+
+/**
+ * Color per terrain type. `terrain` is required; a missing type falls back to it.
+ */
+export type TerrainColors = { terrain: string } & Partial<
+  Record<Exclude<TerrainType, 'terrain'>, string>
+>;
+
+/**
+ * Colors of the model. Base color is for the preview only.
+ */
+export interface ProjectColors {
+  baseColor: string;
+  routeColor: string;
+  terrainColors: TerrainColors;
+}
+
+/**
+ * One row of `db/projects.json`.
+ */
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  gpxFileId: string;
+  area: ProjectArea;
+  frame: ProjectFrame;
+  terrain: ProjectTerrainSettings;
+  route: ProjectRouteSettings;
+  colors: ProjectColors;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Where the route points came from in the GPX file.
+ */
+export type GpxSource = 'track' | 'route';
+
+/**
+ * One row of `db/gpx-files.json`. `routePath` is simplified for display.
+ */
+export interface GpxFileRecord {
+  id: string;
+  projectId: string;
+  originalName: string;
+  storedPath: string;
+  bytes: number;
+  source: GpxSource;
+  segmentCount: number;
+  pointCount: number;
+  skippedPoints: number;
+  distanceMeters: number;
+  bbox: Bbox;
+  routePath: LonLat[];
+  uploadedAt: string;
+}
+
+/**
+ * Short summary of the uploaded route, shown in lists and headers.
+ */
+export interface RouteSummary {
+  originalName: string;
+  pointCount: number;
+  distanceMeters: number;
+  bbox: Bbox;
+  source: GpxSource;
+}
+
+/**
+ * Project as returned to the frontend.
+ */
+export type ProjectView = ProjectRecord & { routeSummary: RouteSummary };
+
+/**
+ * TCP payload of `projectPatterns.create`. The GPX file is already in storage.
+ */
+export interface CreateProjectPayload {
+  name?: string;
+  originalName: string;
+  storedPath: string;
+  bytes: number;
+}
+
+/**
+ * TCP payload for patterns that take a project id.
+ */
+export interface ProjectIdPayload {
+  id: string;
+}

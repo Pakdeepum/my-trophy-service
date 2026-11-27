@@ -24,12 +24,26 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - `sizeMm` is one of: `50`, `100`, `150`.
   - `exaggerationMode` is `auto` or `manual`.
   - A terrain type without its own color falls back to `terrain`.
-- **`gpx-files.json`**: `{ id, projectId, originalName, storedPath, pointCount, distanceMeters, bbox, routePath, uploadedAt }`
+- **`gpx-files.json`**: `{ id, projectId, originalName, storedPath, bytes, source, segmentCount, pointCount, skippedPoints, distanceMeters, bbox, routePath, uploadedAt }`
+  - `source` is `track` (trk/trkseg/trkpt) or `route` (rte/rtept fallback).
+  - `bbox` is `[minLon, minLat, maxLon, maxLat]`. Coordinates are `[lon, lat]`.
+  - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in `storage/gpx`.
 - **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], triangleCount, status, error?, createdAt }`
   - `role` is `body`, `route` or a terrain type.
 - **`wordings.json`**: `{ "<key>": { "th": "...", "en": "..." } }`
 
 Terrain grids are cache only (in `storage/grids`). They are not a collection.
+
+## Code layout
+
+- `src/persistence/`:
+  - `Repository<T>`, `JsonFileRepository<T>`, `JsonWordingRepository`
+  - `repositoryTokens` and `PersistenceModule`, which binds the JSON implementations
+- `src/gpx/gpx-parser.ts`: pure `ParseGpx()`. It throws `GpxParseError` with reason `MALFORMED_XML`, `NOT_GPX` or `NO_POINTS`.
+- `src/projects/`: `ProjectsService`, `ProjectsController` and `BuildDefaultProject()` (default settings for new projects).
+- `src/wordings/`:
+  - `WordingsService` merges seed keys on start.
+  - `WordingsController`.
 
 ## Rules
 

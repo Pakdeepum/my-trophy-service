@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ClientsModule, Transport } from '@nestjs/microservices';
-import { GetTcpEndpoint } from '@app/common';
+import { GetTcpEndpoint, StorageService } from '@app/common';
 import { serviceClients } from '@app/contracts';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { ProjectsGatewayService } from './projects/projects-gateway.service.js';
+import { ProjectsController } from './projects/projects.controller.js';
+import { WordingsController } from './wordings/wordings.controller.js';
 
 @Module({
   imports: [
@@ -35,7 +38,7 @@ import { AppService } from './app.service.js';
       },
     ]),
   ],
-  controllers: [AppController],
-  providers: [AppService],
+  controllers: [AppController, ProjectsController, WordingsController],
+  providers: [AppService, ProjectsGatewayService, StorageService],
 })
 export class AppModule {}

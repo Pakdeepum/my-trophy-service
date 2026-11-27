@@ -1,0 +1,167 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { RpcException } from '@nestjs/microservices';
+import type { StorageService } from '@app/common';
+import type { GpxFileRecord, ProjectRecord } from '@app/contracts';
+import type { Repository } from '../persistence/repository.js';
+import { ProjectsService } from './projects.service.js';
+
+const sampleGpx = readFileSync(
+  path.join(process.cwd(), 'test', 'fixtures', 'sample.gpx'),
+);
+const storedPath = 'gpx/0b6e3b4a-1111-4222-8333-944455556666.gpx';
+
+/**
+ * In-memory repository for tests.
+ */
+class MemoryRepository<T extends { id: string }> implements Repository<T> {
+  rows: T[] = [];
+  failCreate = false;
+
+  /**
+   * Find one row by id.
+   */
+  FindById(id: string): Promise<T | null> {
+    return Promise.resolve(this.rows.find((row) => row.id === id) ?? null);
+  }
+
+  /**
+   * All rows (filter not needed in these tests).
+   */
+  FindAll(): Promise<T[]> {
+    return Promise.resolve([...this.rows]);
+  }
+
+  /**
+   * Add a row, or fail when `failCreate` is set.
+   */
+  Create(entity: T): Promise<T> {
+    if (this.failCreate) {
+      return Promise.reject(new Error('disk full'));
+    }
+
+    this.rows.push(entity);
+
+    return Promise.resolve(entity);
+  }
+
+  /**
+   * Not used in these tests.
+   */
+  Update(): Promise<T | null> {
+    return Promise.resolve(null);
+  }
+
+  /**
+   * Remove a row by id.
+   */
+  Delete(id: string): Promise<boolean> {
+    const before = this.rows.length;
+
+    this.rows = this.rows.filter((row) => row.id !== id);
+
+    return Promise.resolve(this.rows.length < before);
+  }
+}
+
+describe('ProjectsService', () => {
+  let projects: MemoryRepository<ProjectRecord>;
+  let gpxFiles: MemoryRepository<GpxFileRecord>;
+  let fileContent: Buffer;
+  let service: ProjectsService;
+
+  beforeEach(() => {
+    projects = new MemoryRepository<ProjectRecord>();
+    gpxFiles = new MemoryRepository<GpxFileRecord>();
+    fileContent = sampleGpx;
+
+    const storage = {
+      ReadFile: () => Promise.resolve(fileContent),
+    } as unknown as StorageService;
+
+    service = new ProjectsService(projects, gpxFiles, storage);
+  });
+
+  it('creates a GPX record and a project with defaults', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: sampleGpx.length,
+    });
+
+    expect(projects.rows).toHaveLength(1);
+    expect(gpxFiles.rows).toHaveLength(1);
+    expect(view.name).toBe('Chiang Mai moat loop');
+    expect(view.gpxFileId).toBe(gpxFiles.rows[0].id);
+    expect(gpxFiles.rows[0].projectId).toBe(view.id);
+    expect(view.frame).toEqual({ shape: 'square', sizeMm: 100 });
+    expect(view.routeSummary.pointCount).toBe(27);
+  });
+
+  it('prefers the user name', async () => {
+    const view = await service.CreateFromGpx({
+      name: '  My run  ',
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    expect(view.name).toBe('My run');
+  });
+
+  it('maps an invalid GPX to INVALID_GPX and writes nothing', async () => {
+    fileContent = Buffer.from('<kml></kml>');
+
+    const result = service.CreateFromGpx({
+      originalName: 'bad.gpx',
+      storedPath,
+      bytes: 11,
+    });
+
+    await expect(result).rejects.toBeInstanceOf(RpcException);
+    await expect(result).rejects.toMatchObject({
+      error: { code: 'INVALID_GPX', details: { reason: 'NOT_GPX' } },
+    });
+    expect(projects.rows).toHaveLength(0);
+    expect(gpxFiles.rows).toHaveLength(0);
+  });
+
+  it('rejects a stored path outside gpx/', async () => {
+    await expect(
+      service.CreateFromGpx({
+        originalName: 'x.gpx',
+        storedPath: '../x.gpx',
+        bytes: 1,
+      }),
+    ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+  });
+
+  it('rolls back the GPX record when the project write fails', async () => {
+    projects.failCreate = true;
+
+    await expect(
+      service.CreateFromGpx({ originalName: 'moat.gpx', storedPath, bytes: 1 }),
+    ).rejects.toThrow('disk full');
+    expect(gpxFiles.rows).toHaveLength(0);
+  });
+
+  it('throws NOT_FOUND for an unknown project', async () => {
+    await expect(service.FindById({ id: 'missing' })).rejects.toMatchObject({
+      error: { code: 'NOT_FOUND' },
+    });
+  });
+
+  it('returns the route as a GeoJSON Feature', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const route = await service.GetRoute({ id: view.id });
+
+    expect(route.type).toBe('Feature');
+    expect(route.geometry.type).toBe('LineString');
+    expect(route.geometry.coordinates.length).toBeGreaterThan(1);
+    expect(route.bbox).toEqual([98.9805, 18.7835, 98.9945, 18.7955]);
+  });
+});

@@ -1,0 +1,61 @@
+{
+  "app.title": { "th": "MyTrophy", "en": "MyTrophy" },
+  "app.tagline": {
+    "th": "เปลี่ยนเส้นทาง GPX ให้เป็นถ้วยรางวัลภูมิประเทศ",
+    "en": "Turn a GPX route into a terrain trophy"
+  },
+  "language.label": { "th": "ภาษา", "en": "Language" },
+  "language.th": { "th": "ไทย", "en": "Thai" },
+  "language.en": { "th": "อังกฤษ", "en": "English" },
+  "common.loading": { "th": "กำลังโหลด…", "en": "Loading…" },
+  "common.retry": { "th": "ลองอีกครั้ง", "en": "Try again" },
+  "home.upload.title": {
+    "th": "สร้างโปรเจกต์จากไฟล์ GPX",
+    "en": "Create a project from a GPX file"
+  },
+  "home.upload.file": {
+    "th": "ไฟล์ GPX (ไม่เกิน 20 MB)",
+    "en": "GPX file (max 20 MB)"
+  },
+  "home.upload.name": {
+    "th": "ชื่อโปรเจกต์ (ไม่บังคับ)",
+    "en": "Project name (optional)"
+  },
+  "home.upload.submit": { "th": "อัปโหลดและเปิด", "en": "Upload and open" },
+  "home.upload.uploading": { "th": "กำลังอัปโหลด…", "en": "Uploading…" },
+  "home.projects.title": { "th": "โปรเจกต์", "en": "Projects" },
+  "home.projects.empty": { "th": "ยังไม่มีโปรเจกต์", "en": "No projects yet" },
+  "project.distance": { "th": "ระยะทาง", "en": "Distance" },
+  "project.points": { "th": "จำนวนจุด", "en": "Points" },
+  "project.createdAt": { "th": "สร้างเมื่อ", "en": "Created" },
+  "project.sourceFile": { "th": "ไฟล์ต้นฉบับ", "en": "Source file" },
+  "unit.km": { "th": "กม.", "en": "km" },
+  "editor.back": { "th": "กลับไปหน้ารายการ", "en": "Back to projects" },
+  "editor.section.map": { "th": "แผนที่และพื้นที่", "en": "Map and area" },
+  "error.generic": { "th": "เกิดข้อผิดพลาด", "en": "Something went wrong" },
+  "error.network": {
+    "th": "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้",
+    "en": "Cannot reach the server"
+  },
+  "error.invalidFile": {
+    "th": "กรุณาเลือกไฟล์ .gpx",
+    "en": "Please choose a .gpx file"
+  },
+  "error.fileTooLarge": {
+    "th": "ไฟล์ใหญ่เกิน 20 MB",
+    "en": "File is larger than 20 MB"
+  },
+  "error.invalidGpx": {
+    "th": "ไฟล์ GPX ไม่ถูกต้องหรือไม่มีจุดเส้นทาง",
+    "en": "The GPX file is invalid or has no route points"
+  },
+  "error.projectNotFound": { "th": "ไม่พบโปรเจกต์", "en": "Project not found" },
+  "error.serviceUnavailable": {
+    "th": "บริการไม่พร้อมใช้งาน",
+    "en": "Service unavailable"
+  },
+  "error.timeout": {
+    "th": "เซิร์ฟเวอร์ตอบช้าเกินไป",
+    "en": "The server took too long"
+  }
+}

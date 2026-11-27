@@ -25,8 +25,26 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 | GET | `/api/wordings` | All wording keys (`{ key: { th, en } }`). |
 | GET | `/api/health` | Ping every TCP service. |
 
+## Implemented (P1)
+
+The following endpoints exist; the rest come in later phases:
+- `POST /api/projects`, `GET /api/projects`, `GET /api/projects/:id`, `GET /api/projects/:id/route`
+- `GET /api/wordings`
+- `GET /api/health`
+
+**Upload rules:**
+- Field `gpx`, at most 20 MB. Multer returns 413 for larger files.
+- `GpxFileValidator` checks for a `.gpx` extension, an XML-like or octet-stream mime type, and `<gpx` in the first 4 KB.
+- `defParamCharset: 'utf8'` keeps Thai file names intact.
+
+**Upload flow:**
+- The gateway saves the file to `storage/gpx`, then sends only the path to project-service.
+- On failure it deletes the saved file. The exception is a timeout, because project-service may still finish.
+
+**Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
+
 ## Rules
 
-- Use `ClientProxy` with message-pattern constants from `libs/contracts`.
+- Use `ClientProxy` with message-pattern constants from `libs/contracts`. Call through `SendRpc()`.
 - Apply an RxJS `timeout` to every call (120 s for generation).
 - Pass only ids and paths between services. Never pass grids or meshes.

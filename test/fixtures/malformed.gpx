@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="MyTrophy fixtures" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+  <metadata><name>Chiang Mai moat loop</name></metadata>
+  <trk>
+    <name>Moat track</name>
+    <trkseg>
+      <trkpt lat="18.7955" lon="98.9805"><ele>305</ele><time>2026-11-01T06:00:00.000Z</time></trkpt>
+      <trkpt lat="18.7955" lon="98.9825"><ele>306</ele><time>2026-11-01T06:00:30.000Z</time></trkpt>
+      <trkpt lat="18.7955" lon="98.9845"><ele>307</ele><time>2026-11-01T06:01:00.000Z</time></trkpt>
+      <trkpt lat="18.7955" lon="98.9865"><ele>308</ele><time>2026-11-01T06:01:30.000Z</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>142</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="18.7955" lon="98.9885"><ele>305</ele><time>2026-11-01T06:02:00.000Z</time></trkpt>
+      <trkpt lat="18.7955" lon="98.9905"><ele>306</ele><time>2026-11-01T06:02:30.000Z</time></trkpt>
+      <trkpt lat="18.7955" lon="98.9925"><ele>307</ele><time>2026-11-01T06:03:00.000Z</time></trkpt>
+      <trkpt lat="18.7955" lon="98.9945"><ele>308</ele><time>2026-11-01T06:03:30.000Z</time></trkpt>
+      <trkpt lat="18.7935" lon="98.9945"><ele>305</ele><time>2026-11-01T06:04:00.000Z</time></trkpt>
+      <trkpt lat="18.7915" lon="98.9945"><ele>306</ele><time>2026-11-01T06:04:30.000Z</time></trkpt>
+      <trkpt lat="18.7895" lon="98.9945"><ele>307</ele><time>2026-11-01T06:05:00.000Z</time></trkpt>
+      <trkpt lat="18.7875" lon="98.9945"><ele>308</ele><time

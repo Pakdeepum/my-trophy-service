@@ -1,0 +1,50 @@
+import { Controller } from '@nestjs/common';
+import { MessagePattern, Payload } from '@nestjs/microservices';
+import {
+  projectPatterns,
+  type CreateProjectPayload,
+  type ProjectIdPayload,
+  type ProjectView,
+  type RouteFeature,
+} from '@app/contracts';
+import { ProjectsService } from './projects.service.js';
+
+/**
+ * TCP handlers for projects.
+ */
+@Controller()
+export class ProjectsController {
+  constructor(private readonly projectsService: ProjectsService) {}
+
+  /**
+   * Create a project from a stored GPX file.
+   */
+  @MessagePattern(projectPatterns.create)
+  Create(@Payload() payload: CreateProjectPayload): Promise<ProjectView> {
+    return this.projectsService.CreateFromGpx(payload);
+  }
+
+  /**
+   * List all projects.
+   */
+  @MessagePattern(projectPatterns.findAll)
+  FindAll(): Promise<ProjectView[]> {
+    return this.projectsService.FindAll();
+  }
+
+  /**
+   * Get one project.
+   */
+  @MessagePattern(projectPatterns.findById)
+  FindById(@Payload() payload: ProjectIdPayload): Promise<ProjectView> {
+    return this.projectsService.FindById(payload);
+  }
+
+  /**
+   * Get the route of a project as GeoJSON.
+   */
+  @MessagePattern(projectPatterns.getRoute)
+  GetRoute(@Payload() payload: ProjectIdPayload): Promise<RouteFeature> {
+    return this.projectsService.GetRoute(payload);
+  }
+}
