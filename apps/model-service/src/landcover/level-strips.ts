@@ -5,6 +5,7 @@ import {
   routeGeometry,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
+import { DecomposeSection } from '../manifold/decompose.js';
 import { WasmScope } from '../manifold/wasm-scope.js';
 import { RouteCleanupRadii } from '../route/route-footprint.js';
 
@@ -73,9 +74,7 @@ export function CleanLevelStrips(
     scope.Track(section.offset(delta, 'Round', 2, segments));
 
   try {
-    const core = route
-      ? Offset(route, -landCoverGeometry.routeInsetMm)
-      : null;
+    const core = route ? Offset(route, -landCoverGeometry.routeInsetMm) : null;
 
     /**
      * Step 1 for one region: cut back from the route core, then open.
@@ -130,7 +129,9 @@ export function CleanLevelStrips(
       const Touches = (piece: CrossSection, near: CrossSection | null) =>
         near !== null && scope.Track(piece.intersect(near)).area() > 0;
 
-      for (const piece of fill.decompose().map((item) => scope.Track(item))) {
+      for (const piece of DecomposeSection(wasm, fill).map((item) =>
+        scope.Track(item),
+      )) {
         const sliver =
           piece.area() < minFillAreaMm2 ||
           scope.Track(piece.offset(-sliverHalfWidthMm, 'Miter', 2)).isEmpty();
@@ -166,11 +167,11 @@ export function CleanLevelStrips(
         return null;
       }
 
-      const shrunk = scope.Track(
-        region.offset(-sliverHalfWidthMm, 'Miter', 2),
-      );
+      const shrunk = scope.Track(region.offset(-sliverHalfWidthMm, 'Miter', 2));
       const opened = scope.Track(shrunk.offset(sliverHalfWidthMm, 'Miter', 2));
-      const pieces = opened.decompose().map((piece) => scope.Track(piece));
+      const pieces = DecomposeSection(wasm, opened).map((piece) =>
+        scope.Track(piece),
+      );
       const kept = pieces.filter((piece) => piece.area() >= minAreaMm2);
 
       if (kept.length === 0) {

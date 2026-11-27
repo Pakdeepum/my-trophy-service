@@ -1,6 +1,7 @@
 import type { PlanePoint } from '@app/common';
 import { landCoverGeometry } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
+import { DecomposeSection } from '../manifold/decompose.js';
 import { WasmScope } from '../manifold/wasm-scope.js';
 import { bodyLabel } from './color-labels.js';
 
@@ -235,7 +236,9 @@ export function BuildRegionSection(
   const radius = landCoverGeometry.minWidthMm / 2;
 
   try {
-    const union = scope.Track(wasm.CrossSection.ofPolygons(polygons, 'Positive'));
+    const union = scope.Track(
+      wasm.CrossSection.ofPolygons(polygons, 'Positive'),
+    );
     const outline = scope.Track(wasm.CrossSection.ofPolygons([outlineMm]));
     const clipped = scope.Track(union.intersect(outline));
     const shrunk = scope.Track(clipped.offset(-radius, 'Miter', 2));
@@ -243,7 +246,9 @@ export function BuildRegionSection(
     const simplified = scope.Track(
       opened.simplify(landCoverGeometry.regionSimplifyMm),
     );
-    const pieces = simplified.decompose().map((piece) => scope.Track(piece));
+    const pieces = DecomposeSection(wasm, simplified).map((piece) =>
+      scope.Track(piece),
+    );
     const kept = pieces.filter(
       (piece) => piece.area() >= landCoverGeometry.minPatchMm2,
     );

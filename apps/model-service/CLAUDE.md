@@ -10,6 +10,13 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
+## Safe decompose (`manifold/decompose.ts`)
+
+manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once per outline and overflows the WASM stack between 4000 and 8000 pieces ("memory access out of bounds"); the 3D one aborts the module between 5000 and 8000. Either failure corrupts the WASM module, so every later request fails at once ("Internal server error", HTTP 502) until model-service restarts. Seen on the Chiang Mai moat at 200 mm (dense roads and 1716 buildings): the fill step of `CleanLevelStrips` had thousands of pieces.
+- Always use `DecomposeSection` (2D) and `DecomposeSolid` (3D), never `.decompose()`.
+- Up to `nativeDecomposeMaxPieces` (1000) pieces they call the native `decompose()`, so normal models keep the same output.
+- More pieces: `DecomposeSection` builds the pieces from `toPolygons()` (outlines counter-clockwise, each hole to the smallest outline around it); `DecomposeSolid` groups the mesh triangles by shared vertices (union-find, merge pairs included) and builds one manifold per group from its mesh.
+
 ## Implemented (D2, minor roads)
 
 - `ReadRoadLayer` reads layer version 2 and returns the whole layer: it checks `meta.minorRoads` against `minorRoadStatuses`. Version 1 layers are rejected (the gateway always asks terrain-service for a fresh ref).

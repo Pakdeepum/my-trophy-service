@@ -1,6 +1,7 @@
 import type { PlanePoint } from '@app/common';
 import { generationLimits, type ModelPartRole } from '@app/contracts';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
+import { DecomposeSolid } from '../manifold/decompose.js';
 import { WasmScope } from '../manifold/wasm-scope.js';
 
 /**
@@ -41,7 +42,7 @@ export function DropSlivers(
   scope: WasmScope,
   solid: Manifold,
 ): Manifold {
-  const pieces = solid.decompose().map((piece) => scope.Track(piece));
+  const pieces = DecomposeSolid(wasm, solid).map((piece) => scope.Track(piece));
 
   if (pieces.length <= 1) {
     pieces.forEach((piece) => scope.Free(piece));
@@ -82,7 +83,7 @@ export function KeepLargestPiece(
   scope: WasmScope,
   solid: Manifold,
 ): Manifold {
-  const pieces = solid.decompose().map((piece) => scope.Track(piece));
+  const pieces = DecomposeSolid(wasm, solid).map((piece) => scope.Track(piece));
 
   if (pieces.length <= 1) {
     pieces.forEach((piece) => scope.Free(piece));
