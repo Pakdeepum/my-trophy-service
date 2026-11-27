@@ -239,6 +239,7 @@
     "th": "การขยายความสูง",
     "en": "Vertical exaggeration"
   },
+  "generate.base": { "th": "ฐาน (พิมพ์แยก)", "en": "Base (printed separately)" },
   "generate.createdAt": { "th": "สร้างเมื่อ", "en": "Generated" },
   "preview.title": { "th": "ตัวอย่าง 3 มิติ", "en": "3D preview" },
   "preview.hint": {
