@@ -25,7 +25,10 @@ import { GpxParseError, ParseGpx, type ParsedGpx } from '../gpx/gpx-parser.js';
 import { RunSerialized } from '../persistence/json-file-io.js';
 import type { Repository } from '../persistence/repository.js';
 import { repositoryTokens } from '../persistence/repository-tokens.js';
-import { BuildDefaultProject } from './project-defaults.js';
+import {
+  BuildDefaultProject,
+  WithProjectDefaults,
+} from './project-defaults.js';
 import {
   ApplyProjectChanges,
   ValidateProjectChanges,
@@ -140,7 +143,7 @@ export class ProjectsService {
         continue;
       }
 
-      views.push(ToProjectView(project, gpxFile));
+      views.push(ToProjectView(WithProjectDefaults(project), gpxFile));
     }
 
     return views.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -156,8 +159,9 @@ export class ProjectsService {
   }
 
   /**
-   * Change frame, padding, exaggeration or route width. Updates of one
-   * project run one at a time so two quick PATCHes cannot overwrite each other.
+   * Change frame, padding, exaggeration, route width or the buildings toggle.
+   * Updates of one project run one at a time so two quick PATCHes cannot
+   * overwrite each other. The stored row gets the filled-in defaults too.
    * Throws INVALID_PAYLOAD or NOT_FOUND.
    */
   Update(payload: UpdateProjectPayload): Promise<ProjectView> {
@@ -181,6 +185,8 @@ export class ProjectsService {
         frame: changed.frame,
         terrain: changed.terrain,
         route: changed.route,
+        buildings: changed.buildings,
+        colors: changed.colors,
         updatedAt: changed.updatedAt,
       });
 
@@ -243,17 +249,20 @@ export class ProjectsService {
   }
 
   /**
-   * Load a project and its GPX record. Throws NOT_FOUND when either is missing.
+   * Load a project (with defaults for settings added later) and its GPX
+   * record. Throws NOT_FOUND when either is missing.
    */
   private async LoadProject(
     payload: ProjectIdPayload,
   ): Promise<{ project: ProjectRecord; gpxFile: GpxFileRecord }> {
     const id = typeof payload?.id === 'string' ? payload.id : '';
-    const project = id ? await this.projectRepository.FindById(id) : null;
+    const stored = id ? await this.projectRepository.FindById(id) : null;
 
-    if (!project) {
+    if (!stored) {
       throw CreateRpcError(apiErrorCodes.notFound, `Project ${id} not found`);
     }
+
+    const project = WithProjectDefaults(stored);
 
     const gpxFile = await this.gpxFileRepository.FindById(project.gpxFileId);
 

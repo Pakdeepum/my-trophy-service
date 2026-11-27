@@ -23,6 +23,8 @@ describe('UpdateProjectDto', () => {
     { terrain: { exaggerationMode: 'manual', exaggeration: 2.5 } },
     { route: { widthMm: 0.4 } },
     { route: { widthMm: 1.5 } },
+    { buildings: { enabled: false } },
+    { buildings: { enabled: true } },
   ])('accepts %j', async (body) => {
     expect((await Check(body)).messages).toEqual([]);
   });
@@ -41,6 +43,8 @@ describe('UpdateProjectDto', () => {
     [{ route: { widthMm: 2.1 } }, 'route.widthMm'],
     [{ route: { widthMm: 0.85 } }, 'route.widthMm'],
     [{ route: { widthMm: '1' } }, 'route.widthMm'],
+    [{ buildings: { enabled: 'yes' } }, 'buildings.enabled'],
+    [{ buildings: true }, 'buildings'],
   ])('rejects %j', async (body, path) => {
     const { messages } = await Check(body);
 

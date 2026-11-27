@@ -31,6 +31,7 @@ describe('ValidateProjectChanges', () => {
     { route: { widthMm: 0.4 } },
     { route: { widthMm: 2 } },
     { route: { widthMm: 0.7 } },
+    { buildings: { enabled: false } },
   ])('accepts %j', (changes) => {
     expect(ValidateProjectChanges(changes)).toBe(true);
   });
@@ -54,6 +55,10 @@ describe('ValidateProjectChanges', () => {
     { route: { widthMm: 0.85 } },
     { route: { widthMm: '1' } },
     { route: { heightMm: 1 } },
+    { buildings: {} },
+    { buildings: { enabled: 'yes' } },
+    { buildings: { enabled: true, color: '#fff' } },
+    { colors: { buildingColor: '#fff' } },
     null,
   ])('rejects %j', (changes) => {
     expect(ValidateProjectChanges(changes)).toBe(false);
@@ -123,5 +128,28 @@ describe('route width', () => {
 
   it('starts new projects at 0.8 mm', () => {
     expect(Project().route).toEqual({ widthMm: 0.8, heightMm: 0.8 });
+  });
+});
+
+describe('buildings', () => {
+  it('starts new projects with buildings on and the default color', () => {
+    const project = Project();
+
+    expect(project.buildings).toEqual({ enabled: true });
+    expect(project.colors.buildingColor).toBe('#e0e0e0');
+  });
+
+  it('merges the toggle and does not refit the area', () => {
+    const project = Project();
+    const changed = ApplyProjectChanges(
+      project,
+      bbox,
+      { buildings: { enabled: false } },
+      now,
+    );
+
+    expect(changed.buildings).toEqual({ enabled: false });
+    expect(changed.area).toBe(project.area);
+    expect(changed.updatedAt).toBe(now);
   });
 });

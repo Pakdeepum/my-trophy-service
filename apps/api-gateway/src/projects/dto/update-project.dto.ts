@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -71,6 +72,15 @@ export class UpdateRouteDto {
 }
 
 /**
+ * OSM buildings changes (on/off).
+ */
+export class UpdateBuildingsDto {
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+}
+
+/**
  * Body of `PATCH /api/projects/:id`. Every part is optional.
  */
 export class UpdateProjectDto {
@@ -97,4 +107,10 @@ export class UpdateProjectDto {
   @ValidateNested()
   @Type(() => UpdateRouteDto)
   route?: UpdateRouteDto;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdateBuildingsDto)
+  buildings?: UpdateBuildingsDto;
 }

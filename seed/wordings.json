@@ -41,6 +41,33 @@
     "en": "Padding around the route (0–100%)"
   },
   "area.size": { "th": "ขนาดพื้นที่จริง", "en": "Ground size" },
+  "buildings.title": { "th": "ตึก", "en": "Buildings" },
+  "buildings.enabled": {
+    "th": "แสดงและพิมพ์ตึกจาก OpenStreetMap",
+    "en": "Show and print buildings from OpenStreetMap"
+  },
+  "buildings.filamentHint": {
+    "th": "ตึกเป็นชิ้นสีแยก งานพิมพ์ใช้ filament ได้สูงสุด 6 สี",
+    "en": "Buildings are a separate color part, so a print can need up to 6 filaments"
+  },
+  "buildings.loading": { "th": "กำลังโหลดตึก…", "en": "Loading buildings…" },
+  "buildings.count": { "th": "ตึกที่พิมพ์ได้", "en": "Printable buildings" },
+  "buildings.droppedSmall": {
+    "th": "เล็กเกินกว่าจะพิมพ์",
+    "en": "Too small to print"
+  },
+  "buildings.droppedLimit": {
+    "th": "เกินจำนวนสูงสุด",
+    "en": "Over the limit"
+  },
+  "buildings.areaTooLarge": {
+    "th": "พื้นที่กว้างเกิน 10 กม. จึงไม่ใส่ตึก",
+    "en": "The area is wider than 10 km, so buildings are skipped"
+  },
+  "buildings.none": {
+    "th": "ไม่มีตึกที่พิมพ์ได้ในพื้นที่นี้",
+    "en": "No printable buildings in this area"
+  },
   "frame.shape": { "th": "รูปทรงกรอบ", "en": "Frame shape" },
   "frame.shape.pentagon": { "th": "ห้าเหลี่ยม", "en": "Pentagon" },
   "frame.shape.square": { "th": "สี่เหลี่ยม", "en": "Square" },
@@ -125,6 +152,10 @@
     "th": "ข้อมูลความสูง: AWS Terrain Tiles",
     "en": "Elevation data: AWS Terrain Tiles"
   },
+  "attribution.osmBuildings": {
+    "th": "ข้อมูลตึก © ผู้ร่วมพัฒนา OpenStreetMap (ODbL)",
+    "en": "Building data © OpenStreetMap contributors (ODbL)"
+  },
   "error.generic": { "th": "เกิดข้อผิดพลาด", "en": "Something went wrong" },
   "error.network": {
     "th": "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้",
@@ -154,6 +185,10 @@
   "error.terrainUnavailable": {
     "th": "ดึงข้อมูลความสูงไม่สำเร็จ",
     "en": "Could not load elevation data"
+  },
+  "error.buildingsUnavailable": {
+    "th": "ดึงข้อมูลตึกจาก OpenStreetMap ไม่สำเร็จ",
+    "en": "Could not load buildings from OpenStreetMap"
   },
   "error.invalidInput": {
     "th": "ค่าที่กรอกไม่ถูกต้อง",

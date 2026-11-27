@@ -54,12 +54,12 @@ export function ValidateProjectChanges(
 ): changes is ProjectChanges {
   if (
     !IsPlainObject(changes) ||
-    !HasOnlyKeys(changes, ['frame', 'area', 'terrain', 'route'])
+    !HasOnlyKeys(changes, ['frame', 'area', 'terrain', 'route', 'buildings'])
   ) {
     return false;
   }
 
-  const { frame, area, terrain, route } = changes;
+  const { frame, area, terrain, route, buildings } = changes;
   let leafCount = 0;
 
   if (frame !== undefined) {
@@ -147,6 +147,20 @@ export function ValidateProjectChanges(
     leafCount += Object.keys(route).length;
   }
 
+  if (buildings !== undefined) {
+    const validBuildings =
+      IsPlainObject(buildings) &&
+      HasOnlyKeys(buildings, ['enabled']) &&
+      (buildings.enabled === undefined ||
+        typeof buildings.enabled === 'boolean');
+
+    if (!validBuildings) {
+      return false;
+    }
+
+    leafCount += Object.keys(buildings).length;
+  }
+
   return leafCount > 0;
 }
 
@@ -154,7 +168,7 @@ export function ValidateProjectChanges(
  * Apply changes to a project. The area is fitted again from the route bbox
  * when the shape or the padding changes; a size-only change keeps the area.
  * The route width is stored rounded to 0.1 mm so no float noise reaches the
- * config hash.
+ * config hash. The buildings toggle never refits the area.
  */
 export function ApplyProjectChanges(
   project: ProjectRecord,
@@ -164,6 +178,7 @@ export function ApplyProjectChanges(
 ): ProjectRecord {
   const frame = { ...project.frame, ...changes.frame };
   const terrain = { ...project.terrain, ...changes.terrain };
+  const buildings = { ...project.buildings, ...changes.buildings };
   const route =
     changes.route?.widthMm === undefined
       ? project.route
@@ -179,5 +194,13 @@ export function ApplyProjectChanges(
     ? FitFrameArea({ bbox: routeBbox, shape: frame.shape, paddingPct })
     : project.area;
 
-  return { ...project, frame, terrain, route, area, updatedAt: now };
+  return {
+    ...project,
+    frame,
+    terrain,
+    route,
+    buildings,
+    area,
+    updatedAt: now,
+  };
 }

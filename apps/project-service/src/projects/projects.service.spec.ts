@@ -220,6 +220,38 @@ describe('ProjectsService', () => {
     expect(projects.rows[0].route).toEqual({ widthMm: 0.5, heightMm: 0.8 });
   });
 
+  it('fills buildings defaults for old rows and saves the toggle', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const { buildings: _buildings, ...oldRow } = projects.rows[0];
+
+    projects.rows[0] = {
+      ...oldRow,
+      colors: {
+        baseColor: '#3a3a3a',
+        routeColor: '#d32f2f',
+        terrainColors: { terrain: '#c9b38f' },
+      },
+    } as never;
+
+    const loaded = await service.FindById({ id: view.id });
+    const [listed] = await service.FindAll();
+    const updated = await service.Update({
+      id: view.id,
+      changes: { buildings: { enabled: false } },
+    });
+
+    expect(loaded.buildings).toEqual({ enabled: true });
+    expect(loaded.colors.buildingColor).toBe('#e0e0e0');
+    expect(listed.buildings).toEqual({ enabled: true });
+    expect(updated.buildings).toEqual({ enabled: false });
+    expect(projects.rows[0].buildings).toEqual({ enabled: false });
+    expect(projects.rows[0].colors.buildingColor).toBe('#e0e0e0');
+  });
+
   it('rejects invalid changes and unknown projects', async () => {
     expect(() =>
       service.Update({ id: 'x', changes: { frame: { sizeMm: 120 } } as never }),

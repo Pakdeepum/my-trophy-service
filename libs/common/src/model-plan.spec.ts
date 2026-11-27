@@ -25,6 +25,7 @@ const route: ProjectRouteSettings = { widthMm: 1.2, heightMm: 0.8 };
 const colors: ProjectColors = {
   baseColor: '#3a3a3a',
   routeColor: '#d32f2f',
+  buildingColor: '#e0e0e0',
   terrainColors: { terrain: '#c9b38f' },
 };
 const project = { area, frame, terrain, route, colors };

@@ -11,7 +11,11 @@ import { ParseOverpassBuildings, type OverpassResponse } from './osm-parser.js';
 import type { OverpassQuery } from './overpass-query.js';
 
 const defaultUrl = 'https://overpass-api.de/api/interpreter';
-const defaultTimeoutMs = 35000;
+
+// Total budget for one download, retry included. The public server can queue
+// a request for 30-45 s before it answers.
+const defaultTimeoutMs = 60000;
+const minAttemptMs = 5000;
 const defaultCacheDays = 30;
 const defaultMinIntervalMs = 1000;
 const defaultRetryDelayMs = 2000;
@@ -27,6 +31,16 @@ const dayMs = 24 * 60 * 60 * 1000;
 type AttemptResult =
   | { ok: true; response: OverpassResponse }
   | { ok: false; reason: string; retryAfterMs: number | null };
+
+/**
+ * True for an aborted fetch or body read (AbortSignal.timeout).
+ */
+function IsTimeout(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === 'TimeoutError' || error.name === 'AbortError')
+  );
+}
 
 /**
  * Wait for a number of milliseconds.
@@ -220,22 +234,30 @@ export class OverpassClientService {
 
   /**
    * Download with one retry for HTTP 429/503/504 and network errors (not for
-   * a timeout). A `Retry-After` over 5 s means no retry.
+   * a timeout). A `Retry-After` over 5 s means no retry. Both attempts share
+   * one `timeoutMs` budget, so the whole download never takes longer.
    */
   private async Download(query: OverpassQuery): Promise<OverpassResponse> {
-    const first = await this.Attempt(query);
+    const deadline = Date.now() + this.timeoutMs;
+    const first = await this.Attempt(query, this.timeoutMs);
 
     if (first.ok) {
       return first.response;
     }
 
-    if (first.retryAfterMs === null) {
+    // The retry only gets the time left in the shared budget
+    const leftMs =
+      first.retryAfterMs === null
+        ? 0
+        : deadline - Date.now() - first.retryAfterMs;
+
+    if (first.retryAfterMs === null || leftMs < minAttemptMs) {
       throw this.Unavailable(first.reason);
     }
 
     await Sleep(first.retryAfterMs);
 
-    const second = await this.Attempt(query);
+    const second = await this.Attempt(query, leftMs);
 
     if (second.ok) {
       return second.response;
@@ -245,16 +267,20 @@ export class OverpassClientService {
   }
 
   /**
-   * One POST to Overpass. Checks status, size, JSON and the `remark` field
-   * (Overpass answers 200 with partial data when it runs out of time or memory).
+   * One POST to Overpass with its own time limit. Checks status, size, JSON
+   * and the `remark` field (Overpass answers 200 with partial data when it
+   * runs out of time or memory).
    */
-  private async Attempt(query: OverpassQuery): Promise<AttemptResult> {
+  private async Attempt(
+    query: OverpassQuery,
+    timeoutMs: number,
+  ): Promise<AttemptResult> {
     let response: Response;
 
     try {
       response = await fetch(this.url, {
         method: 'POST',
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
         headers: {
           'User-Agent': 'MyTrophy-POC',
           Accept: 'application/json',
@@ -267,15 +293,11 @@ export class OverpassClientService {
         throw error;
       }
 
-      const timedOut =
-        error instanceof Error &&
-        (error.name === 'TimeoutError' || error.name === 'AbortError');
-
       // A timeout is not retried: a second try would likely time out too
-      if (timedOut) {
+      if (IsTimeout(error)) {
         return {
           ok: false,
-          reason: `timed out after ${this.timeoutMs} ms`,
+          reason: `timed out after ${timeoutMs} ms`,
           retryAfterMs: null,
         };
       }
@@ -301,14 +323,17 @@ export class OverpassClientService {
 
     let parsed: OverpassResponse;
 
+    // The time limit also covers reading the body
     try {
       parsed = JSON.parse(await this.ReadLimited(response)) as OverpassResponse;
     } catch (error) {
-      return {
-        ok: false,
-        reason: error instanceof Error ? error.message : 'invalid answer',
-        retryAfterMs: null,
-      };
+      let reason = error instanceof Error ? error.message : 'invalid answer';
+
+      if (IsTimeout(error)) {
+        reason = `timed out after ${timeoutMs} ms`;
+      }
+
+      return { ok: false, reason, retryAfterMs: null };
     }
 
     if (typeof parsed !== 'object' || parsed === null) {

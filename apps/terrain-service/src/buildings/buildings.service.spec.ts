@@ -156,6 +156,17 @@ describe('BuildingsService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('does not retry a timeout', async () => {
+    fetchMock.mockRejectedValue(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+
+    await expect(service.BuildBuildings(payload)).rejects.toMatchObject({
+      error: { code: 'BUILDINGS_UNAVAILABLE', message: expect.stringContaining('timed out') },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('never caches an answer that stopped early', async () => {
     fetchMock
       .mockResolvedValueOnce(

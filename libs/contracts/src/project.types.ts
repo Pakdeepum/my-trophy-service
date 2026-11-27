@@ -51,11 +51,21 @@ export type TerrainColors = { terrain: string } & Partial<
 >;
 
 /**
- * Colors of the model. Base color is for the preview only.
+ * OSM buildings settings. When enabled, buildings are drawn on the map and
+ * printed as their own color part.
+ */
+export interface ProjectBuildingSettings {
+  enabled: boolean;
+}
+
+/**
+ * Colors of the model. Base color is for the preview only. The building color
+ * does not count toward the 4 terrain colors.
  */
 export interface ProjectColors {
   baseColor: string;
   routeColor: string;
+  buildingColor: string;
   terrainColors: TerrainColors;
 }
 
@@ -70,6 +80,7 @@ export interface ProjectRecord {
   frame: ProjectFrame;
   terrain: ProjectTerrainSettings;
   route: ProjectRouteSettings;
+  buildings: ProjectBuildingSettings;
   colors: ProjectColors;
   createdAt: string;
   updatedAt: string;
@@ -128,6 +139,7 @@ export interface ProjectChanges {
     Pick<ProjectTerrainSettings, 'exaggerationMode' | 'exaggeration'>
   >;
   route?: Partial<Pick<ProjectRouteSettings, 'widthMm'>>;
+  buildings?: Partial<ProjectBuildingSettings>;
 }
 
 /**
