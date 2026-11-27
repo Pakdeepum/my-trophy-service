@@ -11,6 +11,7 @@ export const apiErrorCodes = {
   upstream: 'UPSTREAM_ERROR',
   terrainUnavailable: 'TERRAIN_UNAVAILABLE',
   buildingsUnavailable: 'BUILDINGS_UNAVAILABLE',
+  landCoverUnavailable: 'LANDCOVER_UNAVAILABLE',
   tooManyColors: 'TOO_MANY_COLORS',
   modelFailed: 'MODEL_FAILED',
 } as const;

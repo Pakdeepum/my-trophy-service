@@ -252,6 +252,10 @@
     "th": "ดึงข้อมูลความสูงไม่สำเร็จ",
     "en": "Could not load elevation data"
   },
+  "error.landCoverUnavailable": {
+    "th": "ดึงข้อมูลพื้นที่ (ESA WorldCover) ไม่สำเร็จ",
+    "en": "Could not load land cover (ESA WorldCover)"
+  },
   "error.buildingsUnavailable": {
     "th": "ดึงข้อมูลตึกจาก OpenStreetMap ไม่สำเร็จ",
     "en": "Could not load buildings from OpenStreetMap"

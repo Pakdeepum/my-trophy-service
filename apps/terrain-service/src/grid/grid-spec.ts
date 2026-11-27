@@ -46,7 +46,7 @@ export function ValidateGridPayload(payload: BuildGridPayload): void {
     InRange(payload.widthMeters, 1, maxSideMeters) &&
     InRange(payload.heightMeters, 1, maxSideMeters) &&
     InRange(payload.cellMeters, 0.01, maxSideMeters) &&
-    payload.withLandCover === false;
+    typeof payload.withLandCover === 'boolean';
 
   if (!valid) {
     throw CreateRpcError(

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  ClassGridPath,
   CreateRpcError,
   GridPaths,
   LocalMetersToLonLat,
@@ -9,10 +10,19 @@ import {
 import {
   apiErrorCodes,
   generationLimits,
+  landCoverNoData,
+  terrainTypes,
   type BuildGridPayload,
   type BuildGridResult,
   type TerrainGridHeader,
 } from '@app/contracts';
+import {
+  BuildSampleAxes,
+  CollectBlocks,
+  ResampleClasses,
+} from '../landcover/class-resample.js';
+import { WorldCoverSourceService } from '../landcover/worldcover-source.service.js';
+import { ChooseWorldCoverLevel } from '../landcover/worldcover-tiles.js';
 import { MapWithConcurrency } from '../tiles/concurrency.js';
 import {
   ChooseTileZoom,
@@ -37,9 +47,11 @@ import {
 } from './resample.js';
 
 const defaultConcurrency = 6;
+const maxLandCoverBlocks = 64;
 
 /**
- * Builds height grids from elevation tiles and caches them in storage/grids.
+ * Builds height grids from elevation tiles and, on request, land-cover class
+ * grids from ESA WorldCover, and caches both in storage/grids.
  * The header JSON is written after the .f32 file, so a header means a complete grid.
  */
 @Injectable()
@@ -50,6 +62,7 @@ export class GridBuilderService {
   constructor(
     private readonly storageService: StorageService,
     private readonly tileSourceService: TileSourceService,
+    private readonly worldCoverSourceService: WorldCoverSourceService,
     configService: ConfigService,
   ) {
     this.concurrency = Number(
@@ -59,7 +72,8 @@ export class GridBuilderService {
   }
 
   /**
-   * Build (or reuse) the height grid for an area.
+   * Build (or reuse) the height grid for an area, and with `withLandCover`
+   * the class grid too. Both are built in parallel.
    */
   async BuildGrid(payload: BuildGridPayload): Promise<BuildGridResult> {
     ValidateGridPayload(payload);
@@ -71,6 +85,24 @@ export class GridBuilderService {
       generationLimits.maxTileZoom,
     );
     const gridId = ComputeGridId(spec, zoom);
+    const [result, classPath] = await Promise.all([
+      this.BuildHeights(spec, zoom, gridId),
+      payload.withLandCover
+        ? this.EnsureClassGrid(spec, gridId)
+        : Promise.resolve(null),
+    ]);
+
+    return { ...result, classPath };
+  }
+
+  /**
+   * Build (or reuse) the height grid.
+   */
+  private async BuildHeights(
+    spec: GridSpec,
+    zoom: number,
+    gridId: string,
+  ): Promise<BuildGridResult> {
     const paths = GridPaths(gridId);
     const cached = await this.ReadCachedHeader(paths, spec);
 
@@ -130,6 +162,53 @@ export class GridBuilderService {
     );
 
     return this.ToResult(header, paths, false);
+  }
+
+  /**
+   * Build (or reuse) the class grid `grids/<gridId>.lc1.u8`: one byte per
+   * node, same layout as the heights, holding the index in `terrainTypes` or
+   * 255 for no data. A file of the right size is complete (it is written
+   * atomically).
+   */
+  private async EnsureClassGrid(spec: GridSpec, gridId: string): Promise<string> {
+    const classPath = ClassGridPath(gridId);
+    const existing = await this.storageService.Stat(classPath);
+
+    if (existing?.bytes === spec.cols * spec.rows) {
+      return classPath;
+    }
+
+    const startedAt = Date.now();
+    const level = ChooseWorldCoverLevel(spec.cellMeters);
+    const axes = BuildSampleAxes(spec, level);
+    const blocks = CollectBlocks(axes);
+
+    if (blocks.length > maxLandCoverBlocks) {
+      throw CreateRpcError(
+        apiErrorCodes.invalidPayload,
+        `Area needs ${blocks.length} land-cover blocks (limit ${maxLandCoverBlocks})`,
+      );
+    }
+
+    const loaded = await this.worldCoverSourceService.LoadBlocks(
+      blocks,
+      level.width,
+    );
+    const { classes, counts } = ResampleClasses(spec, level, axes, loaded.blocks);
+    const histogram = [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(
+        ([value, count]) =>
+          `${value === landCoverNoData ? 'noData' : terrainTypes[value]} ${count}`,
+      )
+      .join(', ');
+
+    await this.storageService.WriteFile(classPath, classes);
+    this.logger.log(
+      `Land cover ${gridId} level ${level.width} px, ${level.samplesPerCell}x${level.samplesPerCell} samples, ${blocks.length} blocks (${loaded.cachedCount} cached) in ${Date.now() - startedAt} ms: ${histogram}`,
+    );
+
+    return classPath;
   }
 
   /**

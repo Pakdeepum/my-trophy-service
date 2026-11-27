@@ -6,6 +6,7 @@ import { BuildingsService } from './buildings/buildings.service.js';
 import { OverpassClientService } from './buildings/overpass-client.service.js';
 import { GridBuilderService } from './grid/grid-builder.service.js';
 import { GridController } from './grid/grid.controller.js';
+import { WorldCoverSourceService } from './landcover/worldcover-source.service.js';
 import { TerrainServiceController } from './terrain-service.controller.js';
 import { TerrainServiceService } from './terrain-service.service.js';
 import { TileSourceService } from './tiles/tile-source.service.js';
@@ -17,6 +18,7 @@ import { TileSourceService } from './tiles/tile-source.service.js';
     TerrainServiceService,
     StorageService,
     TileSourceService,
+    WorldCoverSourceService,
     GridBuilderService,
     OverpassClientService,
     BuildingsService,

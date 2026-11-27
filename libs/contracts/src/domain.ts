@@ -35,6 +35,30 @@ export const terrainTypes = [
 export type TerrainType = (typeof terrainTypes)[number];
 
 /**
+ * ESA WorldCover class -> terrain type. Valid classes not listed (60 bare,
+ * and any new class) map to `terrain`; class 0 is no data.
+ */
+export const worldCoverTypeByClass: Readonly<Record<number, TerrainType>> = {
+  10: 'forest',
+  20: 'green',
+  30: 'green',
+  40: 'green',
+  50: 'urban',
+  60: 'terrain',
+  70: 'snow',
+  80: 'water',
+  90: 'green',
+  95: 'forest',
+  100: 'green',
+};
+
+/**
+ * Class grid value for "no land-cover data" (open sea, or a missing
+ * WorldCover tile). Other values are indexes into `terrainTypes`.
+ */
+export const landCoverNoData = 255;
+
+/**
  * Selectable limits for the number of distinct print colors (filament slots).
  * 4 fits most multi-color printers; 7 is for testing.
  */
