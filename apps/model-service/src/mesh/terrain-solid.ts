@@ -28,7 +28,8 @@ const boundsToleranceMm = 0.01;
  * Build a watertight terrain solid cut to a convex outline (mm, counter-clockwise,
  * centered on 0, 0), bottom at z = 0. Returns a live manifold the caller must delete.
  * Steps: outline prism of height 1, refine to the cell size, warp each top
- * vertex z to the terrain height under it (walls stay vertical), then simplify.
+ * vertex z to the terrain height under it (walls stay vertical), then
+ * simplify (unless `options.simplify` is false).
  * Checks: valid, genus 0, footprint equal to the outline bounds, bottom at 0.
  */
 export function BuildTerrainManifold(
@@ -36,6 +37,7 @@ export function BuildTerrainManifold(
   sampler: SurfaceSampler,
   outlineMm: PlanePoint[],
   cellMm: number,
+  options: { simplify: boolean } = { simplify: true },
 ): Manifold {
   const scope = new WasmScope();
 
@@ -68,9 +70,9 @@ export function BuildTerrainManifold(
         }
       }),
     );
-    const solid = scope.Track(
-      warped.simplify(generationLimits.simplifyToleranceMm),
-    );
+    const solid = options.simplify
+      ? scope.Track(warped.simplify(generationLimits.simplifyToleranceMm))
+      : warped;
     const status = solid.status();
 
     if (status !== 'NoError' || solid.isEmpty() || solid.genus() !== 0) {

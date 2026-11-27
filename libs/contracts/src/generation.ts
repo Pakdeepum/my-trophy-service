@@ -103,6 +103,42 @@ export const modelPartRoles = [
 export type ModelPartRole = (typeof modelPartRoles)[number];
 
 /**
+ * Part order in a model: the body, the terrain types, the buildings, then the
+ * route. Parts printed with one filament are merged; the merged part takes
+ * the first role of its members in this order.
+ */
+export const modelPartOrder: readonly ModelPartRole[] = [
+  'body',
+  'water',
+  'forest',
+  'green',
+  'urban',
+  'snow',
+  'buildings',
+  'route',
+];
+
+/**
+ * Terrain color parts (caps) built from the land-cover class grid.
+ * - `capDepthMm`: a cap is the top layer of the body, this thick.
+ * - `minPatchMm2`: smaller color patches take the color around them.
+ * - `minWidthMm`: narrower color strips are removed (two nozzle lines).
+ * - `waterFlatRangeM`: a water patch whose heights (10th to 90th percentile)
+ *   span at most this is set to its 10th percentile, so lakes print flat.
+ * - `regionSimplifyMm`: tolerance of the 2D region outlines.
+ * - `capLiftGaps`: the cap floor sits this many part gaps above the pocket
+ *   floor in the body, so they stay apart on steep slopes too.
+ */
+export const landCoverGeometry = {
+  capDepthMm: 1,
+  minPatchMm2: 2,
+  minWidthMm: 0.8,
+  waterFlatRangeM: 10,
+  regionSimplifyMm: 0.01,
+  capLiftGaps: 5,
+} as const;
+
+/**
  * Roles of files that bundle all parts: `model` (3MF) and `parts` (STL ZIP).
  */
 export const modelBundleRoles = ['model', 'parts'] as const;

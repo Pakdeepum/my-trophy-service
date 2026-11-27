@@ -144,7 +144,8 @@ export class ModelsService {
 
   /**
    * Parts must be a non-empty list with unique part roles, a hex color, and a
-   * matching `<role>.stl` file.
+   * matching `<role>.stl` file. `members` is optional; when set it lists
+   * unique part roles and starts with the part's own role.
    */
   private PartsValid(parts: unknown, files: ModelFile[]): parts is ModelPart[] {
     if (!Array.isArray(parts) || parts.length === 0) {
@@ -154,12 +155,19 @@ export class ModelsService {
     const list = parts as ModelPart[];
     const partRoles: readonly unknown[] = modelPartRoles;
     const roles = new Set(list.map((part) => part?.role));
+    const MembersValid = (part: ModelPart): boolean =>
+      part.members === undefined ||
+      (Array.isArray(part.members) &&
+        part.members[0] === part.role &&
+        new Set(part.members).size === part.members.length &&
+        part.members.every((member) => partRoles.includes(member)));
 
     return (
       roles.size === list.length &&
       list.every(
         (part) =>
           partRoles.includes(part?.role) &&
+          MembersValid(part) &&
           typeof part.color === 'string' &&
           hexColorPattern.test(part.color) &&
           typeof part.triangleCount === 'number' &&

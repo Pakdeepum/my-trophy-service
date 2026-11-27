@@ -28,10 +28,13 @@ export interface ModelFile {
 }
 
 /**
- * One printable part of a model (one color). Its STL is `models/<id>/<role>.stl`.
+ * One printable part of a model (one filament). Its STL is
+ * `models/<id>/<role>.stl`. `members` (from P5.3 on) lists every role printed
+ * in this part, in `modelPartOrder`; `role` is the first of them.
  */
 export interface ModelPart {
   role: ModelPartRole;
+  members?: ModelPartRole[];
   color: string;
   triangleCount: number;
   volumeMm3: number;

@@ -11,6 +11,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import {
   FrameExtentMeters,
   ModelDownloadName,
+  NeedsLandCover,
   ParseModelFileName,
   PlanGridResolution,
   StorageService,
@@ -131,6 +132,8 @@ export class ModelsGatewayService {
   /**
    * Orchestration: project -> terrain grid, route file and (when on) the
    * building layer, in parallel -> mesh parts -> save record.
+   * The grid includes the land-cover class grid only when some terrain type
+   * prints with its own filament.
    * The map usually built the building layer already, so it comes from cache.
    * All steps share one 120 s deadline. Generated files are removed if saving fails.
    */
@@ -162,7 +165,7 @@ export class ModelsGatewayService {
           widthMeters: extent.widthMeters,
           heightMeters: extent.heightMeters,
           cellMeters: resolution.cellMeters,
-          withLandCover: false,
+          withLandCover: NeedsLandCover(project.colors),
         },
         this.Remaining(deadline),
       ),

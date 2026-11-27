@@ -172,6 +172,17 @@ describe('ModelsService', () => {
     expect(saved.stats.buildingCount).toBe(3);
   });
 
+  it('saves the members of a merged part', async () => {
+    const base = SavePayload();
+    const saved = await service.Save(
+      SavePayload({
+        parts: [{ ...base.parts[0], members: ['body', 'route'] }],
+      }),
+    );
+
+    expect(saved.parts?.[0].members).toEqual(['body', 'route']);
+  });
+
   it('rejects a file path outside the model folder', async () => {
     await expect(
       service.Save(
@@ -203,6 +214,13 @@ describe('ModelsService', () => {
       { parts: [valid.parts[0], valid.parts[0]] },
       { parts: [{ ...valid.parts[0], color: 'red' }] },
       { parts: [{ ...valid.parts[0], role: 'water' }] },
+      { parts: [{ ...valid.parts[0], members: ['route', 'body'] }] },
+      { parts: [{ ...valid.parts[0], members: ['body', 'body'] }] },
+      {
+        parts: [
+          { ...valid.parts[0], members: ['body', 'lake' as 'water'] },
+        ],
+      },
     ];
 
     for (const overrides of invalid) {

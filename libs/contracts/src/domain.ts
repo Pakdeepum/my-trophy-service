@@ -59,6 +59,20 @@ export const worldCoverTypeByClass: Readonly<Record<number, TerrainType>> = {
 export const landCoverNoData = 255;
 
 /**
+ * Tie-break order of terrain types (higher wins): water first, then snow,
+ * urban, forest, green, and the default terrain last. Used when WorldCover is
+ * resampled and when color regions are cleaned up.
+ */
+export const terrainTypePriority: Readonly<Record<TerrainType, number>> = {
+  water: 5,
+  snow: 4,
+  urban: 3,
+  forest: 2,
+  green: 1,
+  terrain: 0,
+};
+
+/**
  * Selectable limits for the number of distinct print colors (filament slots).
  * 4 fits most multi-color printers; 7 is for testing.
  */

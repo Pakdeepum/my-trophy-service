@@ -1,8 +1,8 @@
 import {
   landCoverNoData,
+  terrainTypePriority,
   terrainTypes,
   worldCoverTypeByClass,
-  type TerrainType,
 } from '@app/contracts';
 
 /**
@@ -120,21 +120,9 @@ export const classGridValueByWorldCover: Uint8Array = (() => {
 })();
 
 /**
- * Tie-break order when a cell has as many samples of two types: water first,
- * then snow, urban, forest, green, and the default terrain last.
- */
-const typePriority: Record<TerrainType, number> = {
-  water: 5,
-  snow: 4,
-  urban: 3,
-  forest: 2,
-  green: 1,
-  terrain: 0,
-};
-
-/**
- * Priority of a class grid value; no data loses every tie.
+ * Priority of a class grid value when a cell has as many samples of two
+ * types (`terrainTypePriority`); no data loses every tie.
  */
 export const classGridPriority: number[] = terrainTypes.map(
-  (type) => typePriority[type],
+  (type) => terrainTypePriority[type],
 );

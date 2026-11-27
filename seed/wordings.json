@@ -192,6 +192,11 @@
   "part.body": { "th": "ภูมิประเทศ", "en": "Terrain" },
   "part.route": { "th": "เส้นทาง", "en": "Route" },
   "part.buildings": { "th": "ตึก", "en": "Buildings" },
+  "part.water": { "th": "น้ำ", "en": "Water" },
+  "part.forest": { "th": "ป่าไม้", "en": "Forest" },
+  "part.green": { "th": "ไม้พุ่ม ทุ่งหญ้า ไร่นา", "en": "Shrubs, grass and crops" },
+  "part.urban": { "th": "เมือง", "en": "Urban" },
+  "part.snow": { "th": "หิมะและน้ำแข็ง", "en": "Snow and ice" },
   "generate.buildingCount": {
     "th": "จำนวนตึกบนโมเดล",
     "en": "Buildings on the model"
@@ -221,6 +226,10 @@
   "attribution.osmBuildings": {
     "th": "ข้อมูลตึก © ผู้ร่วมพัฒนา OpenStreetMap (ODbL)",
     "en": "Building data © OpenStreetMap contributors (ODbL)"
+  },
+  "attribution.worldCover": {
+    "th": "ข้อมูลพื้นที่ © ESA WorldCover project 2021 (CC BY 4.0)",
+    "en": "Land cover © ESA WorldCover project 2021 (CC BY 4.0)"
   },
   "error.generic": { "th": "เกิดข้อผิดพลาด", "en": "Something went wrong" },
   "error.network": {

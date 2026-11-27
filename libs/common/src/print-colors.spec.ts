@@ -2,6 +2,7 @@ import type { ProjectColors } from '@app/contracts';
 import {
   CountPrintColors,
   ExcessPrintColors,
+  NeedsLandCover,
   PrintFilaments,
   PrintSlots,
 } from './print-colors.js';
@@ -56,5 +57,17 @@ describe('PrintFilaments', () => {
         colors: { ...many, maxColors: 7 },
       }),
     ).toBe(0);
+  });
+});
+
+describe('NeedsLandCover', () => {
+  it('is true only when a terrain type has its own filament', () => {
+    const allLand = {
+      ...colors,
+      filaments: { ...colors.filaments, water: 'land', route: 'blue' },
+    };
+
+    expect(NeedsLandCover(colors)).toBe(true);
+    expect(NeedsLandCover(allLand)).toBe(false);
   });
 });

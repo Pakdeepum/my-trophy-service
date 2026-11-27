@@ -19,8 +19,9 @@ import { PrintSlots } from './print-colors.js';
  * 5: buildings part.
  * 6: hairline gap between parts; sliver pieces dropped.
  * 7: part colors and 3MF part names come from catalog filaments.
+ * 8: terrain color parts from WorldCover, flat water, parts merged by filament.
  */
-export const modelPipelineVersion = 7;
+export const modelPipelineVersion = 8;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

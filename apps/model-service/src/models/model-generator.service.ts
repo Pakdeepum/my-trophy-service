@@ -6,8 +6,10 @@ import {
   FilamentLabel,
   ModelDownloadName,
   ModelFilePath,
+  NeedsLandCover,
   StorageService,
   storageAreas,
+  type PlanePoint,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -18,6 +20,7 @@ import {
   frameSizesMm,
   generationLimits,
   hexColorPattern,
+  landCoverGeometry,
   projectSettingLimits,
   routeGeometry,
   type Filament,
@@ -27,6 +30,7 @@ import {
   type ModelPart,
   type ModelPartRole,
   type ModelProjectConfig,
+  type SlotFilaments,
 } from '@app/contracts';
 import type { Manifold } from 'manifold-3d';
 import {
@@ -39,7 +43,28 @@ import { CountBadEdges } from '../export/mesh-check.js';
 import { EncodeBinaryStl } from '../export/stl-writer.js';
 import { EncodeStlZip } from '../export/stl-zip.js';
 import { EncodeThreeMf } from '../export/threemf-writer.js';
-import { ReadHeightGrid } from '../grid/grid-reader.js';
+import { ReadHeightGrid, type HeightGrid } from '../grid/grid-reader.js';
+import {
+  CleanLabels,
+  MinPatchNodes,
+  OpeningSize,
+} from '../landcover/class-cleanup.js';
+import {
+  IsClassGridRef,
+  ReadClassGrid,
+} from '../landcover/class-grid-reader.js';
+import { BuildCapFloor, BuildColorCap } from '../landcover/color-caps.js';
+import {
+  BuildColorLabels,
+  GroupTerrainTypes,
+  bodyLabel,
+  type ColorGrouping,
+} from '../landcover/color-labels.js';
+import {
+  BuildLabelPolygons,
+  BuildRegionSection,
+} from '../landcover/region-polygons.js';
+import { FlattenWater } from '../landcover/water-flatten.js';
 import { ManifoldService } from '../manifold/manifold.service.js';
 import { WasmScope } from '../manifold/wasm-scope.js';
 import { ComputeOutlineHeightRange } from '../mesh/outline-heights.js';
@@ -52,6 +77,7 @@ import {
 } from '../mesh/terrain-solid.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
 import { AssembleParts, type PartClaim } from '../parts/part-assembler.js';
+import { MergePartsByFilament } from '../parts/part-merge.js';
 import { BuildRouteFootprint } from '../route/route-footprint.js';
 import {
   IsRouteFileRef,
@@ -79,13 +105,33 @@ const partNames: Record<ModelPartRole, string> = {
 };
 
 /**
- * A finished part: its mesh, display color and 3MF name.
+ * Roles of the terrain color parts (caps).
+ */
+const landCoverRoles: readonly ModelPartRole[] = [
+  'water',
+  'forest',
+  'green',
+  'urban',
+  'snow',
+];
+
+/**
+ * A finished part: its mesh, display color, 3MF name and the roles it prints.
  */
 interface BuiltPart {
   role: ModelPartRole;
+  members: ModelPartRole[];
   color: string;
   name: string;
   mesh: SolidMesh;
+}
+
+/**
+ * Cleaned color labels of the grid nodes and the color groups they refer to.
+ */
+interface LandCover {
+  labels: Uint8Array;
+  grouping: ColorGrouping;
 }
 
 /**
@@ -116,13 +162,20 @@ function PartFilament(
 }
 
 /**
- * Data attribution written into the 3MF and the STL ZIP. The OSM line is
- * added only when the model has a buildings part.
+ * Data attribution written into the 3MF and the STL ZIP. The WorldCover line
+ * is added only when the model has a terrain color part, the OSM line only
+ * when it has a buildings part.
  */
-function AttributionText(hasBuildings: boolean): string {
+function AttributionText(hasLandCover: boolean, hasBuildings: boolean): string {
   const lines = [
     'Elevation data: AWS Terrain Tiles (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)',
   ];
+
+  if (hasLandCover) {
+    lines.push(
+      'Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0 (https://esa-worldcover.org)',
+    );
+  }
 
   if (hasBuildings) {
     lines.push(
@@ -134,9 +187,10 @@ function AttributionText(hasBuildings: boolean): string {
 }
 
 /**
- * Generates model files from a height grid, the route, the OSM buildings and
- * project settings: terrain body, a raised route part and a buildings part;
- * part STLs, a 3MF and an STL ZIP.
+ * Generates model files from a height grid, the land-cover class grid, the
+ * route, the OSM buildings and project settings: terrain body, terrain color
+ * caps, a raised route part and a buildings part, merged by filament; part
+ * STLs, a 3MF and an STL ZIP.
  */
 @Injectable()
 export class ModelGeneratorService {
@@ -148,9 +202,11 @@ export class ModelGeneratorService {
   ) {}
 
   /**
-   * Build the parts, check them, and write `models/<modelId>/`:
-   * one `<role>.stl` per part, `model.3mf` and `parts.zip`.
-   * The height range for exaggeration only counts terrain inside the outline.
+   * Build the parts, check them, merge parts that share a filament, and write
+   * `models/<modelId>/`: one `<role>.stl` per part, `model.3mf` and
+   * `parts.zip`. The class grid is read only when a terrain type has its own
+   * filament. The height range for exaggeration only counts terrain inside
+   * the outline (after water is flattened).
    */
   async Generate(payload: GenerateModelPayload): Promise<GenerateModelResult> {
     const startedAt = Date.now();
@@ -167,9 +223,34 @@ export class ModelGeneratorService {
         ? ReadBuildingLayer(this.storageService, payload.buildings, project)
         : Promise.resolve([]),
     ]);
+    const classes = NeedsLandCover(project.colors)
+      ? await ReadClassGrid(
+          this.storageService,
+          gridResult,
+          grid.cols * grid.rows,
+        )
+      : null;
     const outlineMm = BuildFrameOutlineMm(shape, sizeMm);
     const scaleMmPerMeter = sizeMm / project.area.sizeMeters;
     const cellMm = grid.cellMeters * scaleMmPerMeter;
+
+    // Before the height range: flat water changes the heights
+    const landCover = classes
+      ? this.PrepareLandCover(
+          grid,
+          classes,
+          project.colors.filaments,
+          cellMm,
+          modelId,
+        )
+      : null;
+    const regionPolygons = landCover
+      ? BuildLabelPolygons(
+          landCover.labels,
+          { ...grid, scaleMmPerMeter },
+          landCover.grouping.priorities,
+        )
+      : new Map<number, PlanePoint[][]>();
     const heightRange = ComputeOutlineHeightRange(
       grid,
       outlineMm,
@@ -209,12 +290,53 @@ export class ModelGeneratorService {
         project.route.widthMm,
       );
       const claims: PartClaim[] = [];
+      const membersByRole = new Map<ModelPartRole, ModelPartRole[]>([
+        ['body', ['body']],
+        ['buildings', ['buildings']],
+        ['route', ['route']],
+      ]);
 
       if (footprint) {
         scope.Track(footprint);
       }
 
-      // Claim order sets the priority: route > buildings > body
+      // Claim order sets the priority: route > buildings > color caps > body
+      const capFloor =
+        regionPolygons.size > 0
+          ? scope.Track(BuildCapFloor(wasm, sampler, outlineMm, cellMm))
+          : null;
+
+      for (const group of landCover?.grouping.groups ?? []) {
+        const polygons = regionPolygons.get(group.label);
+        const region =
+          polygons && capFloor
+            ? BuildRegionSection(wasm, polygons, outlineMm)
+            : null;
+
+        if (!region || !capFloor) {
+          continue;
+        }
+
+        scope.Track(region);
+
+        const cap = BuildColorCap(wasm, region, body, capFloor);
+
+        scope.Free(region);
+
+        if (cap) {
+          claims.push({
+            role: group.types[0],
+            cutter: scope.Track(cap.cutter),
+            clearance: scope.Track(cap.clearance),
+          });
+          membersByRole.set(group.types[0], [...group.types]);
+        }
+      }
+
+      if (capFloor) {
+        scope.Free(capFloor);
+      }
+
       const buildings = BuildBuildingsCutter(wasm, buildingsMm, sampler, {
         zScale: scale.zScale,
         cellMm,
@@ -252,17 +374,30 @@ export class ModelGeneratorService {
 
       for (const part of assembled) {
         scope.Track(part.solid);
+        this.CheckPart(part.role, part.solid);
       }
 
-      builtParts = assembled.map((part) => {
-        this.CheckPart(part.role, part.solid);
+      // Checked one by one first: a merged body has more than one shell
+      const merged = MergePartsByFilament(
+        wasm,
+        scope,
+        assembled.map((part) => ({
+          role: part.role,
+          members: membersByRole.get(part.role) ?? [part.role],
+          solid: part.solid,
+        })),
+        (role) => PartFilament(role, project).id,
+      );
 
+      builtParts = merged.map((part) => {
         const filament = PartFilament(part.role, project);
+        const label = part.members.map((member) => partNames[member]);
 
         return {
           role: part.role,
+          members: part.members,
           color: filament.hex,
-          name: `${partNames[part.role]} - ${FilamentLabel(filament)}`,
+          name: `${label.join(' + ')} - ${FilamentLabel(filament)}`,
           mesh: ToSolidMesh(part.solid),
         };
       });
@@ -282,8 +417,13 @@ export class ModelGeneratorService {
       );
     }
 
-    const hasRoute = builtParts.some((part) => part.role === 'route');
-    const hasBuildings = builtParts.some((part) => part.role === 'buildings');
+    const HasMember = (roles: readonly ModelPartRole[]): boolean =>
+      builtParts.some((part) =>
+        part.members.some((member) => roles.includes(member)),
+      );
+    const hasRoute = HasMember(['route']);
+    const hasBuildings = HasMember(['buildings']);
+    const hasLandCover = HasMember(landCoverRoles);
 
     if (!hasRoute) {
       this.logger.warn(`Model ${modelId}: route left no printable part`);
@@ -298,7 +438,7 @@ export class ModelGeneratorService {
     const files = await this.WriteFiles(
       modelId,
       builtParts,
-      AttributionText(hasBuildings),
+      AttributionText(hasLandCover, hasBuildings),
     );
     const bodyBox = builtParts[0].mesh.boundingBox;
     const minZ = Math.min(
@@ -309,6 +449,7 @@ export class ModelGeneratorService {
     );
     const parts: ModelPart[] = builtParts.map((part) => ({
       role: part.role,
+      members: part.members,
       color: part.color.toLowerCase(),
       triangleCount: part.mesh.triangleCount,
       volumeMm3: Round(part.mesh.volume, 1),
@@ -343,6 +484,48 @@ export class ModelGeneratorService {
           : {}),
       },
     };
+  }
+
+  /**
+   * Color labels of the grid nodes: terrain types grouped by filament, no
+   * data resolved, then cleaned so every patch can print. Water patches that
+   * are nearly level are flattened in `grid.heights` (only when water has its
+   * own filament).
+   */
+  private PrepareLandCover(
+    grid: HeightGrid,
+    classes: Uint8Array,
+    filaments: SlotFilaments,
+    cellMm: number,
+    modelId: string,
+  ): LandCover {
+    const grouping = GroupTerrainTypes(filaments);
+    const layout = { cols: grid.cols, rows: grid.rows };
+    const labels = CleanLabels(
+      {
+        ...layout,
+        labels: BuildColorLabels(classes, grid.heights, grouping.labelByType),
+      },
+      grouping.priorities,
+      OpeningSize(cellMm),
+      MinPatchNodes(cellMm),
+    );
+    const waterLabel = grouping.labelByType.water;
+    const flattened =
+      waterLabel === bodyLabel
+        ? 0
+        : FlattenWater(
+            grid.heights,
+            { ...layout, labels },
+            waterLabel,
+            landCoverGeometry.waterFlatRangeM,
+          );
+
+    this.logger.log(
+      `Model ${modelId}: ${grouping.groups.length} color groups, ${flattened} water patches flattened`,
+    );
+
+    return { labels, grouping };
   }
 
   /**
@@ -454,6 +637,8 @@ export class ModelGeneratorService {
   /**
    * Reject payloads that cannot be built. Throws INVALID_PAYLOAD, or
    * TOO_MANY_COLORS when the print needs more colors than the project allows.
+   * When a terrain type has its own filament, the grid must carry its class
+   * grid.
    */
   private ValidatePayload(payload: GenerateModelPayload): void {
     const project = payload?.project;
@@ -498,6 +683,7 @@ export class ModelGeneratorService {
       ) &&
       InRange(project.route?.heightMm, 0.1, maxRouteHeightMm) &&
       colorsValid &&
+      (!NeedsLandCover(colors) || IsClassGridRef(payload.grid)) &&
       buildingsValid &&
       IsRouteFileRef(payload.route);
 

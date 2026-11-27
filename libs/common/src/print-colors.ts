@@ -48,6 +48,16 @@ export function CountPrintColors(project: PrintColorInput): number {
 }
 
 /**
+ * True when some terrain type prints with a filament other than the `terrain`
+ * one, so the model needs the land-cover class grid.
+ */
+export function NeedsLandCover(colors: ProjectColors): boolean {
+  return terrainTypes.some(
+    (type) => colors.filaments[type] !== colors.filaments.terrain,
+  );
+}
+
+/**
  * How many filaments a project is over its limit (0 when within it).
  */
 export function ExcessPrintColors(project: PrintColorInput): number {
