@@ -167,6 +167,26 @@ export const landCoverGeometry = {
 } as const;
 
 /**
+ * Noise reduction of the height grid. The elevation data (SRTM in most
+ * places) is a surface model with about 30 m of detail and a few meters of
+ * noise; a small area samples it finer than that and exaggerates the noise
+ * into waves.
+ * - `footprintMeters`: heights are smoothed as if averaged over this ground
+ *   distance (Gaussian sigma). A grid cell already covers part of it, so the
+ *   added sigma is sqrt(footprint² - cell²). Cells of this size or larger
+ *   (wide areas) are left as they are.
+ * - `minSigmaCells`: a smaller added sigma, in cells, is skipped.
+ * - `noiseMeters`, `maxNoiseMm`: auto exaggeration never lifts this much data
+ *   noise above `maxNoiseMm` on the print (but never goes below 1x for it).
+ */
+export const terrainSmoothing = {
+  footprintMeters: 60,
+  minSigmaCells: 0.5,
+  noiseMeters: 3,
+  maxNoiseMm: 0.8,
+} as const;
+
+/**
  * Magnet holes that join the terrain piece and the base: one Ø5 x 5 mm disc
  * magnet per hole, 3 holes in each piece at the same places (no pins).
  * - `holeDiameterMm` / `holeDepthMm`: the magnet plus 0.2 mm.

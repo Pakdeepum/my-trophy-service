@@ -1,5 +1,9 @@
 import type { ProjectTerrainSettings } from '@app/contracts';
-import { ComputeVerticalScale, TopZ } from './vertical-scale.js';
+import {
+  ComputeVerticalScale,
+  NoiseExaggerationCap,
+  TopZ,
+} from './vertical-scale.js';
 
 const autoTerrain: ProjectTerrainSettings = {
   exaggerationMode: 'auto',
@@ -29,13 +33,54 @@ describe('ComputeVerticalScale', () => {
     expect(TopZ(scale, 300)).toBeCloseTo(27.2);
   });
 
-  it('caps auto exaggeration at 10x for flat areas', () => {
+  it('caps auto exaggeration at 10x for wide flat areas', () => {
+    // 30 m over 20 km at 100 mm: the noise cap (53x) does not bind
+    const scale = ComputeVerticalScale({
+      minHeight: 300,
+      maxHeight: 330,
+      sizeMm: 100,
+      sizeMeters: 20000,
+      terrain: autoTerrain,
+    });
+
+    expect(scale.exaggeration).toBe(10);
+  });
+
+  it('caps auto exaggeration so data noise stays small in small flat areas', () => {
+    // 1600 m at 100 mm: 3 m of noise at 0.0625 mm/m may reach 0.8 mm -> x4.27
     const scale = ComputeVerticalScale({
       minHeight: 300,
       maxHeight: 310,
       sizeMm: 100,
       sizeMeters: 1600,
       terrain: autoTerrain,
+    });
+
+    expect(scale.exaggeration).toBeCloseTo(0.8 / (3 * 0.0625));
+    expect(scale.reliefMm).toBeCloseTo(10 * 0.0625 * scale.exaggeration);
+  });
+
+  it('never lets the noise cap go below 1x', () => {
+    // 200 m at 200 mm: 1 mm/m, so 3 m of noise is 3 mm even at 1x
+    expect(NoiseExaggerationCap(1)).toBe(1);
+    expect(
+      ComputeVerticalScale({
+        minHeight: 10,
+        maxHeight: 15,
+        sizeMm: 200,
+        sizeMeters: 200,
+        terrain: autoTerrain,
+      }).exaggeration,
+    ).toBe(1);
+  });
+
+  it('does not apply the noise cap in manual mode', () => {
+    const scale = ComputeVerticalScale({
+      minHeight: 300,
+      maxHeight: 310,
+      sizeMm: 100,
+      sizeMeters: 1600,
+      terrain: { ...autoTerrain, exaggerationMode: 'manual', exaggeration: 10 },
     });
 
     expect(scale.exaggeration).toBe(10);

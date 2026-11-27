@@ -80,6 +80,7 @@ import {
   ToSolidMesh,
   type SolidMesh,
 } from '../mesh/terrain-solid.js';
+import { SmoothHeights } from '../mesh/terrain-smooth.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
 import { AssembleParts, type PartClaim } from '../parts/part-assembler.js';
 import { MergePartsByFilament } from '../parts/part-merge.js';
@@ -220,8 +221,9 @@ export class ModelGeneratorService {
    * Build the parts, check them, merge parts that share a filament, and write
    * `models/<modelId>/`: one `<role>.stl` per part, `base.stl`, `model.3mf`
    * and `parts.zip`. The class grid is read only when a terrain type has its own
-   * filament. The height range for exaggeration only counts terrain inside
-   * the outline (after water is flattened).
+   * filament. Heights are smoothed first (small areas only), so every part
+   * sees the same surface. The height range for exaggeration only counts
+   * terrain inside the outline (after water is flattened).
    */
   async Generate(payload: GenerateModelPayload): Promise<GenerateModelResult> {
     const startedAt = Date.now();
@@ -253,6 +255,9 @@ export class ModelGeneratorService {
     const outlineMm = BuildFrameOutlineMm(shape, sizeMm);
     const scaleMmPerMeter = sizeMm / project.area.sizeMeters;
     const cellMm = grid.cellMeters * scaleMmPerMeter;
+
+    // Before the land cover: water flattening and labels use the smoothed heights
+    const smoothingMeters = SmoothHeights(grid);
 
     // Before the height range: flat water changes the heights
     const landCover = classes
@@ -518,7 +523,7 @@ export class ModelGeneratorService {
     const elapsedMs = Date.now() - startedAt;
 
     this.logger.log(
-      `Model ${modelId}: ${shape} ${sizeMm} mm, ${parts.length} parts, ${triangleCount} triangles, x${scale.exaggeration.toFixed(2)}, ${elapsedMs} ms`,
+      `Model ${modelId}: ${shape} ${sizeMm} mm, ${parts.length} parts, ${triangleCount} triangles, x${scale.exaggeration.toFixed(2)}, smoothing ${smoothingMeters.toFixed(1)} m, ${elapsedMs} ms`,
     );
 
     return {

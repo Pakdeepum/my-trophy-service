@@ -2,6 +2,7 @@ import { CreateRpcError } from '@app/common';
 import {
   apiErrorCodes,
   generationLimits,
+  terrainSmoothing,
   type ProjectTerrainSettings,
 } from '@app/contracts';
 
@@ -20,10 +21,23 @@ export interface VerticalScale {
 }
 
 /**
+ * Highest auto exaggeration that keeps `noiseMeters` of data noise at or
+ * below `maxNoiseMm` on the print. Never below 1x. Binds only for small,
+ * flat areas (for example 4.3x for 1.6 km at 100 mm); wide areas get far
+ * more than `maxAutoExaggeration`.
+ */
+export function NoiseExaggerationCap(scaleMmPerMeter: number): number {
+  const { noiseMeters, maxNoiseMm } = terrainSmoothing;
+
+  return Math.max(1, maxNoiseMm / (noiseMeters * scaleMmPerMeter));
+}
+
+/**
  * Compute the vertical scale.
  * - Horizontal scale: sizeMm / sizeMeters.
  * - Auto: exaggeration fits the relief to `targetReliefMm`, capped at
- *   `maxAutoExaggeration` (flat areas would otherwise amplify data noise).
+ *   `maxAutoExaggeration` and at `NoiseExaggerationCap` (flat areas would
+ *   otherwise amplify data noise).
  * - Manual: the project's exaggeration.
  * - The lowest point sits `baseMm` above the bottom (at least the minimum thickness).
  */
@@ -52,6 +66,7 @@ export function ComputeVerticalScale(input: {
     exaggeration = Math.min(
       terrain.targetReliefMm / naturalReliefMm,
       generationLimits.maxAutoExaggeration,
+      NoiseExaggerationCap(scaleMmPerMeter),
     );
   } else {
     exaggeration = 1;
