@@ -146,7 +146,7 @@ export class RoadsService {
 
     await this.storageService.WriteFile(path, JSON.stringify(layer));
     this.logger.log(
-      `Roads ${layerId}: kept ${layer.meta.keptCount}, short ${layer.meta.droppedShortCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
+      `Roads ${layerId}: kept ${layer.meta.keptCount}, short ${layer.meta.droppedShortCount}, over limit ${layer.meta.droppedLimitCount}, minor ${layer.meta.minorRoads} (coverage ${layer.meta.minorCoverage}) in ${Date.now() - startedAt} ms`,
     );
 
     return this.ToRef(layer, path, false);

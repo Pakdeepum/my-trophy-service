@@ -24,6 +24,7 @@ import {
   AssembleParts,
   DropSlivers,
   KeepLargestPiece,
+  RebuildFromMesh,
 } from './part-assembler.js';
 
 /**
@@ -576,6 +577,28 @@ describe('AssembleParts', () => {
       expect(cleaned.decompose().length).toBe(1);
       expect(cleaned.volume()).toBeCloseTo(1000, 6);
       expect(KeepLargestPiece(wasm, scope, big)).toBe(big);
+    } finally {
+      scope.Dispose();
+    }
+  });
+
+  it('rebuilds away a degenerate through-hole but keeps a real one', () => {
+    const scope = new WasmScope();
+
+    try {
+      const cube = scope.Track(wasm.Manifold.cube([10, 10, 10]));
+      const Holed = (width: number) =>
+        scope.Track(
+          cube.subtract(
+            scope.Track(wasm.Manifold.cube([width, 4, 20]).translate(5, 3, -5)),
+          ),
+        );
+      const degenerate = Holed(1e-7);
+      const real = Holed(0.1);
+
+      expect(degenerate.genus()).toBe(1);
+      expect(scope.Track(RebuildFromMesh(wasm, degenerate)).genus()).toBe(0);
+      expect(scope.Track(RebuildFromMesh(wasm, real)).genus()).toBe(1);
     } finally {
       scope.Dispose();
     }

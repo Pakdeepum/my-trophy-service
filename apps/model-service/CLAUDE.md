@@ -10,6 +10,12 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
+## Implemented (D2, minor roads)
+
+- `ReadRoadLayer` reads layer version 2 and returns the whole layer: it checks `meta.minorRoads` against `minorRoadStatuses`. Version 1 layers are rejected (the gateway always asks terrain-service for a fresh ref).
+- `stats.minorRoads` (`included`, `tooCoarse`, `tooDense`) is set only when roads were on. The road footprint itself is unchanged: the minor classes use the 0.8 mm width.
+- **Body rebuild:** after the magnet holes, a body whose genus is not 0 is rebuilt from its own mesh (`RebuildFromMesh` in `parts/part-assembler.ts`). Building a manifold from a mesh collapses degenerate triangles, which removes sub-micron handles that booleans leave where several clearances meet on steep slopes (seen on CM6 at 150 mm with a 0.4 mm route: genus 2 by index, 0 after the rebuild, 642 degenerate triangles gone, same volume). A real tunnel survives the rebuild and still fails the genus check.
+
 ## Implemented (D1, surface levels and priority)
 
 **Levels:** water sits 0.2 mm and roads 0.1 mm below the terrain surface (`landCoverGeometry.levelMm`); the other color caps are flush.

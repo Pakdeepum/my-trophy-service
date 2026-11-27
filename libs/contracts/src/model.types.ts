@@ -1,6 +1,6 @@
 import type { BuildingLayerRef } from './building.types.js';
 import type { RoadLayerRef } from './road.types.js';
-import type { FrameShape } from './domain.js';
+import type { FrameShape, MinorRoadStatus } from './domain.js';
 import type {
   ModelFileFormat,
   ModelFileRole,
@@ -58,8 +58,9 @@ export interface ModelBase {
 
 /**
  * Facts about a generated model. Route fields exist from P4 on.
- * `buildingCount` is set only when buildings were on and `roadCount` only
- * when roads were on (0 means none printed).
+ * `buildingCount` is set only when buildings were on, `roadCount` and
+ * `minorRoads` (from D2 on) only when roads were on (a road count of 0 means
+ * none printed).
  */
 export interface ModelStats {
   shape: FrameShape;
@@ -77,6 +78,7 @@ export interface ModelStats {
   routePointCount?: number;
   buildingCount?: number;
   roadCount?: number;
+  minorRoads?: MinorRoadStatus;
 }
 
 export type ModelStatus = 'ready' | 'failed';

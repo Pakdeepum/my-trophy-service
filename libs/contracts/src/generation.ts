@@ -128,13 +128,20 @@ export const modelPartOrder: readonly ModelPartRole[] = [
 ];
 
 /**
- * OSM major roads.
+ * OSM roads.
  * - `widthMm`: printed width per class.
  * - `largeAreaMeters` / `largeAreaClasses`: wider areas keep only these classes.
+ * - `minorClasses`: asked for only when the area is at most
+ *   `minorMaxMetersPerMm` of ground per mm of print (5 / 7.5 / 10 km at
+ *   100 / 150 / 200 mm); wider areas would print as solid road color.
+ * - `minorMaxCoverage`: when the minor pieces (centerline length x their
+ *   width) would cover more than this share of the outline, all of them are
+ *   dropped (a dense city), and the major roads stay.
  * - `simplifyMm`: Douglas-Peucker tolerance at print scale.
  * - `minLengthMm`: shorter pieces (inside the outline) are dropped.
  * - `maxTotalVertices`: the most important roads are kept up to this cap.
- * Roads print as a flush inlay `landCoverGeometry.capDepthMm` deep.
+ * Roads print as an inlay `landCoverGeometry.capDepthMm` thick, recessed
+ * `landCoverGeometry.levelMm.roads`.
  */
 export const roadLimits = {
   widthMm: {
@@ -143,9 +150,14 @@ export const roadLimits = {
     primary: 1,
     secondary: 0.8,
     tertiary: 0.8,
+    unclassified: 0.8,
+    residential: 0.8,
   },
   largeAreaMeters: 40_000,
   largeAreaClasses: ['motorway', 'trunk', 'primary'],
+  minorClasses: ['unclassified', 'residential'],
+  minorMaxMetersPerMm: 50,
+  minorMaxCoverage: 0.25,
   simplifyMm: 0.2,
   minLengthMm: 2,
   maxTotalVertices: 100_000,

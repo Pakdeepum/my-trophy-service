@@ -3,6 +3,7 @@ import {
   BuildOverpassQuery,
   BuildOverpassQueryText,
   BuildRoadsOverpassQuery,
+  IncludesMinorRoads,
   MinPerimeterBucket,
   RoadClassesFor,
   SnapBbox,
@@ -61,11 +62,42 @@ describe('BuildOverpassQueryText', () => {
   });
 });
 
+describe('RoadClassesFor', () => {
+  const major = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'];
+
+  it.each([
+    // 50 m/mm or less: the minor roads too
+    [3000, 100, true],
+    [5000, 100, true],
+    [7500, 150, true],
+    [10000, 200, true],
+    // Wider: major roads only
+    [5100, 100, false],
+    [10000, 100, false],
+    [40000, 200, false],
+  ] as const)('%i m at %i mm includes minor roads: %s', (sizeMeters, sizeMm, minor) => {
+    const area = Area(sizeMeters, sizeMm);
+
+    expect(IncludesMinorRoads(area)).toBe(minor);
+    expect(RoadClassesFor(area)).toEqual(minor ? [...roadClasses] : major);
+  });
+
+  it('keeps only motorway, trunk and primary above 40 km', () => {
+    expect(RoadClassesFor(Area(40000, 100))).toEqual(major);
+    expect(RoadClassesFor(Area(60000, 200))).toEqual([
+      'motorway',
+      'trunk',
+      'primary',
+    ]);
+  });
+});
+
 describe('BuildOverpassQuery and BuildRoadsOverpassQuery', () => {
-  it('adds every major road class to the buildings query', () => {
+  it('adds the road classes of the area to the buildings query', () => {
     const query = BuildOverpassQuery(Area(5000, 100));
 
     expect(query.roadClasses).toEqual([...roadClasses]);
+    expect(query.text).toContain('residential');
     expect(query.text).toContain('["building"]');
     expect(query.cachePath).toBe(`buildings/osm/${query.queryId}.json`);
   });
@@ -79,6 +111,5 @@ describe('BuildOverpassQuery and BuildRoadsOverpassQuery', () => {
     expect(small.cachePath).toBe(`roads/osm/${small.queryId}.json`);
     expect(small.queryId).not.toBe(BuildOverpassQuery(Area(5000, 100)).queryId);
     expect(large.roadClasses).toEqual(['motorway', 'trunk', 'primary']);
-    expect(RoadClassesFor(Area(40000, 100))).toEqual([...roadClasses]);
   });
 });

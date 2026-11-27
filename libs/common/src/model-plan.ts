@@ -27,8 +27,9 @@ import { PrintSlots } from './print-colors.js';
  * 12: water and roads recessed (-0.2 / -0.1 mm) and winning over buildings,
  *     water always its own region, 0.6 mm route ribbon, 7.4 mm minimum
  *     thickness.
+ * 13: minor roads (unclassified, residential) on areas of 50 m/mm or less.
  */
-export const modelPipelineVersion = 12;
+export const modelPipelineVersion = 13;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

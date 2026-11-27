@@ -59,8 +59,9 @@ export const worldCoverTypeByClass: Readonly<Record<number, TerrainType>> = {
 export const landCoverNoData = 255;
 
 /**
- * OSM major road classes (`highway=*`), most important first. `_link` roads
- * are left out.
+ * OSM road classes (`highway=*`), most important first: the 5 major classes,
+ * then the minor classes (`roadLimits.minorClasses`), which print only on
+ * small areas. `_link` roads are left out.
  */
 export const roadClasses = [
   'motorway',
@@ -68,9 +69,23 @@ export const roadClasses = [
   'primary',
   'secondary',
   'tertiary',
+  'unclassified',
+  'residential',
 ] as const;
 
 export type RoadClass = (typeof roadClasses)[number];
+
+/**
+ * Whether a road layer has the minor roads:
+ * - `included`: the area is small enough and they are not too dense.
+ * - `tooCoarse`: the area is too wide (more than
+ *   `roadLimits.minorMaxMetersPerMm`), so they were not asked for.
+ * - `tooDense`: they would cover more than `roadLimits.minorMaxCoverage` of
+ *   the outline, so they were all dropped.
+ */
+export const minorRoadStatuses = ['included', 'tooCoarse', 'tooDense'] as const;
+
+export type MinorRoadStatus = (typeof minorRoadStatuses)[number];
 
 /**
  * Tie-break order of terrain types (higher wins): water first, then snow,

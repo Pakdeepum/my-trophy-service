@@ -53,7 +53,7 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - `bbox` is `[minLon, minLat, maxLon, maxLat]`. Coordinates are `[lon, lat]`.
   - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in `storage/gpx`.
 - **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], parts?[{ role, members?, color, triangleCount, volumeMm3 }], base?{ widthMm, depthMm, heightMm, pocketFloorMm, triangleCount, volumeMm3 }, triangleCount, stats, status, error?, createdAt }`
-  - `stats`: `{ shape, sizeMm, widthMm, depthMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs, routeLengthMm?, routePointCount?, buildingCount?, roadCount? }`. `buildingCount` is set only when buildings were on, `roadCount` only when roads were on (0 means none printed).
+  - `stats`: `{ shape, sizeMm, widthMm, depthMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs, routeLengthMm?, routePointCount?, buildingCount?, roadCount?, minorRoads? }`. `buildingCount` is set only when buildings were on, `roadCount` and `minorRoads` (`included`, `tooCoarse`, `tooDense`, from D2 on) only when roads were on (a road count of 0 means none printed).
   - File paths must be `models/<id>/<role>.<format>`.
   - Only successful generations are saved (P2).
   - Part roles are `body`, `route`, `buildings`, `roads` or a terrain type other than `terrain`, each with an `stl` file. Bundle roles are `model` (`3mf`) and `parts` (`zip`).

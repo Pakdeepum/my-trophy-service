@@ -20,9 +20,9 @@ TCP microservice (port 4002). Builds the height grid and the land-cover class gr
 
 Code in `src/buildings/`:
 - `overpass-query.ts`: Overpass QL with `out geom`.
-  - Buildings query (`BuildOverpassQuery`): building ways and building multipolygon relations (`building=no` and `building=roof` left out), plus the major roads, so the roads need no second request. Cached in `buildings/osm`.
+  - Buildings query (`BuildOverpassQuery`): building ways and building multipolygon relations (`building=no` and `building=roof` left out), plus the roads of the area's classes, so the roads need no second request. Cached in `buildings/osm`.
   - Roads-only query (`BuildRoadsOverpassQuery`): `highway` ways of the road classes, no `_link` roads. Cached in `roads/osm`.
-  - Road classes (`RoadClassesFor`): all 5 major classes, or only motorway, trunk and primary above 40 km.
+  - Road classes (`RoadClassesFor`): only motorway, trunk and primary above 40 km; all 7 classes at 50 m/mm or less (`IncludesMinorRoads`: 5 / 7.5 / 10 km at 100 / 150 / 200 mm); otherwise the 5 major classes. The classes are in the query id, so a small area refetches once.
   - The bbox is the outline bbox snapped outward to 0.0025° (about 275 m), so small padding changes reuse the cache.
   - A server-side `length()` filter on building ways: pi × minimum width on the ground × 0.9, rounded down to a bucket {0, 10, 20, 40, 80, 160, 320, 640, 1280} m. A footprint whose hull is `w` wide has a perimeter of at least pi × w, so no printable building is dropped.
   - `queryId` is a hash of the query version (2), the bbox, the bucket (null for roads-only) and the road classes.
@@ -41,7 +41,10 @@ Code in `src/buildings/`:
 
 Code in `src/roads/`:
 - `road-geometry.ts`: polyline length, clip of a polyline to the convex outline (a road that leaves and enters again gives several pieces).
-- `road-layer.ts` (`BuildRoadLayer`): keep the asked classes, simplify (0.2 mm at print scale), project to local meters, clip to the outline, drop pieces under 2 mm, keep the most important class first (then the longest) up to 100k vertices, back to lon/lat (7 decimals). `layerId` hashes the area, the OSM fetch, the classes and the limits.
+- `road-layer.ts`:
+  - `SelectRoadPieces`: keep the asked classes, simplify (0.2 mm at print scale), project to local meters, clip to the outline, drop pieces under 2 mm, then the density guard, then keep the most important class first (then the longest) up to 100k vertices.
+  - Density guard: when the minor pieces (length × width) would cover more than 25 % of the outline (`minorCoverage`), all of them are dropped (`minorRoads: 'tooDense'`). Without minor classes asked for, `minorRoads` is `tooCoarse`; else `included`.
+  - `BuildRoadLayer`: the pieces back to lon/lat (7 decimals), layer version 2. `layerId` hashes the version, the area, the OSM fetch, the classes and the limits.
 - `roads.service.ts`: validation, the query choice (`RoadsQueryFor`), cache reuse, one shared build per `layerId`.
 
 Grids are written to `storage/grids`. Never return grid data over TCP.

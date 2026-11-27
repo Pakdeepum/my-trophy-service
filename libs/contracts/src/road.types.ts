@@ -1,10 +1,9 @@
 import type { BuildingLayerArea } from './building.types.js';
-import type { RoadClass } from './domain.js';
+import type { MinorRoadStatus, RoadClass } from './domain.js';
 import type { LineStringGeometry, LonLat } from './geo.types.js';
 
 /**
- * One OSM major road way before clipping and filtering. `osmId` is
- * `way/<id>`.
+ * One OSM road way before clipping and filtering. `osmId` is `way/<id>`.
  */
 export interface OsmRoad {
   osmId: string;
@@ -28,17 +27,23 @@ export interface RoadFeature {
 
 /**
  * Facts about a road layer.
- * - `roadClasses`: the classes asked for (fewer on large areas).
+ * - `roadClasses`: the classes asked for (no minor classes on wide areas,
+ *   only the largest above 40 km).
+ * - `minorRoads`: whether the minor roads are in the layer.
+ * - `minorCoverage`: share of the outline the minor pieces would cover
+ *   (0 when they were not asked for).
  * - `keptCount`: features in the layer.
  * - `droppedShortCount`: pieces shorter than `roadLimits.minLengthMm`.
  * - `droppedLimitCount`: pieces left out by the vertex cap.
  */
 export interface RoadLayerMeta {
-  version: 1;
+  version: 2;
   layerId: string;
   fetchedAt: string;
   area: BuildingLayerArea;
   roadClasses: RoadClass[];
+  minorRoads: MinorRoadStatus;
+  minorCoverage: number;
   keptCount: number;
   droppedShortCount: number;
   droppedLimitCount: number;

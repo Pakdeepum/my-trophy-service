@@ -62,7 +62,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildings/osm/<queryId>.json`: parsed OSM buildings and major roads of one Overpass query (snapped bbox + perimeter filter + road classes). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
 - `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size and OSM fetch (`BuildingLayer`). Immutable. The map and model-service read this same file.
 - `roads/osm/<queryId>.json`: parsed OSM roads of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
-- `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer`, LineString features with `osmId` and `roadClass`). Immutable. Only model-service reads it.
+- `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer` v2, LineString features with `osmId` and `roadClass`; the meta has `minorRoads` and `minorCoverage`). Immutable. Only model-service reads it.
 - `models/<modelId>/`: generated files. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), `base.stl` (from P6 on), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member.
 - `bases/mytrophy-base-<shape>-<size>mm.stl` + `bases/bases.json`: the 15 standalone base trays, written by `npm run build:bases`. Not committed; rebuild them after a base constant changes.
 
@@ -87,7 +87,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall.
 - `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
-**Roads:** `roadLimits` in the same file: width per class (1.2 / 1.2 / 1.0 / 0.8 / 0.8 mm), only motorway, trunk and primary above 40 km, simplify 0.2 mm, pieces under 2 mm dropped, at most 100k vertices. `libs/common/src/road-files.ts` holds the layer and cache paths and `roadLayerPathPattern`.
+**Roads:** `roadLimits` in the same file: width per class (motorway and trunk 1.2, primary 1.0, every other class 0.8 mm), only motorway, trunk and primary above 40 km, minor classes (`unclassified`, `residential`) only at 50 m/mm or less and dropped when they would cover more than 25 % of the outline, simplify 0.2 mm, pieces under 2 mm dropped, at most 100k vertices. `minorRoadStatuses` (`domain.ts`): `included`, `tooCoarse`, `tooDense`. `libs/common/src/road-files.ts` holds the layer and cache paths and `roadLayerPathPattern`.
 
 **Terrain colors:** `landCoverGeometry` in the same file: cap depth 1 mm, smallest patch 2 mm², narrowest strip 0.8 mm, water flat range 10 m, region simplify 0.01 mm, cap floor 20 part gaps above the pocket floor (holds the gap on slopes up to 19:1), levels water −0.2 mm and roads −0.1 mm, route inset 0.05 mm. `modelPartOrder` is the part order (body, water, forest, green, urban, snow, roads, buildings, route); a merged part takes the first role of its members.
 
@@ -97,7 +97,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (12). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (13). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.

@@ -110,13 +110,31 @@ export function MinPerimeterBucket(area: BuildingLayerArea): number {
 }
 
 /**
- * Road classes asked for in an area: all major classes, or only motorway,
- * trunk and primary on areas wider than `roadLimits.largeAreaMeters`.
+ * True when an area is small enough for the minor roads: at most
+ * `roadLimits.minorMaxMetersPerMm` of ground per mm of print.
+ */
+export function IncludesMinorRoads(area: BuildingLayerArea): boolean {
+  return area.sizeMeters / area.sizeMm <= roadLimits.minorMaxMetersPerMm;
+}
+
+/**
+ * Road classes asked for in an area:
+ * - wider than `roadLimits.largeAreaMeters`: only motorway, trunk and primary
+ * - small enough for the minor roads (`IncludesMinorRoads`): every class
+ * - otherwise: the 5 major classes
  */
 export function RoadClassesFor(area: BuildingLayerArea): RoadClass[] {
-  return area.sizeMeters > roadLimits.largeAreaMeters
-    ? [...roadLimits.largeAreaClasses]
-    : [...roadClasses];
+  if (area.sizeMeters > roadLimits.largeAreaMeters) {
+    return [...roadLimits.largeAreaClasses];
+  }
+
+  if (IncludesMinorRoads(area)) {
+    return [...roadClasses];
+  }
+
+  const minor: readonly RoadClass[] = roadLimits.minorClasses;
+
+  return roadClasses.filter((roadClass) => !minor.includes(roadClass));
 }
 
 /**
@@ -171,7 +189,7 @@ function QueryId(
 
 /**
  * Build the buildings request for an area: snapped outline bbox, perimeter
- * bucket, and the major roads too, so the roads need no second request (the
+ * bucket, and the roads too, so the roads need no second request (the
  * map loads this query before a model is generated). Cached in
  * `buildings/osm`.
  */

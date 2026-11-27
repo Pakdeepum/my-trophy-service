@@ -7,6 +7,7 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
+  minorRoadStatuses,
   roadClasses,
   roadLimits,
   type LonLat,
@@ -82,15 +83,15 @@ export function IsRoadLayerRef(ref: unknown): ref is RoadLayerRef {
 
 /**
  * Read the road layer written by terrain-service. Checks the version, the
- * id, the count, that it was built for this project's area, shape and size,
- * and every feature. Throws INVALID_PAYLOAD for a bad reference and
- * MODEL_FAILED for a bad file.
+ * id, the count, the minor-road status, that it was built for this
+ * project's area, shape and size, and every feature. Throws INVALID_PAYLOAD
+ * for a bad reference and MODEL_FAILED for a bad file.
  */
 export async function ReadRoadLayer(
   storageService: StorageService,
   ref: RoadLayerRef,
   project: { area: ProjectArea; frame: ProjectFrame },
-): Promise<RoadFeature[]> {
+): Promise<RoadLayer> {
   if (!IsRoadLayerRef(ref)) {
     throw CreateRpcError(
       apiErrorCodes.invalidPayload,
@@ -113,10 +114,12 @@ export async function ReadRoadLayer(
 
   const { area, frame } = project;
   const meta = layer?.meta;
+  const statuses: readonly unknown[] = minorRoadStatuses;
   const valid =
     layer?.type === 'FeatureCollection' &&
-    meta?.version === 1 &&
+    meta?.version === 2 &&
     meta.layerId === ref.layerId &&
+    statuses.includes(meta.minorRoads) &&
     Array.isArray(layer.features) &&
     layer.features.length === ref.count &&
     Math.abs(meta.area.centerLat - area.centerLat) < areaTolerance &&
@@ -133,7 +136,7 @@ export async function ReadRoadLayer(
     );
   }
 
-  return layer.features;
+  return layer;
 }
 
 /**

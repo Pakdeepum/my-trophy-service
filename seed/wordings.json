@@ -117,9 +117,9 @@
     "th": "พิมพ์ถนนสายหลักจาก OpenStreetMap เป็นสีบนผิว",
     "en": "Print major roads from OpenStreetMap as a color on the surface"
   },
-  "roads.colorHint": {
-    "th": "ถนนเป็นชิ้นแยกที่เรียบเสมอผิว สีถนนนับรวมในจำนวนสีสูงสุด พื้นที่กว้างเกิน 40 กม. ใส่เฉพาะทางหลวงและถนนสายหลัก",
-    "en": "Roads are a separate part, flush with the surface. Their color counts toward the color limit. Areas wider than 40 km keep only motorways, trunk and primary roads."
+  "roads.hint": {
+    "th": "ถนนเป็นชิ้นแยก ต่ำกว่าผิว 0.1 มม. สีถนนนับรวมในจำนวนสีสูงสุด ถนนซอยพิมพ์เฉพาะพื้นที่กว้างไม่เกิน 5 / 7.5 / 10 กม. ที่ขนาด 100 / 150 / 200 มม. พื้นที่กว้างเกิน 40 กม. ใส่เฉพาะทางหลวงและถนนสายหลัก",
+    "en": "Roads are a separate part, 0.1 mm below the surface. Their color counts toward the color limit. Minor streets print only on areas up to 5 / 7.5 / 10 km wide at 100 / 150 / 200 mm. Areas wider than 40 km keep only motorways, trunk and primary roads."
   },
   "roads.tooManyColors": {
     "th": "เปิดถนนแล้วจะใช้สีเกินจำนวนสูงสุด ในส่วนสี ให้เปลี่ยนสีถนนให้ซ้ำกับสีที่ใช้อยู่ หรือเพิ่มจำนวนสีสูงสุด",
@@ -223,6 +223,10 @@
   "generate.roadsMissing": {
     "th": "ไม่มีถนนสายหลักที่พิมพ์ได้ในกรอบ โมเดลนี้จึงไม่มีชิ้นถนน",
     "en": "No printable major roads are inside the frame, so this model has no roads part."
+  },
+  "generate.minorRoadsTooDense": {
+    "th": "ถนนซอยในพื้นที่นี้หนาแน่นเกินไป ถ้าพิมพ์จะเป็นสีถนนทึบทั้งผืน จึงพิมพ์เฉพาะถนนสายหลัก",
+    "en": "Minor streets are too dense in this area and would print as solid road color, so only the major roads are printed."
   },
   "generate.buildingCount": {
     "th": "จำนวนตึกบนโมเดล",

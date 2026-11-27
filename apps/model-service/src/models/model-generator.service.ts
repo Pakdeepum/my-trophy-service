@@ -84,7 +84,11 @@ import {
 } from '../mesh/terrain-solid.js';
 import { SmoothHeights } from '../mesh/terrain-smooth.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
-import { AssembleParts, type PartClaim } from '../parts/part-assembler.js';
+import {
+  AssembleParts,
+  RebuildFromMesh,
+  type PartClaim,
+} from '../parts/part-assembler.js';
 import { MergePartsByFilament } from '../parts/part-merge.js';
 import { BuildRoadFootprint } from '../roads/road-footprint.js';
 import {
@@ -220,7 +224,7 @@ export class ModelGeneratorService {
     const { shape, sizeMm } = project.frame;
     const buildingsEnabled = project.buildings.enabled;
     const roadsEnabled = project.roads.enabled;
-    const [grid, routeCoordinates, buildingFeatures, roadFeatures] =
+    const [grid, routeCoordinates, buildingFeatures, roadLayer] =
       await Promise.all([
         ReadHeightGrid(this.storageService, gridResult),
         ReadStoredRoute(this.storageService, payload.route),
@@ -229,8 +233,9 @@ export class ModelGeneratorService {
           : Promise.resolve([]),
         roadsEnabled && payload.roads
           ? ReadRoadLayer(this.storageService, payload.roads, project)
-          : Promise.resolve([]),
+          : Promise.resolve(null),
       ]);
+    const roadFeatures = roadLayer?.features ?? [];
     const classes = await ReadClassGrid(
       this.storageService,
       gridResult,
@@ -453,6 +458,15 @@ export class ModelGeneratorService {
 
           scope.Free(part.solid);
           part.solid = drilled;
+
+          // Sub-micron handles of degenerate triangles: rebuild the body from its mesh
+          if (drilled.genus() !== 0) {
+            part.solid = scope.Track(RebuildFromMesh(wasm, drilled));
+            scope.Free(drilled);
+            this.logger.log(
+              `Model ${modelId}: body rebuilt from its mesh, genus ${part.solid.genus()}`,
+            );
+          }
         } else {
           CheckMagnetRoof(part.role, part.solid);
         }
@@ -568,7 +582,12 @@ export class ModelGeneratorService {
         ...(buildingsEnabled
           ? { buildingCount: hasBuildings ? buildingCount : 0 }
           : {}),
-        ...(roadsEnabled ? { roadCount: hasRoads ? roadsMm.length : 0 } : {}),
+        ...(roadsEnabled
+          ? {
+              roadCount: hasRoads ? roadsMm.length : 0,
+              minorRoads: roadLayer?.meta.minorRoads ?? 'tooCoarse',
+            }
+          : {}),
       },
     };
   }

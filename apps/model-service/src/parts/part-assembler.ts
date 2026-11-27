@@ -105,6 +105,20 @@ export function KeepLargestPiece(
 }
 
 /**
+ * Rebuild a solid from its own mesh. Building a manifold from a mesh
+ * collapses degenerate triangles (edges far below 0.001 mm), so sub-micron
+ * handles that booleans leave where several clearances meet on steep slopes
+ * (seen with a 0.4 mm route) are removed; export rounding would merge those
+ * vertices anyway. Returns a new manifold; the caller frees `solid`.
+ */
+export function RebuildFromMesh(
+  wasm: ManifoldToplevel,
+  solid: Manifold,
+): Manifold {
+  return new wasm.Manifold(solid.getMesh());
+}
+
+/**
  * How far below the copies go, in gaps. A sloped floor needs the copies moved
  * sideways to also drop by (1 + slope) gaps to cover its downhill bottom
  * edge; 5 covers slopes up to 4:1 (76 degrees).

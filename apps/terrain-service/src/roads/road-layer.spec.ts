@@ -1,10 +1,11 @@
 import { LocalMetersToLonLat } from '@app/common';
-import type {
-  BuildingLayerArea,
-  LonLat,
-  OsmRoad,
-  RoadClass,
-  StoredOsmData,
+import {
+  roadClasses,
+  type BuildingLayerArea,
+  type LonLat,
+  type OsmRoad,
+  type RoadClass,
+  type StoredOsmData,
 } from '@app/contracts';
 import { BuildRoadLayer, ComputeRoadLayerId } from './road-layer.js';
 
@@ -69,10 +70,14 @@ describe('BuildRoadLayer', () => {
       { osmId: 'way/1', roadClass: 'tertiary' },
     ]);
     expect(layer.meta).toMatchObject({
+      version: 2,
       keptCount: 2,
       droppedShortCount: 1,
       droppedLimitCount: 0,
       roadClasses: ['motorway', 'primary', 'tertiary'],
+      // No minor class asked for
+      minorRoads: 'tooCoarse',
+      minorCoverage: 0,
     });
 
     // The crossing road ends on the outline (x = +-1000 m)
@@ -81,6 +86,50 @@ describe('BuildRoadLayer', () => {
 
     expect(start[0]).toBeCloseTo(edge[0], 6);
   });
+
+  it('keeps the minor roads after the major ones', () => {
+    const layer = BuildRoadLayer({
+      layerId: 'a',
+      area,
+      osm: Osm([
+        Road(1, 'residential', 0, -1500, 1500),
+        Road(2, 'tertiary', 300, -1500, 1500),
+      ]),
+      roadClasses: [...roadClasses],
+    });
+
+    expect(layer.features.map((feature) => feature.properties.roadClass)).toEqual([
+      'tertiary',
+      'residential',
+    ]);
+    // 100 mm x 0.8 mm over a 100 x 100 mm square
+    expect(layer.meta.minorRoads).toBe('included');
+    expect(layer.meta.minorCoverage).toBeCloseTo(0.008, 4);
+  });
+
+  it.each([
+    // 31 x 100 mm x 0.8 mm = 24.8 % of the square: kept
+    [31, 'included', 32],
+    // 32 x 100 mm x 0.8 mm = 25.6 %: every minor road dropped
+    [32, 'tooDense', 1],
+  ] as const)(
+    '%i crossing minor roads give %s',
+    (minorCount, status, keptCount) => {
+      const roads = Array.from({ length: minorCount }, (_, index) =>
+        Road(10 + index, 'residential', -775 + 50 * index, -1500, 1500),
+      );
+      const layer = BuildRoadLayer({
+        layerId: 'a',
+        area,
+        osm: Osm([Road(1, 'primary', 990, -1500, 1500), ...roads]),
+        roadClasses: [...roadClasses],
+      });
+
+      expect(layer.meta.minorRoads).toBe(status);
+      expect(layer.features).toHaveLength(keptCount);
+      expect(layer.features[0].properties.roadClass).toBe('primary');
+    },
+  );
 
   it('gives a new layer id for other classes or another fetch', () => {
     const osm = Osm([]);

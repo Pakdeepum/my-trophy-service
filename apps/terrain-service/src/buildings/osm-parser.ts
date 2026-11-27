@@ -221,7 +221,7 @@ function ParseWay(element: OverpassElement): OsmBuilding | null {
 }
 
 /**
- * Turn an Overpass `out geom` answer into major roads: `highway` ways of the
+ * Turn an Overpass `out geom` answer into roads: `highway` ways of the
  * given classes with at least 2 points. `_link` roads and other classes are
  * left out.
  */
