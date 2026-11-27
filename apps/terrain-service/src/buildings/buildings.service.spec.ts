@@ -1,0 +1,214 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { ConfigService } from '@nestjs/config';
+import {
+  LocalMetersToLonLat,
+  OsmBuildingCachePath,
+  StorageService,
+} from '@app/common';
+import type {
+  BuildBuildingsPayload,
+  BuildingLayer,
+  LonLat,
+  StoredOsmBuildings,
+} from '@app/contracts';
+import { BuildingsService } from './buildings.service.js';
+import { OverpassClientService } from './overpass-client.service.js';
+import { BuildOverpassQuery } from './overpass-query.js';
+
+const payload: BuildBuildingsPayload = {
+  centerLat: 18.7895,
+  centerLon: 98.9875,
+  sizeMeters: 1600,
+  shape: 'square',
+  sizeMm: 100,
+};
+const center: LonLat = [payload.centerLon, payload.centerLat];
+
+/**
+ * Overpass answer with one 30 m building way at the area center.
+ */
+function OverpassAnswer(extra: Record<string, unknown> = {}): string {
+  const corners: Array<[number, number]> = [
+    [-15, -15],
+    [15, -15],
+    [15, 15],
+    [-15, 15],
+    [-15, -15],
+  ];
+
+  return JSON.stringify({
+    elements: [
+      {
+        type: 'way',
+        id: 7,
+        tags: { building: 'yes', height: '24' },
+        geometry: corners.map((corner) => {
+          const [lon, lat] = LocalMetersToLonLat(corner, center);
+
+          return { lat, lon };
+        }),
+      },
+    ],
+    ...extra,
+  });
+}
+
+/**
+ * Fetch answer with a status and body.
+ */
+function Answer(status: number, body = OverpassAnswer()): Response {
+  return new Response(body, { status });
+}
+
+describe('BuildingsService', () => {
+  let tempDir: string;
+  let storageService: StorageService;
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let service: BuildingsService;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), 'mytrophy-buildings-'));
+
+    const settings: Record<string, string> = {
+      STORAGE_DIR: tempDir,
+      OVERPASS_MIN_INTERVAL_MS: '0',
+      OVERPASS_RETRY_DELAY_MS: '0',
+    };
+    const configService = {
+      get: (key: string) => settings[key],
+    } as unknown as ConfigService;
+
+    storageService = new StorageService(configService);
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    service = new BuildingsService(
+      storageService,
+      new OverpassClientService(storageService, configService),
+    );
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('posts a bbox query (S,W,N,E) with the perimeter filter and writes the layer', async () => {
+    fetchMock.mockResolvedValueOnce(Answer(200));
+
+    const ref = await service.BuildBuildings(payload);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const query = new URLSearchParams(init.body as string).get('data') ?? '';
+    const layer = JSON.parse(
+      (await storageService.ReadFile(ref.path)).toString('utf8'),
+    ) as BuildingLayer;
+    const [west, south, east, north] = BuildOverpassQuery(payload).bbox;
+
+    expect(url).toBe('https://overpass-api.de/api/interpreter');
+    expect(init.method).toBe('POST');
+    expect(south).toBeLessThan(payload.centerLat);
+    expect(north).toBeGreaterThan(payload.centerLat);
+    expect(west).toBeLessThan(payload.centerLon);
+    expect(east).toBeGreaterThan(payload.centerLon);
+    expect(query).toContain(`(${south},${west},${north},${east})`);
+    expect(query).toContain('(if: length() >= 20)');
+    expect(ref).toMatchObject({ count: 1, cached: false, skippedReason: null });
+    expect(ref.path).toMatch(/^buildings\/layers\/[0-9a-f]{32}\.geojson$/);
+    expect(layer.features[0].properties).toEqual({
+      osmId: 'way/7',
+      heightM: 24,
+      heightSource: 'height',
+    });
+  });
+
+  it('reuses the cache and shares parallel calls', async () => {
+    fetchMock.mockResolvedValue(Answer(200));
+
+    const [first, second] = await Promise.all([
+      service.BuildBuildings(payload),
+      service.BuildBuildings(payload),
+    ]);
+    const third = await service.BuildBuildings(payload);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(second.layerId).toBe(first.layerId);
+    expect(third).toMatchObject({ layerId: first.layerId, cached: true });
+  });
+
+  it('retries once after 429', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Answer(429, 'busy'))
+      .mockResolvedValueOnce(Answer(200));
+
+    const ref = await service.BuildBuildings(payload);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ref.count).toBe(1);
+  });
+
+  it('does not retry a 400', async () => {
+    fetchMock.mockResolvedValue(Answer(400, 'bad query'));
+
+    await expect(service.BuildBuildings(payload)).rejects.toMatchObject({
+      error: { code: 'BUILDINGS_UNAVAILABLE' },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never caches an answer that stopped early', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Answer(
+          200,
+          OverpassAnswer({ remark: 'runtime error: Query timed out' }),
+        ),
+      )
+      .mockResolvedValueOnce(Answer(200));
+
+    await expect(service.BuildBuildings(payload)).rejects.toMatchObject({
+      error: { code: 'BUILDINGS_UNAVAILABLE' },
+    });
+
+    const ref = await service.BuildBuildings(payload);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ref.count).toBe(1);
+  });
+
+  it('uses a stale cache when the refetch fails', async () => {
+    const query = BuildOverpassQuery(payload);
+    const stale: StoredOsmBuildings = {
+      version: 1,
+      queryId: query.queryId,
+      bbox: query.bbox,
+      minPerimeterM: query.minPerimeterM,
+      fetchedAt: '2000-01-01T00:00:00.000Z',
+      buildings: [],
+    };
+
+    await storageService.WriteFile(
+      OsmBuildingCachePath(query.queryId),
+      JSON.stringify(stale),
+    );
+    fetchMock.mockResolvedValue(Answer(503, 'down'));
+
+    const ref = await service.BuildBuildings(payload);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ref.count).toBe(0);
+  });
+
+  it('skips areas over the limit without asking OSM', async () => {
+    const ref = await service.BuildBuildings({ ...payload, sizeMeters: 20000 });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(ref).toMatchObject({ count: 0, skippedReason: 'areaTooLarge' });
+  });
+
+  it('rejects a bad payload', async () => {
+    await expect(
+      service.BuildBuildings({ ...payload, sizeMm: 50 as never }),
+    ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+  });
+});

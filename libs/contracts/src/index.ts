@@ -9,4 +9,5 @@ export * from './errors.js';
 export * from './upload.js';
 export * from './generation.js';
 export * from './terrain.types.js';
+export * from './building.types.js';
 export * from './model.types.js';

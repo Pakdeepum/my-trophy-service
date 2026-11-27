@@ -10,6 +10,7 @@ export const apiErrorCodes = {
   timeout: 'TIMEOUT',
   upstream: 'UPSTREAM_ERROR',
   terrainUnavailable: 'TERRAIN_UNAVAILABLE',
+  buildingsUnavailable: 'BUILDINGS_UNAVAILABLE',
   modelFailed: 'MODEL_FAILED',
 } as const;
 

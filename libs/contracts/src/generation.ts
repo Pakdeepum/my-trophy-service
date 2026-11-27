@@ -39,6 +39,35 @@ export const routeGeometry = {
 } as const;
 
 /**
+ * Building heights from OSM tags.
+ * - `defaultHeightM`: used when a building has neither `height` nor `building:levels`.
+ * - `levelHeightM`: height of one `building:levels` level.
+ * - `maxHeightM` / `maxLevels`: larger tag values are treated as invalid.
+ */
+export const buildingHeights = {
+  defaultHeightM: 6,
+  levelHeightM: 3,
+  maxHeightM: 1000,
+  maxLevels: 200,
+} as const;
+
+/**
+ * Limits of the printable building layer.
+ * - `minWidthMm` / `minAreaMm2`: smaller footprints (and holes) cannot print and are dropped (holes are filled).
+ * - `simplifyMm`: Douglas-Peucker tolerance on footprints, mm at print scale.
+ * - `maxBuildings` / `maxTotalVertices`: the largest buildings are kept up to these caps.
+ * - `maxAreaMeters`: above this `sizeMeters`, buildings are skipped and the layer is empty.
+ */
+export const buildingLimits = {
+  minWidthMm: 0.8,
+  minAreaMm2: 1,
+  simplifyMm: 0.05,
+  maxBuildings: 5000,
+  maxTotalVertices: 60_000,
+  maxAreaMeters: 10_000,
+} as const;
+
+/**
  * Roles of model parts (one color each): the body, the route, or one terrain type.
  */
 export const modelPartRoles = [

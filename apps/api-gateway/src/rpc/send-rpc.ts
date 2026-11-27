@@ -9,6 +9,9 @@ export const rpcTimeouts = {
   default: 15000,
   upload: 30000,
   generate: 120000,
+
+  // Overpass worst case: 35 s + retry delay + 35 s
+  buildings: 90000,
 } as const;
 
 /**

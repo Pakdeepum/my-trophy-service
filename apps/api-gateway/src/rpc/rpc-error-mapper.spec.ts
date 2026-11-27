@@ -23,6 +23,7 @@ describe('MapRpcError', () => {
     ['INVALID_GPX', 422],
     ['INVALID_PAYLOAD', 400],
     ['UPSTREAM_ERROR', 502],
+    ['BUILDINGS_UNAVAILABLE', 502],
   ])('maps %s to %i', (code, status) => {
     const result = Map({ code, message: 'm' });
 

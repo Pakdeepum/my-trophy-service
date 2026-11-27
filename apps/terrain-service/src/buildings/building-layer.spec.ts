@@ -1,0 +1,198 @@
+import { LocalMetersToLonLat } from '@app/common';
+import type {
+  BuildingLayerArea,
+  LonLat,
+  OsmBuilding,
+  StoredOsmBuildings,
+} from '@app/contracts';
+import {
+  BuildBuildingLayer,
+  buildingAttribution,
+  ComputeBuildingLayerId,
+} from './building-layer.js';
+
+const center: LonLat = [98.9875, 18.7895];
+
+/**
+ * Closed counter-clockwise square ring of `side` meters centered at local (x, y).
+ */
+function SquareRing(x: number, y: number, side: number): LonLat[] {
+  const half = side / 2;
+  const corners: Array<[number, number]> = [
+    [x - half, y - half],
+    [x + half, y - half],
+    [x + half, y + half],
+    [x - half, y + half],
+  ];
+  const ring = corners.map((corner) => LocalMetersToLonLat(corner, center));
+
+  ring.push(ring[0]);
+
+  return ring;
+}
+
+/**
+ * OSM building with a square footprint and optional square hole.
+ */
+function Building(
+  id: number,
+  x: number,
+  y: number,
+  side: number,
+  holeSide?: number,
+): OsmBuilding {
+  const rings = [SquareRing(x, y, side)];
+
+  if (holeSide) {
+    rings.push(SquareRing(x, y, holeSide).reverse());
+  }
+
+  return { osmId: `way/${id}`, rings, heightM: 9, heightSource: 'levels' };
+}
+
+/**
+ * Area around the test center.
+ */
+function Area(sizeMeters: number, sizeMm: 100 | 150 | 200): BuildingLayerArea {
+  return {
+    centerLat: center[1],
+    centerLon: center[0],
+    sizeMeters,
+    shape: 'square',
+    sizeMm,
+  };
+}
+
+/**
+ * Stored OSM data with the given buildings.
+ */
+function Osm(buildings: OsmBuilding[]): StoredOsmBuildings {
+  return {
+    version: 1,
+    queryId: 'q'.repeat(32),
+    bbox: [98, 18, 99, 19],
+    minPerimeterM: 0,
+    fetchedAt: '2026-11-27T00:00:00.000Z',
+    buildings,
+  };
+}
+
+describe('BuildBuildingLayer', () => {
+  it('drops a 10 m house at 100 mm over 2 km and keeps it over 500 m', () => {
+    const osm = Osm([Building(1, 0, 0, 10)]);
+    const wide = BuildBuildingLayer({
+      layerId: 'a',
+      area: Area(2000, 100),
+      osm,
+      skippedReason: null,
+    });
+    const narrow = BuildBuildingLayer({
+      layerId: 'b',
+      area: Area(500, 100),
+      osm,
+      skippedReason: null,
+    });
+
+    expect(wide.features).toHaveLength(0);
+    expect(wide.meta.droppedSmallCount).toBe(1);
+    expect(narrow.features).toHaveLength(1);
+    expect(narrow.features[0].properties).toEqual({
+      osmId: 'way/1',
+      heightM: 9,
+      heightSource: 'levels',
+    });
+  });
+
+  it('clips at the outline and ignores buildings outside', () => {
+    const layer = BuildBuildingLayer({
+      layerId: 'c',
+      area: Area(500, 100),
+      osm: Osm([Building(1, 250, 0, 40), Building(2, 400, 0, 40)]),
+      skippedReason: null,
+    });
+    const lons = layer.features[0].geometry.coordinates[0].map(
+      (point) => point[0],
+    );
+    const edgeLon = LocalMetersToLonLat([250, 0], center)[0];
+
+    expect(layer.features).toHaveLength(1);
+    expect(layer.meta.droppedSmallCount).toBe(0);
+    expect(Math.max(...lons)).toBeCloseTo(edgeLon, 6);
+  });
+
+  it('fills holes too small to print and keeps big ones', () => {
+    const layer = BuildBuildingLayer({
+      layerId: 'd',
+      area: Area(500, 100),
+      osm: Osm([Building(1, -100, 0, 60, 2), Building(2, 100, 0, 60, 30)]),
+      skippedReason: null,
+    });
+    const ringCounts = Object.fromEntries(
+      layer.features.map((feature) => [
+        feature.properties.osmId,
+        feature.geometry.coordinates.length,
+      ]),
+    );
+
+    expect(ringCounts).toEqual({ 'way/1': 1, 'way/2': 2 });
+  });
+
+  it('caps the count and keeps the largest first', () => {
+    const buildings: OsmBuilding[] = [];
+    let id = 1;
+
+    for (let row = 0; row < 71; row++) {
+      for (let col = 0; col < 71; col++) {
+        buildings.push(
+          Building(id++, -350 + col * 10, -350 + row * 10, row === 70 && col === 70 ? 8 : 6),
+        );
+      }
+    }
+
+    const layer = BuildBuildingLayer({
+      layerId: 'e',
+      area: Area(1000, 200),
+      osm: Osm(buildings),
+      skippedReason: null,
+    });
+
+    expect(layer.features).toHaveLength(5000);
+    expect(layer.meta.keptCount).toBe(5000);
+    expect(layer.meta.droppedLimitCount).toBe(41);
+    expect(layer.features[0].properties.osmId).toBe(`way/${71 * 71}`);
+  });
+
+  it('writes the area, attribution and an empty skipped layer', () => {
+    const layer = BuildBuildingLayer({
+      layerId: 'f',
+      area: Area(20000, 150),
+      osm: null,
+      skippedReason: 'areaTooLarge',
+    });
+
+    expect(layer.features).toEqual([]);
+    expect(layer.meta).toMatchObject({
+      version: 1,
+      layerId: 'f',
+      fetchedAt: null,
+      skippedReason: 'areaTooLarge',
+      attribution: buildingAttribution,
+      area: { sizeMeters: 20000, sizeMm: 150, shape: 'square' },
+    });
+  });
+});
+
+describe('ComputeBuildingLayerId', () => {
+  it('is stable and changes with the OSM fetch and the area', () => {
+    const area = Area(500, 100);
+    const osm = Osm([]);
+    const id = ComputeBuildingLayerId(area, osm, null);
+
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(ComputeBuildingLayerId(area, osm, null)).toBe(id);
+    expect(
+      ComputeBuildingLayerId(area, { ...osm, fetchedAt: 'later' }, null),
+    ).not.toBe(id);
+    expect(ComputeBuildingLayerId(Area(500, 150), osm, null)).not.toBe(id);
+  });
+});

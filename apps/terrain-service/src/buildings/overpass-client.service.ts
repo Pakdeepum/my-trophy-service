@@ -1,0 +1,404 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { RpcException } from '@nestjs/microservices';
+import {
+  CreateRpcError,
+  OsmBuildingCachePath,
+  StorageService,
+} from '@app/common';
+import { apiErrorCodes, type StoredOsmBuildings } from '@app/contracts';
+import { ParseOverpassBuildings, type OverpassResponse } from './osm-parser.js';
+import type { OverpassQuery } from './overpass-query.js';
+
+const defaultUrl = 'https://overpass-api.de/api/interpreter';
+const defaultTimeoutMs = 35000;
+const defaultCacheDays = 30;
+const defaultMinIntervalMs = 1000;
+const defaultRetryDelayMs = 2000;
+const maxRetryAfterMs = 5000;
+const maxResponseBytes = 64 * 1024 * 1024;
+const retryStatuses = new Set([429, 503, 504]);
+const failedRemarkPattern = /runtime error|timed out|out of memory/i;
+const dayMs = 24 * 60 * 60 * 1000;
+
+/**
+ * Result of one download attempt: data, or a reason plus whether to retry.
+ */
+type AttemptResult =
+  | { ok: true; response: OverpassResponse }
+  | { ok: false; reason: string; retryAfterMs: number | null };
+
+/**
+ * Wait for a number of milliseconds.
+ */
+function Sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Read a number from config, or the default when missing or not a number.
+ */
+function ConfigNumber(
+  configService: ConfigService,
+  key: string,
+  fallback: number,
+): number {
+  const raw = configService.get<string>(key);
+
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return fallback;
+  }
+
+  const value = Number(raw);
+
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+/**
+ * Loads OSM buildings from the Overpass API with a disk cache
+ * (`buildings/osm/<queryId>.json`).
+ *
+ * Fair use: one request at a time per process, at least `minIntervalMs`
+ * between starts, one shared download per query, cache for `cacheDays`, and
+ * the stale copy when a refetch fails.
+ */
+@Injectable()
+export class OverpassClientService {
+  private readonly logger = new Logger(OverpassClientService.name);
+  private readonly inFlight = new Map<string, Promise<StoredOsmBuildings>>();
+  private readonly url: string;
+  private readonly timeoutMs: number;
+  private readonly cacheMs: number;
+  private readonly minIntervalMs: number;
+  private readonly retryDelayMs: number;
+  private queue: Promise<void> = Promise.resolve();
+  private lastStartAt = 0;
+
+  constructor(
+    private readonly storageService: StorageService,
+    configService: ConfigService,
+  ) {
+    this.url = configService.get<string>('OVERPASS_URL') || defaultUrl;
+    this.timeoutMs = ConfigNumber(
+      configService,
+      'OVERPASS_TIMEOUT_MS',
+      defaultTimeoutMs,
+    );
+    this.cacheMs =
+      ConfigNumber(configService, 'BUILDINGS_CACHE_DAYS', defaultCacheDays) *
+      dayMs;
+    this.minIntervalMs = ConfigNumber(
+      configService,
+      'OVERPASS_MIN_INTERVAL_MS',
+      defaultMinIntervalMs,
+    );
+    this.retryDelayMs = ConfigNumber(
+      configService,
+      'OVERPASS_RETRY_DELAY_MS',
+      defaultRetryDelayMs,
+    );
+  }
+
+  /**
+   * OSM buildings of a query: fresh cache, else download. Parallel calls for
+   * the same query share one download.
+   */
+  GetBuildings(query: OverpassQuery): Promise<StoredOsmBuildings> {
+    const existing = this.inFlight.get(query.queryId);
+
+    if (existing) {
+      return existing;
+    }
+
+    const task = this.Load(query).finally(() => {
+      this.inFlight.delete(query.queryId);
+    });
+
+    this.inFlight.set(query.queryId, task);
+
+    return task;
+  }
+
+  /**
+   * Fresh cache hit, or download, parse and cache. A failed download falls
+   * back to a stale cache copy when there is one.
+   */
+  private async Load(query: OverpassQuery): Promise<StoredOsmBuildings> {
+    const cachePath = OsmBuildingCachePath(query.queryId);
+    const cached = await this.ReadCache(cachePath, query);
+
+    if (cached && Date.now() - Date.parse(cached.fetchedAt) < this.cacheMs) {
+      return cached;
+    }
+
+    let response: OverpassResponse;
+
+    try {
+      response = await this.Schedule(() => this.Download(query));
+    } catch (error) {
+      if (cached) {
+        this.logger.warn(
+          `Overpass failed for ${query.queryId}; using cache from ${cached.fetchedAt}`,
+        );
+
+        return cached;
+      }
+
+      throw error;
+    }
+
+    const stored: StoredOsmBuildings = {
+      version: 1,
+      queryId: query.queryId,
+      bbox: query.bbox,
+      minPerimeterM: query.minPerimeterM,
+      fetchedAt: new Date().toISOString(),
+      buildings: ParseOverpassBuildings(response),
+    };
+
+    await this.storageService.WriteFile(cachePath, JSON.stringify(stored));
+    this.logger.log(
+      `Overpass ${query.queryId}: ${stored.buildings.length} buildings`,
+    );
+
+    return stored;
+  }
+
+  /**
+   * Read a cached query result. A damaged or mismatched file counts as a miss.
+   */
+  private async ReadCache(
+    cachePath: string,
+    query: OverpassQuery,
+  ): Promise<StoredOsmBuildings | null> {
+    if (!(await this.storageService.Stat(cachePath))) {
+      return null;
+    }
+
+    try {
+      const stored = JSON.parse(
+        (await this.storageService.ReadFile(cachePath)).toString('utf8'),
+      ) as StoredOsmBuildings;
+      const valid =
+        stored.version === 1 &&
+        stored.queryId === query.queryId &&
+        Array.isArray(stored.buildings) &&
+        Number.isFinite(Date.parse(stored.fetchedAt));
+
+      return valid ? stored : null;
+    } catch {
+      this.logger.warn(`Damaged building cache ${cachePath}; ignoring it`);
+
+      return null;
+    }
+  }
+
+  /**
+   * Run Overpass requests one at a time, with at least `minIntervalMs`
+   * between starts.
+   */
+  private Schedule<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(async () => {
+      const waitMs = this.lastStartAt + this.minIntervalMs - Date.now();
+
+      if (waitMs > 0) {
+        await Sleep(waitMs);
+      }
+
+      this.lastStartAt = Date.now();
+
+      return task();
+    });
+
+    this.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    return run;
+  }
+
+  /**
+   * Download with one retry for HTTP 429/503/504 and network errors (not for
+   * a timeout). A `Retry-After` over 5 s means no retry.
+   */
+  private async Download(query: OverpassQuery): Promise<OverpassResponse> {
+    const first = await this.Attempt(query);
+
+    if (first.ok) {
+      return first.response;
+    }
+
+    if (first.retryAfterMs === null) {
+      throw this.Unavailable(first.reason);
+    }
+
+    await Sleep(first.retryAfterMs);
+
+    const second = await this.Attempt(query);
+
+    if (second.ok) {
+      return second.response;
+    }
+
+    throw this.Unavailable(second.reason);
+  }
+
+  /**
+   * One POST to Overpass. Checks status, size, JSON and the `remark` field
+   * (Overpass answers 200 with partial data when it runs out of time or memory).
+   */
+  private async Attempt(query: OverpassQuery): Promise<AttemptResult> {
+    let response: Response;
+
+    try {
+      response = await fetch(this.url, {
+        method: 'POST',
+        signal: AbortSignal.timeout(this.timeoutMs),
+        headers: {
+          'User-Agent': 'MyTrophy-POC',
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ data: query.text }).toString(),
+      });
+    } catch (error) {
+      if (error instanceof RpcException) {
+        throw error;
+      }
+
+      const timedOut =
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+      // A timeout is not retried: a second try would likely time out too
+      if (timedOut) {
+        return {
+          ok: false,
+          reason: `timed out after ${this.timeoutMs} ms`,
+          retryAfterMs: null,
+        };
+      }
+
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : String(error),
+        retryAfterMs: this.retryDelayMs,
+      };
+    }
+
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+
+      return {
+        ok: false,
+        reason: `HTTP ${response.status}`,
+        retryAfterMs: retryStatuses.has(response.status)
+          ? this.RetryDelay(response.headers.get('retry-after'))
+          : null,
+      };
+    }
+
+    let parsed: OverpassResponse;
+
+    try {
+      parsed = JSON.parse(await this.ReadLimited(response)) as OverpassResponse;
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : 'invalid answer',
+        retryAfterMs: null,
+      };
+    }
+
+    if (typeof parsed !== 'object' || parsed === null) {
+      return { ok: false, reason: 'answer is not JSON', retryAfterMs: null };
+    }
+
+    if (
+      typeof parsed.remark === 'string' &&
+      failedRemarkPattern.test(parsed.remark)
+    ) {
+      return {
+        ok: false,
+        reason: `Overpass stopped early: ${parsed.remark}`,
+        retryAfterMs: null,
+      };
+    }
+
+    return { ok: true, response: parsed };
+  }
+
+  /**
+   * Wait before the retry: `Retry-After` seconds when 5 s or less, the default
+   * delay when missing, or null (no retry) when longer.
+   */
+  private RetryDelay(retryAfter: string | null): number | null {
+    if (retryAfter === null || retryAfter.trim() === '') {
+      return this.retryDelayMs;
+    }
+
+    const seconds = Number(retryAfter);
+
+    if (!Number.isFinite(seconds)) {
+      return this.retryDelayMs;
+    }
+
+    const ms = seconds * 1000;
+
+    return ms <= maxRetryAfterMs ? Math.max(0, ms) : null;
+  }
+
+  /**
+   * Read the body as text, failing when it is larger than `maxResponseBytes`.
+   */
+  private async ReadLimited(response: Response): Promise<string> {
+    const declared = Number(response.headers.get('content-length'));
+
+    if (Number.isFinite(declared) && declared > maxResponseBytes) {
+      await response.body?.cancel().catch(() => undefined);
+
+      throw new Error(`answer is larger than ${maxResponseBytes} bytes`);
+    }
+
+    if (!response.body) {
+      return response.text();
+    }
+
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+
+    // Stop as soon as the size limit is passed
+    for (;;) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        break;
+      }
+
+      total += value.byteLength;
+
+      if (total > maxResponseBytes) {
+        await reader.cancel().catch(() => undefined);
+
+        throw new Error(`answer is larger than ${maxResponseBytes} bytes`);
+      }
+
+      chunks.push(value);
+    }
+
+    return Buffer.concat(chunks).toString('utf8');
+  }
+
+  /**
+   * BUILDINGS_UNAVAILABLE error with the last reason.
+   */
+  private Unavailable(reason: string): RpcException {
+    return CreateRpcError(
+      apiErrorCodes.buildingsUnavailable,
+      `OSM buildings could not be downloaded: ${reason}`,
+      { reason },
+    );
+  }
+}

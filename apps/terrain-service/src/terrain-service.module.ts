@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { StorageService } from '@app/common';
+import { BuildingsController } from './buildings/buildings.controller.js';
+import { BuildingsService } from './buildings/buildings.service.js';
+import { OverpassClientService } from './buildings/overpass-client.service.js';
 import { GridBuilderService } from './grid/grid-builder.service.js';
 import { GridController } from './grid/grid.controller.js';
 import { TerrainServiceController } from './terrain-service.controller.js';
@@ -9,12 +12,14 @@ import { TileSourceService } from './tiles/tile-source.service.js';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],
-  controllers: [TerrainServiceController, GridController],
+  controllers: [TerrainServiceController, GridController, BuildingsController],
   providers: [
     TerrainServiceService,
     StorageService,
     TileSourceService,
     GridBuilderService,
+    OverpassClientService,
+    BuildingsService,
   ],
 })
 export class TerrainServiceModule {}

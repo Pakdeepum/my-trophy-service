@@ -5,6 +5,8 @@ import { GetTcpEndpoint, StorageService } from '@app/common';
 import { serviceClients } from '@app/contracts';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { BuildingsGatewayService } from './buildings/buildings-gateway.service.js';
+import { BuildingsController } from './buildings/buildings.controller.js';
 import { ModelsGatewayService } from './models/models-gateway.service.js';
 import { ModelsController } from './models/models.controller.js';
 import { ProjectsGatewayService } from './projects/projects-gateway.service.js';
@@ -44,12 +46,14 @@ import { WordingsController } from './wordings/wordings.controller.js';
     AppController,
     ProjectsController,
     ModelsController,
+    BuildingsController,
     WordingsController,
   ],
   providers: [
     AppService,
     ProjectsGatewayService,
     ModelsGatewayService,
+    BuildingsGatewayService,
     StorageService,
   ],
 })

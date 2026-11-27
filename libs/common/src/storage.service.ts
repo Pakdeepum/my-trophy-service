@@ -11,6 +11,7 @@ import { IsErrnoCode, ResolveFromCwd } from './paths.js';
  * Sub folders of the storage root.
  */
 export const storageAreas = {
+  buildings: 'buildings',
   gpx: 'gpx',
   grids: 'grids',
   models: 'models',
