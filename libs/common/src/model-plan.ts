@@ -15,8 +15,9 @@ import {
  * 3: route part, 3MF and STL ZIP.
  * 4: route cleanup scales with the route width; finer footprint simplify.
  * 5: buildings part.
+ * 6: hairline gap between parts; sliver pieces dropped.
  */
-export const modelPipelineVersion = 5;
+export const modelPipelineVersion = 6;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
