@@ -10,6 +10,11 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
+## Implemented (D5, building modes)
+
+- `ReadBuildingLayer` reads layer version 2 only. It checks `meta.mode` against `project.buildings.mode`, and in landmarks mode `meta.routeWidthMm` and `meta.withRoads` against the project (the landmarks avoided that route and those roads). Every feature needs `kind` (`landmark` or `building`).
+- Landmarks are ordinary footprints for the model: the same prisms, heights and clearing (`BuildBuildingsCutter`). A cut landmark is several features, so `stats.buildingCount` counts pieces.
+
 ## Shared geometry (D4)
 
 These moved to `libs/common` so terrain-service can build the same 2D footprints for its layers (D5). Import them from `@app/common`. The output did not change: 4 projects regenerated with byte-identical STL files.

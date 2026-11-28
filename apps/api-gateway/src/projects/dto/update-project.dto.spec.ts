@@ -25,6 +25,8 @@ describe('UpdateProjectDto', () => {
     { route: { widthMm: 1.5 } },
     { buildings: { enabled: false } },
     { buildings: { enabled: true } },
+    { buildings: { mode: 'landmarks' } },
+    { buildings: { enabled: true, mode: 'cityBlocks' } },
     { colors: { material: 'petg' } },
     { colors: { filaments: { buildings: 'bambu-pla-basic-light-gray' } } },
     {
@@ -52,6 +54,7 @@ describe('UpdateProjectDto', () => {
     [{ route: { widthMm: 0.85 } }, 'route.widthMm'],
     [{ route: { widthMm: '1' } }, 'route.widthMm'],
     [{ buildings: { enabled: 'yes' } }, 'buildings.enabled'],
+    [{ buildings: { mode: 'blocks' } }, 'buildings.mode'],
     [{ buildings: true }, 'buildings'],
     [{ colors: { material: 'abs' } }, 'colors.material'],
     [{ colors: { filaments: { water: 'Bad Id' } } }, 'water'],

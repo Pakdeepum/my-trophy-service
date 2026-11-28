@@ -64,6 +64,8 @@ describe('ValidateProjectChanges', () => {
     { route: { widthMm: 2 } },
     { route: { widthMm: 0.7 } },
     { buildings: { enabled: false } },
+    { buildings: { mode: 'cityBlocks' } },
+    { buildings: { enabled: true, mode: 'landmarks' as const } },
     { roads: { enabled: true } },
     { colors: { filaments: { roads: 'bambu-pla-basic-black' } } },
     { colors: { material: 'petg' } },
@@ -94,6 +96,8 @@ describe('ValidateProjectChanges', () => {
     { buildings: {} },
     { buildings: { enabled: 'yes' } },
     { buildings: { enabled: true, color: '#fff' } },
+    { buildings: { mode: 'blocks' } },
+    { buildings: { mode: null } },
     { roads: {} },
     { roads: { enabled: 1 } },
     { roads: { enabled: true, classes: ['motorway'] } },
@@ -160,17 +164,23 @@ describe('route width', () => {
 });
 
 describe('buildings', () => {
-  it('starts new projects with buildings off', () => {
-    expect(Project().buildings).toEqual({ enabled: false });
+  it('starts new projects with buildings off, in landmarks mode', () => {
+    expect(Project().buildings).toEqual({ enabled: false, mode: 'landmarks' });
   });
 
   it('merges the toggle and does not refit the area', () => {
     const project = Project();
     const changed = Apply(project, { buildings: { enabled: true } });
 
-    expect(changed.buildings).toEqual({ enabled: true });
+    expect(changed.buildings).toEqual({ enabled: true, mode: 'landmarks' });
     expect(changed.area).toBe(project.area);
     expect(changed.updatedAt).toBe(now);
+  });
+
+  it('merges the mode alone', () => {
+    const changed = Apply(Project(), { buildings: { mode: 'cityBlocks' } });
+
+    expect(changed.buildings).toEqual({ enabled: false, mode: 'cityBlocks' });
   });
 });
 
@@ -262,7 +272,7 @@ describe('colors', () => {
   });
 
   it('moves every slot to a matching filament when the material changes', () => {
-    const project = { ...Project(), buildings: { enabled: true } };
+    const project = { ...Project(), buildings: { enabled: true, mode: 'landmarks' as const } };
     const changed = Apply(project, { colors: { material: 'petg' } });
     const { filaments } = changed.colors;
 
@@ -313,7 +323,7 @@ describe('colors', () => {
 
   it('lets a project that is already over the limit save other settings', () => {
     const over = Apply(
-      { ...Project(), buildings: { enabled: true } },
+      { ...Project(), buildings: { enabled: true, mode: 'landmarks' as const } },
       { colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } } },
     );
     const changed = Apply(over, { frame: { sizeMm: 150 } });
@@ -347,7 +357,7 @@ describe('WithProjectDefaults', () => {
       catalog,
     );
 
-    expect(project.buildings).toEqual({ enabled: true });
+    expect(project.buildings).toEqual({ enabled: true, mode: 'cityBlocks' });
     expect(project.roads).toEqual({ enabled: false });
     expect(project.colors).toEqual({
       material: 'pla',

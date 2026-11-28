@@ -74,7 +74,7 @@ function Area(sizeMeters: number, sizeMm: 100 | 150 | 200): BuildingLayerArea {
  */
 function Osm(buildings: OsmBuilding[]): StoredOsmData {
   return {
-    version: 4,
+    version: 5,
     queryId: 'q'.repeat(32),
     bbox: [98, 18, 99, 19],
     minPerimeterM: 0,
@@ -86,6 +86,7 @@ function Osm(buildings: OsmBuilding[]): StoredOsmData {
     roads: [],
     waterways: [],
     waterAreas: [],
+    famePlaces: [],
   };
 }
 
@@ -97,12 +98,16 @@ describe('BuildBuildingLayer', () => {
       area: Area(2000, 100),
       osm,
       skippedReason: null,
+      mode: 'cityBlocks',
+      landmarks: null,
     });
     const narrow = BuildBuildingLayer({
       layerId: 'b',
       area: Area(500, 100),
       osm,
       skippedReason: null,
+      mode: 'cityBlocks',
+      landmarks: null,
     });
 
     expect(wide.features).toHaveLength(0);
@@ -121,6 +126,8 @@ describe('BuildBuildingLayer', () => {
       area: Area(500, 100),
       osm: Osm([Building(1, 250, 0, 40), Building(2, 400, 0, 40)]),
       skippedReason: null,
+      mode: 'cityBlocks',
+      landmarks: null,
     });
     const lons = layer.features[0].geometry.coordinates[0].map(
       (point) => point[0],
@@ -138,6 +145,8 @@ describe('BuildBuildingLayer', () => {
       area: Area(500, 100),
       osm: Osm([Building(1, -100, 0, 60, 2), Building(2, 100, 0, 60, 30)]),
       skippedReason: null,
+      mode: 'cityBlocks',
+      landmarks: null,
     });
     const ringCounts = Object.fromEntries(
       layer.features.map((feature) => [
@@ -166,6 +175,8 @@ describe('BuildBuildingLayer', () => {
       area: Area(1000, 200),
       osm: Osm(buildings),
       skippedReason: null,
+      mode: 'cityBlocks',
+      landmarks: null,
     });
 
     expect(layer.features).toHaveLength(5000);
@@ -180,11 +191,14 @@ describe('BuildBuildingLayer', () => {
       area: Area(20000, 150),
       osm: null,
       skippedReason: 'areaTooLarge',
+      mode: 'cityBlocks',
+      landmarks: null,
     });
 
     expect(layer.features).toEqual([]);
     expect(layer.meta).toMatchObject({
-      version: 1,
+      version: 2,
+      mode: 'cityBlocks',
       layerId: 'f',
       fetchedAt: null,
       skippedReason: 'areaTooLarge',
@@ -195,16 +209,47 @@ describe('BuildBuildingLayer', () => {
 });
 
 describe('ComputeBuildingLayerId', () => {
-  it('is stable and changes with the OSM fetch and the area', () => {
+  it('is stable and changes with the OSM fetch, the area and the mode', () => {
     const area = Area(500, 100);
     const osm = Osm([]);
-    const id = ComputeBuildingLayerId(area, osm, null);
+    const Id = (
+      changedArea = area,
+      changedOsm = osm,
+      mode: 'landmarks' | 'cityBlocks' = 'cityBlocks',
+    ) => ComputeBuildingLayerId(changedArea, mode, changedOsm, null, null);
+    const id = Id();
 
     expect(id).toMatch(/^[0-9a-f]{32}$/);
-    expect(ComputeBuildingLayerId(area, osm, null)).toBe(id);
+    expect(Id()).toBe(id);
+    expect(Id(area, { ...osm, fetchedAt: 'later' })).not.toBe(id);
+    expect(Id(Area(500, 150))).not.toBe(id);
+    expect(Id(area, osm, 'landmarks')).not.toBe(id);
+  });
+
+  it('changes with the landmark inputs in landmarks mode', () => {
+    const area = Area(500, 100);
+    const osm = Osm([]);
+    const key = {
+      routePath: 'routes/x.json',
+      routePointCount: 10,
+      routeWidthMm: 0.8,
+      withRoads: false,
+      fame: 'wikidata' as const,
+      sitelinks: [['Q1', 3]] as Array<[string, number]>,
+    };
+    const id = ComputeBuildingLayerId(area, 'landmarks', osm, null, key);
+
     expect(
-      ComputeBuildingLayerId(area, { ...osm, fetchedAt: 'later' }, null),
+      ComputeBuildingLayerId(area, 'landmarks', osm, null, {
+        ...key,
+        routeWidthMm: 1.2,
+      }),
     ).not.toBe(id);
-    expect(ComputeBuildingLayerId(Area(500, 150), osm, null)).not.toBe(id);
+    expect(
+      ComputeBuildingLayerId(area, 'landmarks', osm, null, {
+        ...key,
+        fame: 'tagsOnly',
+      }),
+    ).not.toBe(id);
   });
 });

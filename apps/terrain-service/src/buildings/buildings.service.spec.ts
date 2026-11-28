@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import {
   LocalMetersToLonLat,
+  ManifoldService,
   OsmBuildingCachePath,
   StorageService,
 } from '@app/common';
@@ -16,13 +17,19 @@ import type {
 import { BuildingsService } from './buildings.service.js';
 import { OverpassClientService } from './overpass-client.service.js';
 import { BuildOverpassQuery } from './overpass-query.js';
+import { WikidataClientService } from './wikidata-client.service.js';
 
+const routePath = 'routes/00000000-0000-4000-8000-000000000001.json';
 const payload: BuildBuildingsPayload = {
   centerLat: 18.7895,
   centerLon: 98.9875,
   sizeMeters: 1600,
   shape: 'square',
   sizeMm: 100,
+  mode: 'cityBlocks',
+  withRoads: false,
+  route: { path: routePath, pointCount: 2 },
+  routeWidthMm: 1.2,
 };
 const center: LonLat = [payload.centerLon, payload.centerLat];
 
@@ -67,6 +74,11 @@ describe('BuildingsService', () => {
   let storageService: StorageService;
   let fetchMock: ReturnType<typeof vi.fn>;
   let service: BuildingsService;
+  const manifoldService = new ManifoldService();
+
+  beforeAll(async () => {
+    await manifoldService.onModuleInit();
+  });
 
   beforeEach(async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), 'mytrophy-buildings-'));
@@ -86,6 +98,22 @@ describe('BuildingsService', () => {
     service = new BuildingsService(
       storageService,
       new OverpassClientService(storageService, configService),
+      new WikidataClientService(storageService, configService),
+      manifoldService,
+    );
+
+    // A route 300 m north of the building, west to east
+    await storageService.WriteFile(
+      routePath,
+      JSON.stringify({
+        version: 1,
+        gpxFileId: '00000000-0000-4000-8000-000000000001',
+        pointCount: 2,
+        coordinates: [
+          LocalMetersToLonLat([-600, 300], center),
+          LocalMetersToLonLat([600, 300], center),
+        ],
+      }),
     );
   });
 
@@ -119,7 +147,34 @@ describe('BuildingsService', () => {
       osmId: 'way/7',
       heightM: 24,
       heightSource: 'height',
+      kind: 'building',
     });
+  });
+
+  it('places a landmark enlarged to 2 mm in landmarks mode', async () => {
+    fetchMock.mockResolvedValueOnce(Answer(200));
+
+    const ref = await service.BuildBuildings({ ...payload, mode: 'landmarks' });
+    const layer = JSON.parse(
+      (await storageService.ReadFile(ref.path)).toString('utf8'),
+    ) as BuildingLayer;
+    const ring = layer.features[0].geometry.coordinates[0];
+    const xs = ring.map(([lon]) => lon);
+
+    // No Wikidata id in the answer: only Overpass is asked
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(layer.meta).toMatchObject({
+      mode: 'landmarks',
+      landmarkCount: 1,
+      fame: 'wikidata',
+      routeWidthMm: 1.2,
+      withRoads: false,
+    });
+    expect(layer.features[0].properties.kind).toBe('landmark');
+    // 30 m is 1.875 mm at this scale: stretched to 2 mm (32 m) on one axis
+    expect(
+      (Math.max(...xs) - Math.min(...xs)) * 111320 * Math.cos((center[1] * Math.PI) / 180),
+    ).toBeGreaterThan(29);
   });
 
   it('reuses the cache and shares parallel calls', async () => {
@@ -190,7 +245,7 @@ describe('BuildingsService', () => {
   it('uses a stale cache when the refetch fails', async () => {
     const query = BuildOverpassQuery(payload);
     const stale: StoredOsmData = {
-      version: 4,
+      version: 5,
       queryId: query.queryId,
       bbox: query.bbox,
       minPerimeterM: query.minPerimeterM,
@@ -202,6 +257,7 @@ describe('BuildingsService', () => {
       roads: [],
       waterways: [],
       waterAreas: [],
+      famePlaces: [],
     };
 
     await storageService.WriteFile(

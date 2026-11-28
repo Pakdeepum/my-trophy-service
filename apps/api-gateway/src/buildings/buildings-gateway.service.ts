@@ -15,11 +15,13 @@ import {
   type BuildingLayerRef,
   type ProjectIdPayload,
   type ProjectView,
+  type RouteFileRef,
 } from '@app/contracts';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 
 const geoJsonContentType = 'application/geo+json';
+const minStepTimeoutMs = 1000;
 
 /**
  * Gateway side of OSM building layers. terrain-service builds the layer file;
@@ -34,12 +36,26 @@ export class BuildingsGatewayService {
   ) {}
 
   /**
-   * Ask terrain-service for the building layer of a project's area.
+   * Ask terrain-service for the building layer of a project's area, in the
+   * project's building mode. Landmarks avoid the route and (while on) the
+   * roads, so the route file is exported first (written once per upload).
+   * Both calls share `timeoutMs`.
    */
-  RequestLayer(
-    project: Pick<ProjectView, 'area' | 'frame'>,
+  async RequestLayer(
+    project: Pick<
+      ProjectView,
+      'id' | 'area' | 'frame' | 'route' | 'buildings' | 'roads'
+    >,
     timeoutMs: number = rpcTimeouts.buildings,
   ): Promise<BuildingLayerRef> {
+    const deadline = Date.now() + timeoutMs;
+    const route = await SendRpc<RouteFileRef, ProjectIdPayload>(
+      this.projectClient,
+      projectPatterns.exportRoute,
+      { id: project.id },
+      timeoutMs,
+    );
+
     return SendRpc<BuildingLayerRef, BuildBuildingsPayload>(
       this.terrainClient,
       terrainPatterns.buildBuildings,
@@ -49,8 +65,12 @@ export class BuildingsGatewayService {
         sizeMeters: project.area.sizeMeters,
         shape: project.frame.shape,
         sizeMm: project.frame.sizeMm,
+        mode: project.buildings.mode,
+        withRoads: project.roads.enabled,
+        route,
+        routeWidthMm: project.route.widthMm,
       },
-      timeoutMs,
+      Math.max(minStepTimeoutMs, deadline - Date.now()),
     );
   }
 

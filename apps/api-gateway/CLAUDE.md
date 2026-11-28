@@ -46,6 +46,11 @@ The following endpoints exist; the rest come in later phases:
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
 
+## Implemented (D5, building modes)
+
+- PATCH accepts `buildings.mode` (`landmarks` or `cityBlocks`, `IsIn(buildingModes)`).
+- `BuildingsGatewayService.RequestLayer` (map and generation) exports the route file first (`project.exportRoute`, written once per upload), then calls `terrain.buildBuildings` with the area, `mode`, `withRoads` (the roads toggle), `route` and `routeWidthMm`. Both calls share the timeout.
+
 ## Implemented (generation checklist)
 
 **`GET /api/projects/:id/models/progress`:** returns `GenerationProgress` (`{ running, steps: [{ name, status }] }`). The frontend polls it every second while its POST is pending. The POST stays synchronous.

@@ -1,4 +1,5 @@
 import type {
+  BuildingMode,
   ColorLimit,
   ColorSlot,
   ExaggerationMode,
@@ -48,10 +49,11 @@ export interface ProjectRouteSettings {
 
 /**
  * OSM buildings settings. When enabled, buildings are drawn on the map and
- * printed as their own color part.
+ * printed as their own color part, in the given mode (`buildingModes`).
  */
 export interface ProjectBuildingSettings {
   enabled: boolean;
+  mode: BuildingMode;
 }
 
 /**

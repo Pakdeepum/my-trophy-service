@@ -38,7 +38,7 @@ function Road(id: number, roadClass: RoadClass, y: number, x0: number, x1: numbe
  */
 function Osm(roads: OsmRoad[]): StoredOsmData {
   return {
-    version: 4,
+    version: 5,
     queryId: 'q'.repeat(32),
     bbox: [98, 18, 99, 19],
     minPerimeterM: null,
@@ -50,6 +50,7 @@ function Osm(roads: OsmRoad[]): StoredOsmData {
     roads,
     waterways: [],
     waterAreas: [],
+    famePlaces: [],
   };
 }
 

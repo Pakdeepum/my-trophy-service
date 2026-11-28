@@ -1,4 +1,5 @@
 import type {
+  BuildingMode,
   FrameShape,
   FrameSizeMm,
   RoadClass,
@@ -6,6 +7,7 @@ import type {
   WaterwayClass,
 } from './domain.js';
 import type { Bbox, LonLat, PolygonGeometry } from './geo.types.js';
+import type { RouteFileRef } from './project.types.js';
 import type { OsmRoad } from './road.types.js';
 import type { OsmWaterArea, OsmWaterway } from './waterway.types.js';
 
@@ -21,10 +23,18 @@ export type BuildingHeightSource = 'height' | 'levels' | 'default';
 export type BuildingSkipReason = 'areaTooLarge';
 
 /**
+ * What a building feature is: a placed landmark (landmarks mode) or a
+ * footprint as mapped (city blocks mode).
+ */
+export type BuildingKind = 'landmark' | 'building';
+
+/**
  * One printable building footprint (GeoJSON Polygon Feature).
  * Outer ring counter-clockwise, holes clockwise, rings closed.
  * `osmId` is `way/<id>` or `relation/<id>`; a relation with several outer
- * rings gives several features with the same id.
+ * rings, or a landmark cut into pieces, gives several features with the same
+ * id. `name` and `wikidata` are set on landmarks when known (their own or
+ * inherited from the place around them).
  */
 export interface BuildingFeature {
   type: 'Feature';
@@ -33,8 +43,18 @@ export interface BuildingFeature {
     osmId: string;
     heightM: number;
     heightSource: BuildingHeightSource;
+    kind: BuildingKind;
+    name?: string;
+    wikidata?: string;
   };
 }
+
+/**
+ * Where the fame of the landmarks came from: Wikidata sitelink counts for
+ * every asked id, or the tags only for some of them (Wikidata could not be
+ * reached and nothing was cached).
+ */
+export type LandmarkFameSource = 'wikidata' | 'tagsOnly';
 
 /**
  * Area a building layer was built for. Same fields as the project area and frame.
@@ -49,20 +69,31 @@ export interface BuildingLayerArea {
 
 /**
  * Facts about a building layer.
+ * - `mode`: the building mode it was built for.
  * - `keptCount`: features in the layer.
- * - `droppedSmallCount`: footprints too small to print at this scale.
- * - `droppedLimitCount`: printable footprints left out by the count or vertex cap.
+ * - `droppedSmallCount`: footprints too small to print at this scale (city
+ *   blocks; landmarks enlarge small buildings instead).
+ * - `droppedLimitCount`: printable footprints left out by the count or vertex
+ *   cap, or landmark candidates that found no place.
  * - `fetchedAt`: when the OSM data was downloaded (null when skipped).
+ * - Landmarks only (null in city blocks mode): `routeWidthMm` and
+ *   `withRoads` the landmarks avoided, `fame`, and `landmarkCount` (placed
+ *   buildings; a cut landmark can give several features).
  */
 export interface BuildingLayerMeta {
-  version: 1;
+  version: 2;
   layerId: string;
+  mode: BuildingMode;
   fetchedAt: string | null;
   area: BuildingLayerArea;
   keptCount: number;
   droppedSmallCount: number;
   droppedLimitCount: number;
   skippedReason: BuildingSkipReason | null;
+  routeWidthMm: number | null;
+  withRoads: boolean | null;
+  fame: LandmarkFameSource | null;
+  landmarkCount: number | null;
   attribution: string;
 }
 
@@ -78,9 +109,16 @@ export interface BuildingLayer {
 }
 
 /**
- * TCP payload of `terrainPatterns.buildBuildings`.
+ * TCP payload of `terrainPatterns.buildBuildings`: the area, the building
+ * mode, and what landmarks must avoid: the route (its file and printed width)
+ * and the roads while `withRoads`. City blocks ignore the route and roads.
  */
-export type BuildBuildingsPayload = BuildingLayerArea;
+export interface BuildBuildingsPayload extends BuildingLayerArea {
+  mode: BuildingMode;
+  withRoads: boolean;
+  route: RouteFileRef;
+  routeWidthMm: number;
+}
 
 /**
  * TCP result of `terrainPatterns.buildBuildings`. Only the path, never the features.
@@ -108,18 +146,33 @@ export interface OsmBuilding {
 }
 
 /**
+ * A named place around buildings that can make one of them a landmark: a
+ * node with a `wikidata` tag, or an area (a temple's grounds, a museum
+ * site) with `wikidata`, or with a `name` and a place-of-worship, historic
+ * or tourism tag. `tags` keeps only name, wikidata, amenity, historic and
+ * tourism. Areas have closed rings like buildings; nodes have a point.
+ */
+export interface OsmFamePlace {
+  osmId: string;
+  kind: 'node' | 'area';
+  point: LonLat | null;
+  rings: LonLat[][] | null;
+  tags: Record<string, string>;
+}
+
+/**
  * Cached result of one Overpass query:
  * - `buildings/osm/<queryId>.json`: a buildings query. It also asks for the
- *   roads, the waterways and the water areas, so they need no second
- *   request.
+ *   roads, the waterways, the water areas and the fame places, so they need
+ *   no second request.
  * - `roads/osm/<queryId>.json`: a roads-only query (it also asks for the
- *   waterways and the water areas). `minPerimeterM` is null and `buildings`
- *   empty.
+ *   waterways and the water areas). `minPerimeterM` is null, `buildings`
+ *   and `famePlaces` empty.
  * - `waterways/osm/<queryId>.json`: a waterways-only query (waterways and
- *   water areas). `buildings` and `roads` are empty.
+ *   water areas). `buildings`, `roads` and `famePlaces` are empty.
  */
 export interface StoredOsmData {
-  version: 4;
+  version: 5;
   queryId: string;
   bbox: Bbox;
   minPerimeterM: number | null;
@@ -131,4 +184,5 @@ export interface StoredOsmData {
   roads: OsmRoad[];
   waterways: OsmWaterway[];
   waterAreas: OsmWaterArea[];
+  famePlaces: OsmFamePlace[];
 }

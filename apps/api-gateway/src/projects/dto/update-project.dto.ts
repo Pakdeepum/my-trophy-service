@@ -13,6 +13,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  buildingModes,
   colorLimits,
   exaggerationModes,
   filamentIdMaxLength,
@@ -21,6 +22,7 @@ import {
   frameShapes,
   frameSizesMm,
   projectSettingLimits,
+  type BuildingMode,
   type ColorLimit,
   type ExaggerationMode,
   type FilamentMaterial,
@@ -82,12 +84,16 @@ export class UpdateRouteDto {
 }
 
 /**
- * OSM buildings changes (on/off).
+ * OSM buildings changes: on/off and the mode (landmarks or city blocks).
  */
 export class UpdateBuildingsDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  @IsOptional()
+  @IsIn(buildingModes)
+  mode?: BuildingMode;
 }
 
 /**

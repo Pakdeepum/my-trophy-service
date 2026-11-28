@@ -32,8 +32,9 @@ import { PrintSlots } from './print-colors.js';
  *     road tunnels.
  * 15: OSM water areas (moats, rivers, canals, lakes) and named streams.
  * 16: buildings stop 0.02 mm short of the route (no micron body sheets).
+ * 17: building modes (landmarks, city blocks), building layer v2.
  */
-export const modelPipelineVersion = 16;
+export const modelPipelineVersion = 17;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -69,7 +70,8 @@ export function PlanGridResolution(input: {
  * The material and the filament of every printed slot count (id, hex and
  * name are written into the 3MF), so a catalog edit marks models outdated.
  * The base filament and the color limit do not (they do not change the
- * print). The building and road filaments count only while those are on.
+ * print). The building and road filaments count only while those are on,
+ * and the building mode only while buildings are on.
  * The OSM data itself is not part of the hash.
  */
 export function ComputeModelConfigHash(project: {
@@ -98,7 +100,7 @@ export function ComputeModelConfigHash(project: {
       terrain.cellMm,
     ],
     route: [route.widthMm],
-    buildings: [buildings.enabled],
+    buildings: [buildings.enabled, buildings.enabled ? buildings.mode : null],
     roads: [roads.enabled],
     material: colors.material,
     filaments: PrintSlots(project).map((slot) => [

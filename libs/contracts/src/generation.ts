@@ -99,6 +99,52 @@ export const buildingGeometry = {
 } as const;
 
 /**
+ * Landmarks mode of the building layer (mm at print scale).
+ * - `maxLandmarks`: placed landmarks per layer; `maxCandidates`: the most
+ *   prominent buildings tried, in score order.
+ * - `minWidthMm` / `maxStretch`: a footprint narrower than this is stretched
+ *   across its short side to it, by at most this factor.
+ * - `shrinkWidthsMm`: short sides tried when the full size does not fit
+ *   (never below the building's own width).
+ * - `nudgeRings` (times the short side) and `nudgeDirections`: moves tried
+ *   around the original center, ring by ring.
+ * - `routeClearanceMm`: landmarks stay this far from the route footprint;
+ *   `spacingMm`: and this far from each other.
+ * - `collisionAreaMm2`: a smaller overlap does not count as a collision.
+ * - `maxBonus`: cap of the tag bonus; `utilityFactor` scales the score of
+ *   `utilityBuildings` (sheds, warehouses).
+ * - `maxWikidataIds`: Wikidata ids asked for per layer.
+ */
+export const landmarkLimits = {
+  maxLandmarks: 50,
+  maxCandidates: 150,
+  minWidthMm: 2,
+  maxStretch: 3,
+  shrinkWidthsMm: [1.6, 1.2, 0.82],
+  nudgeRings: [0.25, 0.5, 0.75, 1],
+  nudgeDirections: [8, 16, 16, 16],
+  routeClearanceMm: 0.4,
+  spacingMm: 0.8,
+  collisionAreaMm2: 0.01,
+  maxBonus: 5,
+  utilityFactor: 0.3,
+  utilityBuildings: [
+    'industrial',
+    'warehouse',
+    'shed',
+    'garage',
+    'garages',
+    'service',
+    'hangar',
+    'greenhouse',
+    'barn',
+    'farm_auxiliary',
+    'construction',
+  ],
+  maxWikidataIds: 1000,
+} as const;
+
+/**
  * Roles of model parts: the body (the `terrain` type), the route, the
  * buildings, or one other terrain type.
  */

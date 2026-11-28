@@ -4,6 +4,7 @@ import { RpcException } from '@nestjs/microservices';
 import { StorageService } from '@app/common';
 import type { StoredOsmData } from '@app/contracts';
 import {
+  ParseFamePlaces,
   ParseOverpassBuildings,
   ParseOverpassRoads,
   ParseOverpassWaterAreas,
@@ -67,7 +68,7 @@ function Sleep(ms: number): Promise<void> {
 /**
  * Read a number from config, or the default when missing or not a number.
  */
-function ConfigNumber(
+export function ConfigNumber(
   configService: ConfigService,
   key: string,
   fallback: number,
@@ -179,8 +180,9 @@ export class OverpassClientService {
       throw error;
     }
 
+    const buildingsQuery = query.minPerimeterM !== null;
     const stored: StoredOsmData = {
-      version: 4,
+      version: 5,
       queryId: query.queryId,
       bbox: query.bbox,
       minPerimeterM: query.minPerimeterM,
@@ -188,16 +190,16 @@ export class OverpassClientService {
       waterwayClasses: query.waterwayClasses,
       waterAreaTypes: query.waterAreaTypes,
       fetchedAt: new Date().toISOString(),
-      buildings:
-        query.minPerimeterM === null ? [] : ParseOverpassBuildings(response),
+      buildings: buildingsQuery ? ParseOverpassBuildings(response) : [],
       roads: ParseOverpassRoads(response, query.roadClasses),
       waterways: ParseOverpassWaterways(response, query.waterwayClasses),
       waterAreas: ParseOverpassWaterAreas(response, query.waterAreaTypes),
+      famePlaces: buildingsQuery ? ParseFamePlaces(response) : [],
     };
 
     await this.storageService.WriteFile(cachePath, JSON.stringify(stored));
     this.logger.log(
-      `Overpass ${query.queryId}: ${stored.buildings.length} buildings, ${stored.roads.length} roads, ${stored.waterways.length} waterways, ${stored.waterAreas.length} water areas`,
+      `Overpass ${query.queryId}: ${stored.buildings.length} buildings, ${stored.roads.length} roads, ${stored.waterways.length} waterways, ${stored.waterAreas.length} water areas, ${stored.famePlaces.length} fame places`,
     );
 
     return stored;
@@ -219,12 +221,13 @@ export class OverpassClientService {
         (await this.storageService.ReadFile(cachePath)).toString('utf8'),
       ) as StoredOsmData;
       const valid =
-        stored.version === 4 &&
+        stored.version === 5 &&
         stored.queryId === query.queryId &&
         Array.isArray(stored.buildings) &&
         Array.isArray(stored.roads) &&
         Array.isArray(stored.waterways) &&
         Array.isArray(stored.waterAreas) &&
+        Array.isArray(stored.famePlaces) &&
         Number.isFinite(Date.parse(stored.fetchedAt));
 
       return valid ? stored : null;

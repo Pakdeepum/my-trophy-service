@@ -16,9 +16,9 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 - `project.create`, `project.findAll`, `project.findById`, `project.update`, `project.getRoute`
 - Every project view includes `frameOutline` (a GeoJSON Polygon built with `BuildFrameOutlineFeature`), `palette` (the catalog filament of every color slot) and `configHash` (the hash a model of these settings gets).
 - `project.update { id, changes }`:
-  - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode`, `terrain.exaggeration`, `route.widthMm` (0.4–2.0 mm on a 0.1 mm step, stored rounded to 0.1), `buildings.enabled`, `roads.enabled` (booleans; never refit the area) and `colors` (`material`, `filaments.<slot>`, `maxColors`).
-  - New projects start with `route.widthMm` 0.8, buildings and roads off, PLA, color limit 4 and the default filaments (`project-defaults.ts`).
-  - `WithProjectDefaults` fills settings added later on every read: buildings on, roads off, PLA, limit 4, and a catalog filament per slot (a slot whose stored id is not in the catalog with the project's material gets the slot's default, so rows with hex colors from before the catalog read as the defaults). It drops the old `route.heightMm` (the ribbon height is a constant now). An update writes the result back.
+  - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode`, `terrain.exaggeration`, `route.widthMm` (0.4–2.0 mm on a 0.1 mm step, stored rounded to 0.1), `buildings.enabled`, `buildings.mode` (`landmarks` or `cityBlocks`), `roads.enabled` (booleans; never refit the area) and `colors` (`material`, `filaments.<slot>`, `maxColors`).
+  - New projects start with `route.widthMm` 0.8, buildings off in `landmarks` mode, roads off, PLA, color limit 4 and the default filaments (`project-defaults.ts`).
+  - `WithProjectDefaults` fills settings added later on every read: buildings on in `cityBlocks` mode, roads off, PLA, limit 4, and a catalog filament per slot (a slot whose stored id is not in the catalog with the project's material gets the slot's default, so rows with hex colors from before the catalog read as the defaults). It drops the old `route.heightMm` (the ribbon height is a constant now). An update writes the result back.
   - Validated by `ValidateProjectChanges`. Color changes go through `ApplyColorChanges`:
     - A material change moves every slot that was not sent to the matching available filament of the new material (`MatchFilament`: same color name, else the nearest color by redmean distance). Equal filaments map to equal matches, so the color count cannot grow.
     - A sent slot must name an available catalog filament of the resulting material, or keep the slot's current filament. Otherwise `INVALID_PAYLOAD` with the slot and the id.
@@ -38,7 +38,7 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 ## Collections (`db/*.json`)
 
 - **`projects.json`**:
-  `{ id, name, gpxFileId, area{ centerLat, centerLon, sizeMeters, paddingPct }, frame{ shape, sizeMm }, terrain{ exaggerationMode, exaggeration, targetReliefMm, minThicknessMm, cellMm }, route{ widthMm }, buildings{ enabled }, roads{ enabled }, colors{ material, filaments{ terrain, water, forest, green, urban, snow, route, buildings, roads, base }, maxColors }, createdAt, updatedAt }`
+  `{ id, name, gpxFileId, area{ centerLat, centerLon, sizeMeters, paddingPct }, frame{ shape, sizeMm }, terrain{ exaggerationMode, exaggeration, targetReliefMm, minThicknessMm, cellMm }, route{ widthMm }, buildings{ enabled, mode }, roads{ enabled }, colors{ material, filaments{ terrain, water, forest, green, urban, snow, route, buildings, roads, base }, maxColors }, createdAt, updatedAt }`
   - `shape` is one of: `pentagon`, `square`, `hexagon`, `circle`, `ellipse`.
   - `sizeMm` is one of: `100`, `150`, `200`.
   - `exaggerationMode` is `auto` or `manual`.

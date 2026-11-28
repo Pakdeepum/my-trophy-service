@@ -2,30 +2,42 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   BuildingLayerPath,
   CreateRpcError,
+  IsRouteFileRef,
+  ManifoldService,
+  ProjectRouteMm,
+  ReadStoredRoute,
   StorageService,
 } from '@app/common';
 import {
   apiErrorCodes,
   buildingLimits,
+  buildingModes,
   frameShapes,
   frameSizesMm,
+  projectSettingLimits,
   type BuildBuildingsPayload,
   type BuildingLayer,
   type BuildingLayerArea,
   type BuildingLayerRef,
-  type BuildingSkipReason,
+  type BuildingMode,
+  type RouteFileRef,
   type StoredOsmData,
 } from '@app/contracts';
 import {
   BuildBuildingLayer,
   buildingLayerVersion,
   ComputeBuildingLayerId,
+  PrepareLandmarkCandidates,
+  type BuildingLayerInput,
+  type LandmarkLayerKey,
 } from './building-layer.js';
+import { WikidataIdsToAsk } from './landmark-score.js';
 import {
   OverpassClientService,
   OverpassUnavailableError,
 } from './overpass-client.service.js';
 import { BuildOverpassQuery } from './overpass-query.js';
+import { WikidataClientService } from './wikidata-client.service.js';
 
 const maxSizeMeters = 200_000;
 
@@ -42,11 +54,22 @@ function InRange(value: unknown, min: number, max: number): value is number {
 }
 
 /**
- * Validate the TCP payload and keep only the known fields. Throws INVALID_PAYLOAD.
+ * A validated buildings request: the area, the mode, and what landmarks
+ * avoid (the route file and width, the roads toggle).
  */
-export function ValidateBuildingsPayload(
-  payload: BuildBuildingsPayload,
-): BuildingLayerArea {
+export interface BuildingsRequest {
+  area: BuildingLayerArea;
+  mode: BuildingMode;
+  withRoads: boolean;
+  route: RouteFileRef;
+  routeWidthMm: number;
+}
+
+/**
+ * Validate the area fields of a layer payload (buildings, roads, waterways)
+ * and keep only them. Throws INVALID_PAYLOAD.
+ */
+export function ValidateLayerArea(payload: BuildingLayerArea): BuildingLayerArea {
   const shapes: readonly unknown[] = frameShapes;
   const sizes: readonly unknown[] = frameSizesMm;
   const valid =
@@ -57,10 +80,7 @@ export function ValidateBuildingsPayload(
     sizes.includes(payload.sizeMm);
 
   if (!valid) {
-    throw CreateRpcError(
-      apiErrorCodes.invalidPayload,
-      'Invalid buildings payload',
-    );
+    throw CreateRpcError(apiErrorCodes.invalidPayload, 'Invalid layer area');
   }
 
   return {
@@ -71,6 +91,47 @@ export function ValidateBuildingsPayload(
     sizeMm: payload.sizeMm,
   };
 }
+
+/**
+ * Validate the TCP payload and keep only the known fields. Throws INVALID_PAYLOAD.
+ */
+export function ValidateBuildingsPayload(
+  payload: BuildBuildingsPayload,
+): BuildingsRequest {
+  const area = ValidateLayerArea(payload);
+  const modes: readonly unknown[] = buildingModes;
+  const valid =
+    modes.includes(payload.mode) &&
+    typeof payload.withRoads === 'boolean' &&
+    IsRouteFileRef(payload.route) &&
+    InRange(
+      payload.routeWidthMm,
+      projectSettingLimits.minRouteWidthMm,
+      projectSettingLimits.maxRouteWidthMm,
+    );
+
+  if (!valid) {
+    throw CreateRpcError(
+      apiErrorCodes.invalidPayload,
+      'Invalid buildings payload',
+    );
+  }
+
+  return {
+    area,
+    mode: payload.mode,
+    withRoads: payload.withRoads,
+    route: { path: payload.route.path, pointCount: payload.route.pointCount },
+    routeWidthMm: payload.routeWidthMm,
+  };
+}
+
+/**
+ * A layer to build, without its id yet, and the landmark inputs of its id.
+ */
+type LayerRequest = Omit<BuildingLayerInput, 'layerId'> & {
+  landmarkKey: LandmarkLayerKey | null;
+};
 
 /**
  * Builds the printable building layer of an area and stores it as
@@ -85,20 +146,32 @@ export class BuildingsService {
   constructor(
     private readonly storageService: StorageService,
     private readonly overpassClientService: OverpassClientService,
+    private readonly wikidataClientService: WikidataClientService,
+    private readonly manifoldService: ManifoldService,
   ) {}
 
   /**
-   * Build (or reuse) the building layer of an area. Areas wider than
-   * `maxAreaMeters` get an empty layer without asking OSM. Throws
-   * BUILDINGS_UNAVAILABLE when Overpass gives no answer and nothing is cached.
+   * Build (or reuse) the building layer of an area in the requested mode.
+   * Areas wider than `maxAreaMeters` get an empty layer without asking OSM.
+   * Throws BUILDINGS_UNAVAILABLE when Overpass gives no answer and nothing is
+   * cached. In landmarks mode the Wikidata counts are read first (a failure
+   * falls back to the tags, `fame: 'tagsOnly'`), so they are part of the id.
    */
   async BuildBuildings(
     payload: BuildBuildingsPayload,
   ): Promise<BuildingLayerRef> {
-    const area = ValidateBuildingsPayload(payload);
+    const request = ValidateBuildingsPayload(payload);
+    const { area, mode } = request;
 
     if (area.sizeMeters > buildingLimits.maxAreaMeters) {
-      return this.EnsureLayer(area, null, 'areaTooLarge');
+      return this.EnsureLayer({
+        area,
+        mode,
+        osm: null,
+        skippedReason: 'areaTooLarge',
+        landmarks: null,
+        landmarkKey: null,
+      });
     }
 
     let osm: StoredOsmData;
@@ -117,30 +190,80 @@ export class BuildingsService {
       throw error;
     }
 
-    return this.EnsureLayer(area, osm, null);
+    if (mode === 'cityBlocks') {
+      return this.EnsureLayer({
+        area,
+        mode,
+        osm,
+        skippedReason: null,
+        landmarks: null,
+        landmarkKey: null,
+      });
+    }
+
+    const candidates = PrepareLandmarkCandidates(area, osm);
+    const ids = WikidataIdsToAsk(candidates);
+    const fame =
+      ids.length > 0
+        ? await this.wikidataClientService.GetSitelinks(ids)
+        : { counts: new Map<string, number>(), complete: true };
+    const coordinates = await ReadStoredRoute(
+      this.storageService,
+      request.route,
+    );
+    const routeMm = ProjectRouteMm(
+      coordinates,
+      area,
+      area.sizeMm / area.sizeMeters,
+    );
+    const fameSource = fame.complete ? 'wikidata' : 'tagsOnly';
+
+    return this.EnsureLayer({
+      area,
+      mode,
+      osm,
+      skippedReason: null,
+      landmarks: {
+        wasm: this.manifoldService.GetToplevel(),
+        routeMm,
+        routeWidthMm: request.routeWidthMm,
+        withRoads: request.withRoads,
+        candidates,
+        sitelinks: fame.counts,
+        fame: fameSource,
+      },
+      landmarkKey: {
+        routePath: request.route.path,
+        routePointCount: request.route.pointCount,
+        routeWidthMm: request.routeWidthMm,
+        withRoads: request.withRoads,
+        fame: fameSource,
+        sitelinks: [...fame.counts].sort((a, b) => a[0].localeCompare(b[0])),
+      },
+    });
   }
 
   /**
    * Reuse the stored layer for these inputs, or build and store it.
    * Parallel calls for the same layer share one build.
    */
-  private EnsureLayer(
-    area: BuildingLayerArea,
-    osm: StoredOsmData | null,
-    skippedReason: BuildingSkipReason | null,
-  ): Promise<BuildingLayerRef> {
-    const layerId = ComputeBuildingLayerId(area, osm, skippedReason);
+  private EnsureLayer(layer: LayerRequest): Promise<BuildingLayerRef> {
+    const layerId = ComputeBuildingLayerId(
+      layer.area,
+      layer.mode,
+      layer.osm,
+      layer.skippedReason,
+      layer.landmarkKey,
+    );
     const existing = this.inFlight.get(layerId);
 
     if (existing) {
       return existing;
     }
 
-    const task = this.LoadOrBuild(layerId, area, osm, skippedReason).finally(
-      () => {
-        this.inFlight.delete(layerId);
-      },
-    );
+    const task = this.LoadOrBuild(layerId, layer).finally(() => {
+      this.inFlight.delete(layerId);
+    });
 
     this.inFlight.set(layerId, task);
 
@@ -152,9 +275,7 @@ export class BuildingsService {
    */
   private async LoadOrBuild(
     layerId: string,
-    area: BuildingLayerArea,
-    osm: StoredOsmData | null,
-    skippedReason: BuildingSkipReason | null,
+    request: LayerRequest,
   ): Promise<BuildingLayerRef> {
     const path = BuildingLayerPath(layerId);
     const stored = await this.ReadLayer(path, layerId);
@@ -164,11 +285,22 @@ export class BuildingsService {
     }
 
     const startedAt = Date.now();
-    const layer = BuildBuildingLayer({ layerId, area, osm, skippedReason });
+    const layer = BuildBuildingLayer({
+      layerId,
+      area: request.area,
+      mode: request.mode,
+      osm: request.osm,
+      skippedReason: request.skippedReason,
+      landmarks: request.landmarks,
+    });
+    const landmarks =
+      layer.meta.landmarkCount === null
+        ? ''
+        : `, ${layer.meta.landmarkCount} landmarks (fame ${layer.meta.fame})`;
 
     await this.storageService.WriteFile(path, JSON.stringify(layer));
     this.logger.log(
-      `Buildings ${layerId}: kept ${layer.meta.keptCount}, small ${layer.meta.droppedSmallCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
+      `Buildings ${layerId} (${layer.meta.mode}): kept ${layer.meta.keptCount}${landmarks}, small ${layer.meta.droppedSmallCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
     );
 
     return this.ToRef(layer, path, false);

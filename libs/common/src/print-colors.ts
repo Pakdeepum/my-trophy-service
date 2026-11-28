@@ -10,7 +10,7 @@ import {
  * Settings that decide which filaments a print needs.
  */
 export interface PrintColorInput {
-  buildings: ProjectBuildingSettings;
+  buildings: Pick<ProjectBuildingSettings, 'enabled'>;
   roads: ProjectRoadSettings;
   colors: ProjectColors;
 }

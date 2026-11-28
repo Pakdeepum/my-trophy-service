@@ -60,6 +60,21 @@ describe('BuildOverpassQueryText', () => {
     expect(text).not.toContain('waterway');
   });
 
+  it('asks the buildings query for the fame places, which are not buildings', () => {
+    const text = BuildOverpassQueryText([100, 13, 101, 14], 20, [], {
+      waterways: [],
+      areas: [],
+    });
+
+    expect(text).toContain('node["wikidata"](13,100,14,101);');
+    expect(text).toContain(
+      'way["wikidata"][!"building"](13,100,14,101)(if: is_closed());',
+    );
+    expect(text).toContain(
+      'relation["name"]["amenity"="place_of_worship"][!"building"]["type"="multipolygon"](13,100,14,101);',
+    );
+  });
+
   it('asks for the road classes without tunnels, and for no buildings without a perimeter', () => {
     const text = BuildOverpassQueryText(
       [100, 13, 101, 14],

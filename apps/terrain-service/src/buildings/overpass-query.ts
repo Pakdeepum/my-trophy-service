@@ -67,7 +67,8 @@ const noTunnel = '["tunnel"!~"^(yes|culvert)$"]';
 // 2: buildings queries also ask for the major roads
 // 3: waterways (rivers, canals), road bridges, no tunnels, building tags
 // 4: water areas (moats, rivers, canals, lakes) and named streams
-const queryVersion = 4;
+// 5: fame places (named temple grounds, sites, wikidata nodes) for landmarks
+const queryVersion = 5;
 
 /**
  * Bbox of the frame outline on the map, [minLon, minLat, maxLon, maxLat].
@@ -198,6 +199,33 @@ export function WaterAskFor(area: BuildingLayerArea): WaterAsk {
 }
 
 /**
+ * Overpass statements for the fame places of a bbox (see
+ * `BuildOverpassQueryText`). Ways must be closed; relations multipolygons.
+ */
+function FamePlaceLines(box: string): string[] {
+  const notBuilding = '[!"building"]';
+  const named = [
+    '["amenity"="place_of_worship"]',
+    '["historic"]',
+    '["tourism"~"^(attraction|museum)$"]',
+  ];
+  const lines = [
+    `  node["wikidata"](${box});`,
+    `  way["wikidata"]${notBuilding}(${box})(if: is_closed());`,
+    `  relation["wikidata"]${notBuilding}["type"="multipolygon"](${box});`,
+  ];
+
+  for (const filter of named) {
+    lines.push(
+      `  way["name"]${filter}${notBuilding}(${box})(if: is_closed());`,
+      `  relation["name"]${filter}${notBuilding}["type"="multipolygon"](${box});`,
+    );
+  }
+
+  return lines;
+}
+
+/**
  * Overpass QL for a bbox.
  * - Buildings (when `minPerimeterM` is not null): building ways and building
  *   multipolygon relations; `building=no` and open `building=roof` are left
@@ -208,6 +236,11 @@ export function WaterAskFor(area: BuildingLayerArea): WaterAsk {
  *   culvert; streams only with a `name`.
  * - Water areas: `natural=water` ways and multipolygon relations of the
  *   given `water` types.
+ * - Fame places (buildings query only): nodes with `wikidata`, and closed
+ *   ways and multipolygon relations that are not buildings, with `wikidata`
+ *   or with a `name` and `amenity=place_of_worship`, `historic` or
+ *   `tourism=attraction|museum` (temple grounds, museum sites). Landmarks
+ *   take their fame from them.
  * `out geom` returns the full geometry of ways and relation members.
  */
 export function BuildOverpassQueryText(
@@ -227,6 +260,7 @@ export function BuildOverpassQueryText(
     lines.push(
       `  way${filter}(${box})${lengthFilter};`,
       `  relation${filter}["type"="multipolygon"](${box});`,
+      ...FamePlaceLines(box),
     );
   }
 

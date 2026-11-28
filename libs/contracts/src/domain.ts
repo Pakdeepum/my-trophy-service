@@ -106,6 +106,16 @@ export const waterAreaTypes = ['moat', 'river', 'canal', 'lake'] as const;
 export type WaterAreaType = (typeof waterAreaTypes)[number];
 
 /**
+ * How buildings print, per project:
+ * - `landmarks`: at most 50 of the most prominent buildings, enlarged to a
+ *   printable size and placed away from the route, roads and water.
+ * - `cityBlocks`: every printable building (merged into blocks from D6 on).
+ */
+export const buildingModes = ['landmarks', 'cityBlocks'] as const;
+
+export type BuildingMode = (typeof buildingModes)[number];
+
+/**
  * Tie-break order of terrain types (higher wins): water first, then snow,
  * urban, forest, green, and the default terrain last. Used when WorldCover is
  * resampled and when color regions are cleaned up.

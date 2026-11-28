@@ -112,6 +112,20 @@
     "th": "เปิดตึกแล้วจะใช้สีเกินจำนวนสูงสุด ในส่วนสี ให้เปลี่ยนสีตึกให้ซ้ำกับสีที่ใช้อยู่ หรือเพิ่มจำนวนสีสูงสุด",
     "en": "Turning buildings on would go over the color limit. In Colors, give buildings a color already in use or raise the maximum."
   },
+  "buildings.mode": { "th": "รูปแบบตึก", "en": "Building style" },
+  "buildings.mode.landmarks": {
+    "th": "แลนด์มาร์ก: ตึกเด่นสูงสุด 50 หลัง ขยายให้พิมพ์ได้ และวางหลบเส้นทาง ถนน และน้ำ",
+    "en": "Landmarks: up to 50 prominent buildings, enlarged to print and placed clear of the route, roads and water"
+  },
+  "buildings.mode.cityBlocks": {
+    "th": "บล็อกเมือง: ตึกทุกหลังที่พิมพ์ได้",
+    "en": "City blocks: every printable building"
+  },
+  "buildings.landmarkCount": { "th": "แลนด์มาร์ก", "en": "Landmarks" },
+  "buildings.fameTagsOnly": {
+    "th": "เรียก Wikidata ไม่ได้ จึงจัดอันดับแลนด์มาร์กจาก tag ของ OpenStreetMap แทน",
+    "en": "Wikidata could not be reached, so landmarks are ranked by their OpenStreetMap tags"
+  },
   "roads.title": { "th": "ถนน", "en": "Roads" },
   "roads.enabled": {
     "th": "พิมพ์ถนนสายหลักจาก OpenStreetMap เป็นสีบนผิว",

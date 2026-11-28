@@ -1,6 +1,7 @@
 import type {
   LonLat,
   OsmBuilding,
+  OsmFamePlace,
   OsmRoad,
   OsmWaterArea,
   OsmWaterway,
@@ -35,11 +36,14 @@ interface OverpassMember {
 }
 
 /**
- * Way or relation element in an Overpass `out geom` answer.
+ * Node, way or relation element in an Overpass `out geom` answer (nodes
+ * carry `lat`/`lon`, ways and relations `geometry`/`members`).
  */
 interface OverpassElement {
   type?: string;
   id?: number;
+  lat?: number;
+  lon?: number;
   tags?: Record<string, string>;
   geometry?: Array<OverpassPoint | null>;
   members?: OverpassMember[];
@@ -78,14 +82,31 @@ export const buildingTagKeys = [
 ] as const;
 
 /**
- * The `buildingTagKeys` subset of a tag set.
+ * OSM tags kept per fame place.
  */
-function BuildingTags(
+export const famePlaceTagKeys = [
+  'name',
+  'wikidata',
+  'amenity',
+  'historic',
+  'tourism',
+] as const;
+
+/**
+ * `tourism` values that make a named place famous.
+ */
+const fameTourismValues = new Set(['attraction', 'museum']);
+
+/**
+ * The given keys of a tag set.
+ */
+function PickTags(
   tags: Record<string, string> | undefined,
+  keys: readonly string[],
 ): Record<string, string> {
   const kept: Record<string, string> = {};
 
-  for (const key of buildingTagKeys) {
+  for (const key of keys) {
     const value = tags?.[key];
 
     if (typeof value === 'string') {
@@ -94,6 +115,37 @@ function BuildingTags(
   }
 
   return kept;
+}
+
+/**
+ * The `buildingTagKeys` subset of a tag set.
+ */
+function BuildingTags(
+  tags: Record<string, string> | undefined,
+): Record<string, string> {
+  return PickTags(tags, buildingTagKeys);
+}
+
+/**
+ * True for the tags of a fame area: not a building, and either `wikidata`,
+ * or a `name` with `amenity=place_of_worship`, `historic` or
+ * `tourism=attraction|museum`.
+ */
+function IsFameAreaTag(tags: Record<string, string> | undefined): boolean {
+  if (!tags || typeof tags.building === 'string') {
+    return false;
+  }
+
+  if (typeof tags.wikidata === 'string') {
+    return true;
+  }
+
+  return (
+    typeof tags.name === 'string' &&
+    (tags.amenity === 'place_of_worship' ||
+      typeof tags.historic === 'string' ||
+      fameTourismValues.has(tags.tourism ?? ''))
+  );
 }
 
 /**
@@ -464,4 +516,47 @@ export function ParseOverpassWaterAreas(
     waterType: polygon.tags.water as WaterAreaType,
     rings: polygon.rings,
   }));
+}
+
+/**
+ * Turn an Overpass `out geom` answer into fame places: nodes with a
+ * `wikidata` tag, then fame areas (`IsFameAreaTag`, closed ways and
+ * multipolygon relations, `ParsePolygons`). A building never counts.
+ */
+export function ParseFamePlaces(response: OverpassResponse): OsmFamePlace[] {
+  const places: OsmFamePlace[] = [];
+
+  for (const item of response.elements ?? []) {
+    const element = item as OverpassElement | null;
+
+    if (
+      element?.type !== 'node' ||
+      typeof element.id !== 'number' ||
+      typeof element.tags?.wikidata !== 'string' ||
+      !Number.isFinite(element.lon) ||
+      !Number.isFinite(element.lat)
+    ) {
+      continue;
+    }
+
+    places.push({
+      osmId: `node/${element.id}`,
+      kind: 'node',
+      point: [element.lon as number, element.lat as number],
+      rings: null,
+      tags: PickTags(element.tags, famePlaceTagKeys),
+    });
+  }
+
+  for (const polygon of ParsePolygons(response, IsFameAreaTag)) {
+    places.push({
+      osmId: polygon.osmId,
+      kind: 'area',
+      point: null,
+      rings: polygon.rings,
+      tags: PickTags(polygon.tags, famePlaceTagKeys),
+    });
+  }
+
+  return places;
 }

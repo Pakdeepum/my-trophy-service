@@ -1,10 +1,12 @@
 import { FitFrameArea } from '@app/common';
 import {
+  buildingModes,
   colorLimits,
   colorSlots,
   filamentMaterials,
   generationLimits,
   type Bbox,
+  type BuildingMode,
   type ColorLimit,
   type Filament,
   type FilamentMaterial,
@@ -44,6 +46,10 @@ const defaultColorLimit: ColorLimit = 4;
 // New projects start with buildings off; rows stored before the toggle existed read as on
 const defaultBuildingsEnabled = false;
 const legacyBuildingsEnabled = true;
+
+// New projects show landmarks; rows stored before the mode existed keep every building
+const defaultBuildingMode: BuildingMode = 'landmarks';
+const legacyBuildingMode: BuildingMode = 'cityBlocks';
 
 // Roads start off, also on rows stored before the toggle existed
 const defaultRoadsEnabled = false;
@@ -95,8 +101,8 @@ export function DefaultSlotFilaments(material: FilamentMaterial): SlotFilaments 
 
 /**
  * Build a new project with default settings. The area auto-fits the route
- * bbox plus padding. Buildings and roads start off; colors are the PLA
- * defaults.
+ * bbox plus padding. Buildings (landmarks mode) and roads start off; colors
+ * are the PLA defaults.
  */
 export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
   return {
@@ -117,7 +123,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
       cellMm: 0.4,
     },
     route: { widthMm: defaultRouteWidthMm },
-    buildings: { enabled: defaultBuildingsEnabled },
+    buildings: { enabled: defaultBuildingsEnabled, mode: defaultBuildingMode },
     roads: { enabled: defaultRoadsEnabled },
     colors: {
       material: defaultMaterial,
@@ -131,7 +137,8 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
 
 /**
  * Fill settings added after a project was stored, so old rows read like new
- * ones: the buildings toggle (on for old rows), the roads toggle (off), the
+ * ones: the buildings toggle (on for old rows), the building mode (city
+ * blocks for old rows), the roads toggle (off), the
  * material (PLA), the color limit (4), and a catalog filament per slot. A slot whose stored id is not
  * in the catalog with the project's material gets that slot's default; rows
  * with hex colors from before the catalog therefore read as the defaults.
@@ -146,7 +153,7 @@ export function WithProjectDefaults(
     ProjectRecord,
     'buildings' | 'roads' | 'colors'
   > & {
-    buildings?: { enabled?: unknown };
+    buildings?: { enabled?: unknown; mode?: unknown };
     roads?: { enabled?: unknown };
     colors?: {
       material?: unknown;
@@ -190,6 +197,11 @@ export function WithProjectDefaults(
         typeof stored.buildings?.enabled === 'boolean'
           ? stored.buildings.enabled
           : legacyBuildingsEnabled,
+      mode: (buildingModes as readonly unknown[]).includes(
+        stored.buildings?.mode,
+      )
+        ? (stored.buildings?.mode as BuildingMode)
+        : legacyBuildingMode,
     },
     roads: {
       enabled:

@@ -3,8 +3,10 @@ import { LocalMetersToLonLat, ToLocalMeters } from '@app/common';
 import type {
   BuildingLayer,
   BuildingLayerRef,
+  BuildingMode,
   LonLat,
   ProjectArea,
+  ProjectBuildingSettings,
   ProjectFrame,
 } from '@app/contracts';
 import {
@@ -57,12 +59,18 @@ function Layer(): BuildingLayer {
       {
         type: 'Feature',
         geometry: { type: 'Polygon', coordinates: [Square(100, 50)] },
-        properties: { osmId: 'way/1', heightM: 12, heightSource: 'levels' },
+        properties: {
+          osmId: 'way/1',
+          heightM: 12,
+          heightSource: 'levels',
+          kind: 'building',
+        },
       },
     ],
     meta: {
-      version: 1,
+      version: 2,
       layerId,
+      mode: 'cityBlocks',
       fetchedAt: '2026-11-27T00:00:00.000Z',
       area: {
         centerLat: area.centerLat,
@@ -75,8 +83,33 @@ function Layer(): BuildingLayer {
       droppedSmallCount: 0,
       droppedLimitCount: 0,
       skippedReason: null,
+      routeWidthMm: null,
+      withRoads: null,
+      fame: null,
+      landmarkCount: null,
       attribution: 'Building data © OpenStreetMap contributors (ODbL)',
     },
+  };
+}
+
+/**
+ * The project settings the reader checks: city blocks, a 1.2 mm route,
+ * roads off, unless changed.
+ */
+function Settings(
+  changes: Partial<{
+    area: ProjectArea;
+    frame: ProjectFrame;
+    buildings: ProjectBuildingSettings;
+  }> = {},
+) {
+  return {
+    area,
+    frame,
+    buildings: { enabled: true, mode: 'cityBlocks' as BuildingMode },
+    route: { widthMm: 1.2 },
+    roads: { enabled: false },
+    ...changes,
   };
 }
 
@@ -100,34 +133,65 @@ describe('IsBuildingLayerRef', () => {
 
 describe('ReadBuildingLayer', () => {
   it('reads a layer built for this project', async () => {
-    const features = await ReadBuildingLayer(Storage(Layer()), ref, {
-      area,
-      frame,
-    });
+    const features = await ReadBuildingLayer(Storage(Layer()), ref, Settings());
 
     expect(features).toHaveLength(1);
+  });
+
+  it('checks the mode, and in landmarks mode the route width and roads', async () => {
+    const landmarks = Layer();
+
+    landmarks.meta.mode = 'landmarks';
+    landmarks.meta.routeWidthMm = 1.2;
+    landmarks.meta.withRoads = false;
+    landmarks.features[0].properties.kind = 'landmark';
+
+    const settings = Settings({
+      buildings: { enabled: true, mode: 'landmarks' },
+    });
+
+    await expect(
+      ReadBuildingLayer(Storage(landmarks), ref, settings),
+    ).resolves.toHaveLength(1);
+    await expect(
+      ReadBuildingLayer(Storage(landmarks), ref, {
+        ...settings,
+        route: { widthMm: 0.8 },
+      }),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
+    await expect(
+      ReadBuildingLayer(Storage(landmarks), ref, {
+        ...settings,
+        roads: { enabled: true },
+      }),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
+    await expect(
+      ReadBuildingLayer(Storage(Layer()), ref, settings),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
   });
 
   it('rejects a layer for another area, size or count', async () => {
     const layer = Layer();
 
     await expect(
-      ReadBuildingLayer(Storage(layer), ref, {
-        area: { ...area, sizeMeters: 2100 },
-        frame,
-      }),
+      ReadBuildingLayer(
+        Storage(layer),
+        ref,
+        Settings({ area: { ...area, sizeMeters: 2100 } }),
+      ),
     ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
     await expect(
-      ReadBuildingLayer(Storage(layer), ref, {
-        area,
-        frame: { ...frame, sizeMm: 150 },
-      }),
+      ReadBuildingLayer(
+        Storage(layer),
+        ref,
+        Settings({ frame: { ...frame, sizeMm: 150 } }),
+      ),
     ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
     await expect(
-      ReadBuildingLayer(Storage(layer), { ...ref, count: 2 }, { area, frame }),
+      ReadBuildingLayer(Storage(layer), { ...ref, count: 2 }, Settings()),
     ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
     await expect(
-      ReadBuildingLayer(Storage(layer), { ...ref, path: '../x' }, { area, frame }),
+      ReadBuildingLayer(Storage(layer), { ...ref, path: '../x' }, Settings()),
     ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
   });
 });

@@ -2,6 +2,7 @@ import type { LonLat } from '@app/contracts';
 import { RingArea } from './footprint-geometry.js';
 import {
   AssembleRings,
+  ParseFamePlaces,
   ParseOverpassBuildings,
   ParseOverpassRoads,
   ParseOverpassWaterAreas,
@@ -405,6 +406,49 @@ describe('ParseOverpassWaterAreas', () => {
     expect(areas[1].rings).toHaveLength(2);
     expect(RingArea(Open(outer))).toBeGreaterThan(0);
     expect(RingArea(Open(hole))).toBeLessThan(0);
+  });
+});
+
+describe('ParseFamePlaces', () => {
+  it('keeps wikidata nodes and named place areas, never buildings', () => {
+    const places = ParseFamePlaces({
+      elements: [
+        { type: 'node', id: 1, lat: 0.0005, lon: 0.0005, tags: { wikidata: 'Q7', shop: 'x' } },
+        { type: 'node', id: 2, lat: 0, lon: 0, tags: { name: 'No id' } },
+        {
+          type: 'way',
+          id: 3,
+          tags: { name: 'Wat Test', amenity: 'place_of_worship', landuse: 'religious' },
+          geometry: Geometry(square),
+        },
+        {
+          type: 'way',
+          id: 4,
+          tags: { name: 'Viharn', building: 'temple', wikidata: 'Q8' },
+          geometry: Geometry(square),
+        },
+        {
+          type: 'way',
+          id: 5,
+          tags: { name: 'Park' },
+          geometry: Geometry(square),
+        },
+      ],
+    });
+
+    expect(places.map((place) => place.osmId)).toEqual(['node/1', 'way/3']);
+    expect(places[0]).toMatchObject({
+      kind: 'node',
+      point: [0.0005, 0.0005],
+      rings: null,
+      tags: { wikidata: 'Q7' },
+    });
+    expect(places[1]).toMatchObject({
+      kind: 'area',
+      point: null,
+      tags: { name: 'Wat Test', amenity: 'place_of_worship' },
+    });
+    expect(places[1].rings?.[0]).toHaveLength(5);
   });
 });
 

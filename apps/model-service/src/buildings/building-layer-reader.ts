@@ -14,7 +14,10 @@ import {
   type BuildingLayerRef,
   type LonLat,
   type ProjectArea,
+  type ProjectBuildingSettings,
   type ProjectFrame,
+  type ProjectRoadSettings,
+  type ProjectRouteSettings,
 } from '@app/contracts';
 
 const layerIdPattern = /^[0-9a-f]{32}$/;
@@ -47,7 +50,7 @@ function IsLonLat(value: unknown): value is LonLat {
 
 /**
  * True for a stored building feature: a Polygon of closed [lon, lat] rings
- * (at least 4 points each) and a height in (0, maxHeightM].
+ * (at least 4 points each), a height in (0, maxHeightM] and a known `kind`.
  */
 function IsBuildingFeature(value: unknown): value is BuildingFeature {
   const feature = value as BuildingFeature | undefined;
@@ -63,7 +66,9 @@ function IsBuildingFeature(value: unknown): value is BuildingFeature {
     ) &&
     typeof heightM === 'number' &&
     heightM > 0 &&
-    heightM <= buildingHeights.maxHeightM
+    heightM <= buildingHeights.maxHeightM &&
+    (feature.properties.kind === 'landmark' ||
+      feature.properties.kind === 'building')
   );
 }
 
@@ -85,15 +90,22 @@ export function IsBuildingLayerRef(ref: unknown): ref is BuildingLayerRef {
 }
 
 /**
- * Read the building layer written by terrain-service. Checks the version, the
- * id, the count, that it was built for this project's area, shape and size,
- * and every feature. Throws INVALID_PAYLOAD for a bad reference and
- * MODEL_FAILED for a bad file.
+ * Read the building layer written by terrain-service. Checks the version (2),
+ * the id, the count, that it was built for this project's area, shape, size
+ * and building mode (in landmarks mode also its route width and roads
+ * toggle, which the landmarks avoided), and every feature. Throws
+ * INVALID_PAYLOAD for a bad reference and MODEL_FAILED for a bad file.
  */
 export async function ReadBuildingLayer(
   storageService: StorageService,
   ref: BuildingLayerRef,
-  project: { area: ProjectArea; frame: ProjectFrame },
+  project: {
+    area: ProjectArea;
+    frame: ProjectFrame;
+    buildings: ProjectBuildingSettings;
+    route: ProjectRouteSettings;
+    roads: ProjectRoadSettings;
+  },
 ): Promise<BuildingFeature[]> {
   if (!IsBuildingLayerRef(ref)) {
     throw CreateRpcError(
@@ -117,9 +129,15 @@ export async function ReadBuildingLayer(
 
   const { area, frame } = project;
   const meta = layer?.meta;
+  const landmarksMatch =
+    meta?.mode !== 'landmarks' ||
+    (meta.routeWidthMm === project.route.widthMm &&
+      meta.withRoads === project.roads.enabled);
   const valid =
     layer?.type === 'FeatureCollection' &&
-    meta?.version === 1 &&
+    meta?.version === 2 &&
+    meta.mode === project.buildings.mode &&
+    landmarksMatch &&
     meta.layerId === ref.layerId &&
     Array.isArray(layer.features) &&
     layer.features.length === ref.count &&

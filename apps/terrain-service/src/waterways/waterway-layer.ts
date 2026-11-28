@@ -52,7 +52,7 @@ const coordinateDecimals = 7;
 /**
  * A printable waterway piece in local meters (inside the outline).
  */
-interface WaterwayPiece {
+export interface WaterwayPiece {
   source: OsmWaterway;
   points: PlanePoint[];
   lengthMm: number;
@@ -62,7 +62,7 @@ interface WaterwayPiece {
  * A printable water area in local meters (inside the outline): outer ring
  * counter-clockwise, holes clockwise, open rings.
  */
-interface WaterAreaPiece {
+export interface WaterAreaPiece {
   source: OsmWaterArea;
   rings: PlanePoint[][];
   areaMm2: number;
@@ -137,7 +137,7 @@ function OutlinePlanes(area: BuildingLayerArea): HalfPlane[] {
  * 3. clip to the frame outline; drop pieces shorter than `minLengthMm`
  * 4. keep rivers first (then the longest) up to `maxTotalVertices`
  */
-function SelectWaterwayPieces(
+export function SelectWaterwayPieces(
   area: BuildingLayerArea,
   osm: StoredOsmData,
   classes: readonly WaterwayClass[],
@@ -240,7 +240,7 @@ function PrepareAreaRing(
  * 3. fill holes smaller than `minAreaMm2`; drop areas smaller than it
  * 4. keep the largest first up to `maxAreaVertices`
  */
-function SelectWaterAreas(
+export function SelectWaterAreas(
   area: BuildingLayerArea,
   osm: StoredOsmData,
   types: readonly WaterAreaType[],

@@ -7,7 +7,8 @@ TCP microservice (port 4002). Builds the height grid and the land-cover class gr
 - `terrain.buildGrid { centerLat, centerLon, widthMeters, heightMeters, cellMeters, withLandCover }`
   - Returns `BuildGridResult`: `gridId`, `cols`, `rows`, `cellMeters`, `originX`, `originY`, `headerPath`, `heightPath`, `classPath`, `stats`, `cached`.
   - With `withLandCover`, the class grid is built (or reused) in parallel with the heights and `classPath` is `grids/<gridId>.lc1.u8`; otherwise `classPath` is null. The gateway always asks for it (water is always its own region).
-- `terrain.buildBuildings { centerLat, centerLon, sizeMeters, shape, sizeMm }`
+- `terrain.buildBuildings { centerLat, centerLon, sizeMeters, shape, sizeMm, mode, withRoads, route, routeWidthMm }`
+  - `mode`: `cityBlocks` builds every printable building (the route and roads are not used); `landmarks` places the landmarks (see below).
   - Returns `BuildingLayerRef`: `layerId`, `path` (`buildings/layers/<layerId>.geojson`), `count`, `cached`, `skippedReason`.
   - Never returns the features over TCP. The gateway streams the file.
   - `sizeMeters` above 40 km: no Overpass request, an empty layer with `skippedReason: 'areaTooLarge'`.
@@ -67,7 +68,23 @@ Code in `src/waterways/`:
 
 Grids are written to `storage/grids`. Never return grid data over TCP.
 
-**manifold-3d (D4):** the module registers `ManifoldService` from `@app/common`, so the WASM module loads at start. The building layer will cut its footprints with the same 2D code the model uses (`BuildRouteFootprint`, `BuildLineFootprint`, `DecomposeSection`) from D5 on.
+**manifold-3d (D4):** the module registers `ManifoldService` from `@app/common`, so the WASM module loads at start. The landmarks are cut with the same 2D code the model uses (`BuildRouteFootprint`, `BuildLineFootprint`, `DecomposeSection`).
+
+## Landmarks (D5)
+
+Code in `src/buildings/`:
+- Fame places: the buildings query (query version 5) also asks for `node["wikidata"]`, and for closed ways and multipolygon relations that are not buildings with `wikidata`, or with a `name` and `amenity=place_of_worship`, `historic` or `tourism=attraction|museum`. `ParseFamePlaces` keeps them as `famePlaces` (`StoredOsmData` v5, tags name/wikidata/amenity/historic/tourism).
+- `wikidata-client.service.ts` (`WikidataClientService`): `wbgetentities` sitelinks, 50 ids per request, one call at a time, one `WIKIDATA_TIMEOUT_MS` budget, cache `wikidata/sitelinks.json` for `BUILDINGS_CACHE_DAYS` (stale counts used on failure, a missing entity counts 0). Fame = sitelinks ending in `wiki` except `commonswiki`. `complete` is false when an asked id has no count.
+- `building-layer.ts` `PrepareLandmarkCandidates`: every building with a part inside the outline (outer ring simplified, clipped, in mm like the model; small ones too), then `AssignFame`.
+- `landmark-score.ts`:
+  - `AssignFame`: each fame place goes to one member (centroid inside the area's outer ring, or containing the node), first by own tag bonus, then height × area, then osmId; the holder keeps the others in line (`heldPlaces`). `PassFame` gives the place to the next untried member when the holder cannot be placed.
+  - `TagBonus` (own + inherited tags, each rule once, cap 5), `UtilityFactor`, `LandmarkScore` = (1 + sitelinks) × (1 + bonus) × √(height × area) × utility. `WikidataIdsToAsk`: own and inherited ids by the score without fame, at most 1000.
+- `footprint-enlarge.ts`: `MinWidthAxis` (hull width and its axis), `StretchToMinWidth` (stretch across the short side about the centroid, at most 3×), `RingCentroid`.
+- `obstacles.ts` `BuildLandmarkObstacles`: route footprint (`BuildRouteFootprint`, the project's width) + 0.4 mm, the road footprint while roads are on (`SelectRoadPieces`, road widths), the waterway lines (`SelectWaterwayPieces`) and the OSM water areas (`SelectWaterAreas`).
+- `landmark-placement.ts` `LandmarkPlacer.TryPlace`: works in a box around each candidate; original center, nudge rings, smaller short sides (narrow buildings only), then the cut (opened 0.32 mm, pieces at least 0.8 mm wide and 1 mm²). Placed landmarks grow by 0.8 mm into the forbidden region. `PlaceLandmarks` places a fixed list.
+- `BuildLandmarkFeatures`: candidates by score, at most 150 tried, until 50 placed; a failed fame holder passes its fame and the receiver joins the line at its new score. Features have `kind: 'landmark'`, `name` and the `wikidata` id with the most sitelinks. Layer meta: `mode`, `routeWidthMm`, `withRoads`, `fame` (`wikidata` or `tagsOnly`), `landmarkCount`.
+- `buildings.service.ts`: in landmarks mode reads the route file (`ReadStoredRoute`, `ProjectRouteMm`) and the sitelinks before the layer id, so the id hashes the route file and width, the roads toggle, the fame source and the counts. Holes of landmark footprints are filled.
+- City blocks mode builds the layer as before (only `kind: 'building'` and the v2 meta are new), so older projects print the same.
 
 ## Grid format (P2)
 

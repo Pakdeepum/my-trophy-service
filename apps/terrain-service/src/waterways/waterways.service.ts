@@ -9,7 +9,7 @@ import {
   type WaterwayLayer,
   type WaterwayLayerRef,
 } from '@app/contracts';
-import { ValidateBuildingsPayload } from '../buildings/buildings.service.js';
+import { ValidateLayerArea } from '../buildings/buildings.service.js';
 import {
   OverpassClientService,
   OverpassUnavailableError,
@@ -36,7 +36,7 @@ export function ValidateWaterwaysPayload(payload: BuildWaterwaysPayload): {
   withBuildings: boolean;
   withRoads: boolean;
 } {
-  const area = ValidateBuildingsPayload(payload);
+  const area = ValidateLayerArea(payload);
 
   if (
     typeof payload.withBuildings !== 'boolean' ||

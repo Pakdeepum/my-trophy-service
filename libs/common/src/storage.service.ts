@@ -20,6 +20,7 @@ export const storageAreas = {
   routes: 'routes',
   tileCache: 'tile-cache',
   waterways: 'waterways',
+  wikidata: 'wikidata',
 } as const;
 
 /**

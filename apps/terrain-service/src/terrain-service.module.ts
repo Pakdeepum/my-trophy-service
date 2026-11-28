@@ -4,6 +4,7 @@ import { ManifoldService, StorageService } from '@app/common';
 import { BuildingsController } from './buildings/buildings.controller.js';
 import { BuildingsService } from './buildings/buildings.service.js';
 import { OverpassClientService } from './buildings/overpass-client.service.js';
+import { WikidataClientService } from './buildings/wikidata-client.service.js';
 import { GridBuilderService } from './grid/grid-builder.service.js';
 import { GridController } from './grid/grid.controller.js';
 import { WorldCoverSourceService } from './landcover/worldcover-source.service.js';
@@ -33,6 +34,7 @@ import { WaterwaysService } from './waterways/waterways.service.js';
     WorldCoverSourceService,
     GridBuilderService,
     OverpassClientService,
+    WikidataClientService,
     BuildingsService,
     RoadsService,
     WaterwaysService,

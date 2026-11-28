@@ -1,5 +1,6 @@
 import { ExcessPrintColors, FitFrameArea } from '@app/common';
 import {
+  buildingModes,
   colorLimits,
   colorSlots,
   exaggerationModes,
@@ -229,9 +230,11 @@ export function ValidateProjectChanges(
   if (buildings !== undefined) {
     const validBuildings =
       IsPlainObject(buildings) &&
-      HasOnlyKeys(buildings, ['enabled']) &&
+      HasOnlyKeys(buildings, ['enabled', 'mode']) &&
       (buildings.enabled === undefined ||
-        typeof buildings.enabled === 'boolean');
+        typeof buildings.enabled === 'boolean') &&
+      (buildings.mode === undefined ||
+        (buildingModes as readonly unknown[]).includes(buildings.mode));
 
     if (!validBuildings) {
       return false;

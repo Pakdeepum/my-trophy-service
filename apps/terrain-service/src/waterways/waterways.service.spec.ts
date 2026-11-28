@@ -2,7 +2,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ConfigService } from '@nestjs/config';
-import { LocalMetersToLonLat, StorageService } from '@app/common';
+import {
+  LocalMetersToLonLat,
+  ManifoldService,
+  StorageService,
+} from '@app/common';
 import type {
   BuildWaterwaysPayload,
   LonLat,
@@ -10,6 +14,7 @@ import type {
 } from '@app/contracts';
 import { BuildingsService } from '../buildings/buildings.service.js';
 import { OverpassClientService } from '../buildings/overpass-client.service.js';
+import { WikidataClientService } from '../buildings/wikidata-client.service.js';
 import { RoadsService } from '../roads/roads.service.js';
 import { WaterwaysService } from './waterways.service.js';
 
@@ -121,7 +126,12 @@ describe('WaterwaysService', () => {
     storageService = new StorageService(configService);
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    buildings = new BuildingsService(storageService, client);
+    buildings = new BuildingsService(
+      storageService,
+      client,
+      new WikidataClientService(storageService, configService),
+      new ManifoldService(),
+    );
     roads = new RoadsService(storageService, client);
     waterways = new WaterwaysService(storageService, client);
   });
@@ -137,7 +147,16 @@ describe('WaterwaysService', () => {
     );
 
     const [, roadRef, waterwayRef] = await Promise.all([
-      buildings.BuildBuildings(payload),
+      buildings.BuildBuildings({
+        ...payload,
+        mode: 'cityBlocks',
+        withRoads: true,
+        route: {
+          path: 'routes/00000000-0000-4000-8000-000000000001.json',
+          pointCount: 2,
+        },
+        routeWidthMm: 1.2,
+      }),
       roads.BuildRoads(payload),
       waterways.BuildWaterways(payload),
     ]);

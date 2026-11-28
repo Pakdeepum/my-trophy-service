@@ -9,7 +9,7 @@ import {
   type RoadLayerRef,
   type StoredOsmData,
 } from '@app/contracts';
-import { ValidateBuildingsPayload } from '../buildings/buildings.service.js';
+import { ValidateLayerArea } from '../buildings/buildings.service.js';
 import {
   OverpassClientService,
   OverpassUnavailableError,
@@ -32,7 +32,7 @@ export function ValidateRoadsPayload(payload: BuildRoadsPayload): {
   area: BuildingLayerArea;
   withBuildings: boolean;
 } {
-  const area = ValidateBuildingsPayload(payload);
+  const area = ValidateLayerArea(payload);
 
   if (typeof payload.withBuildings !== 'boolean') {
     throw CreateRpcError(apiErrorCodes.invalidPayload, 'Invalid roads payload');

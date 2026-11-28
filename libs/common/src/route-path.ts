@@ -96,7 +96,7 @@ export async function ReadStoredRoute(
  */
 export function ProjectRouteMm(
   coordinates: LonLat[],
-  area: ProjectArea,
+  area: Pick<ProjectArea, 'centerLat' | 'centerLon'>,
   scaleMmPerMeter: number,
 ): PlanePoint[] {
   const simplified = SimplifyDouglasPeucker(

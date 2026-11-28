@@ -13,6 +13,7 @@ export * from './model-files.js';
 export * from './building-files.js';
 export * from './road-files.js';
 export * from './waterway-files.js';
+export * from './wikidata-files.js';
 export * from './print-colors.js';
 export * from './filament-label.js';
 export * from './step-timer.js';
