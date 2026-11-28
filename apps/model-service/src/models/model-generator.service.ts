@@ -13,6 +13,7 @@ import {
 import {
   apiErrorCodes,
   baseGeometry,
+  buildingGeometry,
   colorLimits,
   colorSlots,
   filamentMaterials,
@@ -475,9 +476,21 @@ export class ModelGeneratorService {
 
       timer.Mark('colorCaps');
 
-      // Buildings give way to the route, water, roads and bridges
+      // Buildings give way to the route, water, roads and bridges. They stop
+      // short of the route: its cutter walls lean by a few microns, and a
+      // building flush with the footprint left a body sheet with holes (genus)
+      const routeObstacle = footprint
+        ? scope.Track(
+            footprint.offset(
+              buildingGeometry.routeMarginMm,
+              'Round',
+              2,
+              routeGeometry.circleSegments,
+            ),
+          )
+        : null;
       const obstacleParts = [
-        footprint,
+        routeObstacle,
         waterRegion,
         roadRegion,
         bridgeRegion,
@@ -496,6 +509,10 @@ export class ModelGeneratorService {
 
       if (obstacles) {
         scope.Free(obstacles);
+      }
+
+      if (routeObstacle) {
+        scope.Free(routeObstacle);
       }
 
       if (buildings) {

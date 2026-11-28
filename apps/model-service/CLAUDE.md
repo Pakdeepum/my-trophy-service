@@ -48,6 +48,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 3. Remove tails under 0.01 mm (Miter opening by 0.005 mm) and water pieces under 2 mm². No second simplify: it drifted edges along the outline into micron tails that turned into overlap after export rounding.
 
 **Priority:** claims are `[other color caps…, buildings, water, roads, route]`, so route > roads > water > buildings > other caps > body. Buildings are cleared in 2D from the route, water and roads (`BuildBuildingsCutter` option `obstacles`; the opening next to them is 0.32 mm, so 0.8 mm pieces survive).
+- **Route margin** (since pipeline 16): the route obstacle is the footprint grown by `buildingGeometry.routeMarginMm` (0.02 mm). The route cutter is simplified at 0.005 mm, so its walls lean by a few microns, while the building pocket walls are exactly vertical. A building flush with the footprint left a body sheet about 0.001 mm thick between the pocket and the route clearance; where the cutter wall leaned in lower down, the sheet had a window under it, a real tunnel that `RebuildFromMesh` keeps (project "Moat", 100 mm: body genus 1). With the margin the body between keeps 0.01–0.02 mm everywhere. Water and roads do not need it: their pockets reach 0.05 mm under the ribbon (route inset).
 
 **Route:** `routeGeometry.heightMm` 0.6 (a constant; `project.route` has only `widthMm`), embed 0.6 mm: at least 0.4 mm from every top and floor (0, −0.1, −0.2, −1.0, −1.1, −1.2 mm). The ribbon stays at terrain + 0.6 over water and roads.
 

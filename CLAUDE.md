@@ -86,7 +86,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 **Buildings:** in the same file.
 - `buildingHeights`: default 6 m, 3 m per level, tag values over 1000 m or 200 levels are invalid.
 - `buildingLimits`: min width 0.8 mm and area 1 mm² at print scale, simplify 0.05 mm, at most 5000 buildings / 60k vertices, no buildings above 40 km.
-- `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall.
+- `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall, 0.02 mm short of the route footprint (`routeMarginMm`).
 - `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
 **Roads:** `roadLimits` in the same file: width per class (motorway and trunk 1.2, primary 1.0, every other class 0.8 mm), only motorway, trunk and primary above 40 km, minor classes (`unclassified`, `residential`) only at 50 m/mm or less and dropped when they would cover more than 25 % of the outline, simplify 0.2 mm, pieces under 2 mm dropped, at most 100k vertices. Roads in a tunnel or culvert are left out; bridges print flush. `minorRoadStatuses` (`domain.ts`): `included`, `tooCoarse`, `tooDense`. `libs/common/src/road-files.ts` holds the layer and cache paths and `roadLayerPathPattern`.
@@ -101,7 +101,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (15). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (16). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.

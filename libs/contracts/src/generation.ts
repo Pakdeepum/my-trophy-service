@@ -85,11 +85,17 @@ export const buildingLimits = {
  * - `minRoofClearanceMm`: the roof is at least this far above the highest ground
  *   under the footprint, so uphill buildings on steep slopes stay visible.
  * - `maxPrintHeightMm`: taller buildings are clamped to this height above the ground.
+ * - `routeMarginMm`: buildings stop this far short of the route footprint.
+ *   The route cutter is simplified at 0.005 mm, so its walls lean by a few
+ *   microns. A building pocket flush with the footprint left a micron-thin
+ *   sheet of body that was cut through lower down, which made a tunnel (body
+ *   genus 1). With the margin the body between keeps a positive thickness.
  */
 export const buildingGeometry = {
   embedMm: 0.6,
   minRoofClearanceMm: 0.4,
   maxPrintHeightMm: 20,
+  routeMarginMm: 0.02,
 } as const;
 
 /**

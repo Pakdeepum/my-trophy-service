@@ -31,8 +31,9 @@ import { PrintSlots } from './print-colors.js';
  * 14: OSM rivers and canals in the water region, flush road bridges, no
  *     road tunnels.
  * 15: OSM water areas (moats, rivers, canals, lakes) and named streams.
+ * 16: buildings stop 0.02 mm short of the route (no micron body sheets).
  */
-export const modelPipelineVersion = 15;
+export const modelPipelineVersion = 16;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
