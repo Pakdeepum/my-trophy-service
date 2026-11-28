@@ -1,6 +1,10 @@
 import type { BuildingLayerArea } from './building.types.js';
-import type { WaterwayClass } from './domain.js';
-import type { LineStringGeometry, LonLat } from './geo.types.js';
+import type { WaterAreaType, WaterwayClass } from './domain.js';
+import type {
+  LineStringGeometry,
+  LonLat,
+  PolygonGeometry,
+} from './geo.types.js';
 
 /**
  * One OSM waterway way before clipping and filtering. `osmId` is `way/<id>`.
@@ -10,6 +14,18 @@ export interface OsmWaterway {
   osmId: string;
   waterwayClass: WaterwayClass;
   coordinates: LonLat[];
+}
+
+/**
+ * One OSM water area before clipping and filtering (`natural=water`). Rings
+ * are closed [lon, lat] rings: outer counter-clockwise first, then holes
+ * clockwise. `osmId` is `way/<id>` or `relation/<id>`; a relation with
+ * several outer rings gives several areas with the same id.
+ */
+export interface OsmWaterArea {
+  osmId: string;
+  waterType: WaterAreaType;
+  rings: LonLat[][];
 }
 
 /**
@@ -27,33 +43,52 @@ export interface WaterwayFeature {
 }
 
 /**
+ * One printable water area inside the frame outline (GeoJSON Polygon
+ * Feature). Outer ring counter-clockwise, holes clockwise, rings closed.
+ */
+export interface WaterAreaFeature {
+  type: 'Feature';
+  geometry: PolygonGeometry;
+  properties: {
+    osmId: string;
+    waterType: WaterAreaType;
+  };
+}
+
+/**
  * Facts about a waterway layer.
- * - `waterwayClasses`: the classes asked for (none on an area too wide for
- *   any class; then nothing was downloaded and `fetchedAt` is null).
- * - `keptCount`: features in the layer.
- * - `droppedShortCount`: pieces shorter than `waterwayLimits.minLengthMm`.
- * - `droppedLimitCount`: pieces left out by the vertex cap.
+ * - `waterwayClasses` / `waterAreaTypes`: what was asked for (none on an
+ *   area too wide; then nothing was downloaded and `fetchedAt` is null).
+ * - `keptCount`: features in the layer (lines and areas).
+ * - `areaCount`: the water area features among them.
+ * - `droppedShortCount`: line pieces shorter than `waterwayLimits.minLengthMm`.
+ * - `droppedSmallCount`: areas smaller than `waterwayLimits.minAreaMm2`.
+ * - `droppedLimitCount`: lines and areas left out by the vertex caps.
  */
 export interface WaterwayLayerMeta {
-  version: 1;
+  version: 2;
   layerId: string;
   fetchedAt: string | null;
   area: BuildingLayerArea;
   waterwayClasses: WaterwayClass[];
+  waterAreaTypes: WaterAreaType[];
   keptCount: number;
+  areaCount: number;
   droppedShortCount: number;
+  droppedSmallCount: number;
   droppedLimitCount: number;
   attribution: string;
 }
 
 /**
- * Printable waterway layer, stored as `waterways/layers/<layerId>.geojson`.
- * model-service adds it to the water region. `meta` is a GeoJSON foreign
- * member.
+ * Printable waterway layer, stored as `waterways/layers/<layerId>.geojson`:
+ * LineString features (rivers, canals, named streams) and Polygon features
+ * (water areas). model-service adds them to the water region. `meta` is a
+ * GeoJSON foreign member.
  */
 export interface WaterwayLayer {
   type: 'FeatureCollection';
-  features: WaterwayFeature[];
+  features: Array<WaterwayFeature | WaterAreaFeature>;
   meta: WaterwayLayerMeta;
 }
 

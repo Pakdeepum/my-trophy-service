@@ -232,6 +232,10 @@
     "th": "จำนวนช่วงแม่น้ำและคลองบนโมเดล",
     "en": "River and canal pieces on the model"
   },
+  "generate.waterAreaCount": {
+    "th": "จำนวนพื้นที่น้ำจาก OpenStreetMap บนโมเดล (คูเมือง แม่น้ำ คลอง ทะเลสาบ)",
+    "en": "OpenStreetMap water areas on the model (moats, rivers, canals, lakes)"
+  },
   "generate.buildingCount": {
     "th": "จำนวนตึกบนโมเดล",
     "en": "Buildings on the model"

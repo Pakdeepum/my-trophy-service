@@ -2,8 +2,10 @@ import type {
   LonLat,
   OsmBuilding,
   OsmRoad,
+  OsmWaterArea,
   OsmWaterway,
   RoadClass,
+  WaterAreaType,
   WaterwayClass,
 } from '@app/contracts';
 import {
@@ -207,11 +209,12 @@ export function AssembleRings(pieces: LonLat[][]): LonLat[][] {
 }
 
 /**
- * Buildings of one multipolygon relation: one building per outer ring, with
- * the inner rings whose first point lies inside it.
+ * Polygons of one multipolygon relation: one per outer ring (closed, counter-
+ * clockwise), with the inner rings whose first point lies inside it
+ * (closed, clockwise). Also returns the ids of the outer member ways.
  */
-function ParseRelation(element: OverpassElement): {
-  buildings: OsmBuilding[];
+function RelationPolygons(element: OverpassElement): {
+  polygons: LonLat[][][];
   outerWayIds: number[];
 } {
   const outerPieces: LonLat[][] = [];
@@ -242,29 +245,23 @@ function ParseRelation(element: OverpassElement): {
 
   const outers = AssembleRings(outerPieces);
   const inners = AssembleRings(innerPieces);
-  const height = ResolveBuildingHeight(element.tags ?? {});
-  const tags = BuildingTags(element.tags);
-  const buildings = outers.map((outer): OsmBuilding => {
+  const polygons = outers.map((outer) => {
     const holes = inners.filter((inner) => PointInRing(inner[0], outer));
 
-    return {
-      osmId: `relation/${element.id}`,
-      rings: [
-        CloseRing(OrientRing(outer, true)),
-        ...holes.map((hole) => CloseRing(OrientRing(hole, false))),
-      ],
-      ...height,
-      tags,
-    };
+    return [
+      CloseRing(OrientRing(outer, true)),
+      ...holes.map((hole) => CloseRing(OrientRing(hole, false))),
+    ];
   });
 
-  return { buildings, outerWayIds };
+  return { polygons, outerWayIds };
 }
 
 /**
- * Building of one closed way. Null when the way is not closed or too short.
+ * Polygon (one closed counter-clockwise ring) of one closed way. Null when
+ * the way is not closed or too short.
  */
-function ParseWay(element: OverpassElement): OsmBuilding | null {
+function WayPolygon(element: OverpassElement): LonLat[][] | null {
   const points = ToLonLat(element.geometry);
 
   if (
@@ -281,12 +278,72 @@ function ParseWay(element: OverpassElement): OsmBuilding | null {
     return null;
   }
 
-  return {
-    osmId: `way/${element.id}`,
-    rings: [CloseRing(OrientRing(ring, true))],
-    ...ResolveBuildingHeight(element.tags ?? {}),
-    tags: BuildingTags(element.tags),
-  };
+  return [CloseRing(OrientRing(ring, true))];
+}
+
+/**
+ * Polygons of the elements whose tags pass `Accept`: closed ways, then
+ * multipolygon relations (one polygon per outer ring). A way that is also an
+ * outer member of a parsed relation is skipped, so it is not used twice.
+ * `osmId` is `way/<id>` or `relation/<id>`.
+ */
+function ParsePolygons(
+  response: OverpassResponse,
+  Accept: (tags: Record<string, string> | undefined) => boolean,
+): Array<{ osmId: string; tags: Record<string, string>; rings: LonLat[][] }> {
+  const elements = (response.elements ?? []).filter(
+    (item): item is OverpassElement => typeof item === 'object' && item !== null,
+  );
+  const fromRelations: Array<{
+    osmId: string;
+    tags: Record<string, string>;
+    rings: LonLat[][];
+  }> = [];
+  const relationOuterWays = new Set<number>();
+
+  for (const element of elements) {
+    if (
+      element.type !== 'relation' ||
+      element.tags?.type !== 'multipolygon' ||
+      !Accept(element.tags)
+    ) {
+      continue;
+    }
+
+    const parsed = RelationPolygons(element);
+
+    for (const rings of parsed.polygons) {
+      fromRelations.push({
+        osmId: `relation/${element.id}`,
+        tags: element.tags ?? {},
+        rings,
+      });
+    }
+
+    if (parsed.polygons.length > 0) {
+      parsed.outerWayIds.forEach((id) => relationOuterWays.add(id));
+    }
+  }
+
+  const fromWays: typeof fromRelations = [];
+
+  for (const element of elements) {
+    if (
+      element.type !== 'way' ||
+      !Accept(element.tags) ||
+      (typeof element.id === 'number' && relationOuterWays.has(element.id))
+    ) {
+      continue;
+    }
+
+    const rings = WayPolygon(element);
+
+    if (rings) {
+      fromWays.push({ osmId: `way/${element.id}`, tags: element.tags ?? {}, rings });
+    }
+  }
+
+  return [...fromWays, ...fromRelations];
 }
 
 /**
@@ -332,8 +389,8 @@ export function ParseOverpassRoads(
 
 /**
  * Turn an Overpass `out geom` answer into waterways: `waterway` ways of the
- * given classes with at least 2 points. Other classes and waterways in a
- * tunnel or culvert are left out.
+ * given classes with at least 2 points. Other classes, streams without a
+ * `name` and waterways in a tunnel or culvert are left out.
  */
 export function ParseOverpassWaterways(
   response: OverpassResponse,
@@ -351,6 +408,7 @@ export function ParseOverpassWaterways(
       typeof element.id !== 'number' ||
       typeof waterway !== 'string' ||
       !wanted.includes(waterway) ||
+      (waterway === 'stream' && typeof element.tags?.name !== 'string') ||
       IsTunnel(element.tags)
     ) {
       continue;
@@ -372,51 +430,38 @@ export function ParseOverpassWaterways(
 
 /**
  * Turn an Overpass `out geom` answer into buildings: closed building ways and
- * building multipolygon relations. A way that is also an outer member of a
- * parsed relation is skipped, so it is not printed twice.
+ * building multipolygon relations (`ParsePolygons`), with their height and
+ * prominence tags.
  */
 export function ParseOverpassBuildings(response: OverpassResponse): OsmBuilding[] {
-  const elements = (response.elements ?? []).filter(
-    (item): item is OverpassElement => typeof item === 'object' && item !== null,
-  );
-  const relationBuildings: OsmBuilding[] = [];
-  const relationOuterWays = new Set<number>();
+  return ParsePolygons(response, IsBuildingTag).map((polygon) => ({
+    osmId: polygon.osmId,
+    rings: polygon.rings,
+    ...ResolveBuildingHeight(polygon.tags),
+    tags: BuildingTags(polygon.tags),
+  }));
+}
 
-  for (const element of elements) {
-    if (
-      element.type !== 'relation' ||
-      element.tags?.type !== 'multipolygon' ||
-      !IsBuildingTag(element.tags)
-    ) {
-      continue;
-    }
+/**
+ * Turn an Overpass `out geom` answer into water areas: `natural=water` ways
+ * and multipolygon relations whose `water` tag is one of the given types
+ * (`ParsePolygons`).
+ */
+export function ParseOverpassWaterAreas(
+  response: OverpassResponse,
+  types: readonly WaterAreaType[],
+): OsmWaterArea[] {
+  const wanted: readonly string[] = types;
 
-    const parsed = ParseRelation(element);
-
-    relationBuildings.push(...parsed.buildings);
-
-    if (parsed.buildings.length > 0) {
-      parsed.outerWayIds.forEach((id) => relationOuterWays.add(id));
-    }
-  }
-
-  const wayBuildings: OsmBuilding[] = [];
-
-  for (const element of elements) {
-    if (
-      element.type !== 'way' ||
-      !IsBuildingTag(element.tags) ||
-      (typeof element.id === 'number' && relationOuterWays.has(element.id))
-    ) {
-      continue;
-    }
-
-    const building = ParseWay(element);
-
-    if (building) {
-      wayBuildings.push(building);
-    }
-  }
-
-  return [...wayBuildings, ...relationBuildings];
+  return ParsePolygons(
+    response,
+    (tags) =>
+      tags?.natural === 'water' &&
+      typeof tags.water === 'string' &&
+      wanted.includes(tags.water),
+  ).map((polygon) => ({
+    osmId: polygon.osmId,
+    waterType: polygon.tags.water as WaterAreaType,
+    rings: polygon.rings,
+  }));
 }

@@ -11,25 +11,29 @@ import {
   buildingLimits,
   roadClasses,
   roadLimits,
+  waterAreaTypes,
   waterwayClasses,
   waterwayLimits,
   type Bbox,
   type BuildingLayerArea,
   type LonLat,
   type RoadClass,
+  type WaterAreaType,
   type WaterwayClass,
 } from '@app/contracts';
 
 /**
  * One Overpass request: the snapped bbox, the server-side perimeter filter
  * for buildings (null when the query asks for no buildings), the road and
- * waterway classes, the query text, its cache id and cache path.
+ * waterway classes, the water area types, the query text, its cache id and
+ * cache path.
  */
 export interface OverpassQuery {
   bbox: Bbox;
   minPerimeterM: number | null;
   roadClasses: RoadClass[];
   waterwayClasses: WaterwayClass[];
+  waterAreaTypes: WaterAreaType[];
   queryId: string;
   cachePath: string;
   text: string;
@@ -62,7 +66,8 @@ const noTunnel = '["tunnel"!~"^(yes|culvert)$"]';
 
 // 2: buildings queries also ask for the major roads
 // 3: waterways (rivers, canals), road bridges, no tunnels, building tags
-const queryVersion = 3;
+// 4: water areas (moats, rivers, canals, lakes) and named streams
+const queryVersion = 4;
 
 /**
  * Bbox of the frame outline on the map, [minLon, minLat, maxLon, maxLat].
@@ -150,6 +155,14 @@ export function RoadClassesFor(area: BuildingLayerArea): RoadClass[] {
 }
 
 /**
+ * The water a query asks for: waterway classes (lines) and water area types.
+ */
+export interface WaterAsk {
+  waterways: WaterwayClass[];
+  areas: WaterAreaType[];
+}
+
+/**
  * Waterway classes asked for in an area: each class while the area is at
  * most `waterwayLimits.maxMetersPerMm` of ground per mm of print for it
  * (none on a very wide area).
@@ -164,6 +177,27 @@ export function WaterwayClassesFor(area: BuildingLayerArea): WaterwayClass[] {
 }
 
 /**
+ * Water area types asked for in an area: all of them up to
+ * `waterwayLimits.areaMaxMetersPerMm`, else none.
+ */
+export function WaterAreaTypesFor(area: BuildingLayerArea): WaterAreaType[] {
+  return area.sizeMeters / area.sizeMm <= waterwayLimits.areaMaxMetersPerMm
+    ? [...waterAreaTypes]
+    : [];
+}
+
+/**
+ * Everything an area asks for of the water (`WaterwayClassesFor`,
+ * `WaterAreaTypesFor`).
+ */
+export function WaterAskFor(area: BuildingLayerArea): WaterAsk {
+  return {
+    waterways: WaterwayClassesFor(area),
+    areas: WaterAreaTypesFor(area),
+  };
+}
+
+/**
  * Overpass QL for a bbox.
  * - Buildings (when `minPerimeterM` is not null): building ways and building
  *   multipolygon relations; `building=no` and open `building=roof` are left
@@ -171,14 +205,16 @@ export function WaterwayClassesFor(area: BuildingLayerArea): WaterwayClass[] {
  * - Roads: `highway` ways of the given classes (no `_link` roads), not in a
  *   tunnel or culvert.
  * - Waterways: `waterway` ways of the given classes, not in a tunnel or
- *   culvert.
+ *   culvert; streams only with a `name`.
+ * - Water areas: `natural=water` ways and multipolygon relations of the
+ *   given `water` types.
  * `out geom` returns the full geometry of ways and relation members.
  */
 export function BuildOverpassQueryText(
   bbox: Bbox,
   minPerimeterM: number | null,
   classes: readonly RoadClass[],
-  waterways: readonly WaterwayClass[],
+  water: WaterAsk,
 ): string {
   const box = `${bbox[1]},${bbox[0]},${bbox[3]},${bbox[2]}`;
   const lines = ['[out:json][timeout:40][maxsize:134217728];', '('];
@@ -200,9 +236,24 @@ export function BuildOverpassQueryText(
     );
   }
 
-  if (waterways.length > 0) {
+  const unnamed = water.waterways.filter((name) => name !== 'stream');
+
+  if (unnamed.length > 0) {
     lines.push(
-      `  way["waterway"~"^(${waterways.join('|')})$"]${noTunnel}(${box});`,
+      `  way["waterway"~"^(${unnamed.join('|')})$"]${noTunnel}(${box});`,
+    );
+  }
+
+  if (water.waterways.includes('stream')) {
+    lines.push(`  way["waterway"="stream"]["name"]${noTunnel}(${box});`);
+  }
+
+  if (water.areas.length > 0) {
+    const filter = `["natural"="water"]["water"~"^(${water.areas.join('|')})$"]`;
+
+    lines.push(
+      `  way${filter}(${box});`,
+      `  relation${filter}["type"="multipolygon"](${box});`,
     );
   }
 
@@ -218,11 +269,18 @@ function QueryId(
   bbox: Bbox,
   minPerimeterM: number | null,
   classes: readonly RoadClass[],
-  waterways: readonly WaterwayClass[],
+  water: WaterAsk,
 ): string {
   return createHash('sha256')
     .update(
-      JSON.stringify([queryVersion, bbox, minPerimeterM, classes, waterways]),
+      JSON.stringify([
+        queryVersion,
+        bbox,
+        minPerimeterM,
+        classes,
+        water.waterways,
+        water.areas,
+      ]),
     )
     .digest('hex')
     .slice(0, 32);
@@ -235,26 +293,27 @@ function MakeQuery(
   bbox: Bbox,
   minPerimeterM: number | null,
   classes: RoadClass[],
-  waterways: WaterwayClass[],
+  water: WaterAsk,
   CachePath: (queryId: string) => string,
 ): OverpassQuery {
-  const queryId = QueryId(bbox, minPerimeterM, classes, waterways);
+  const queryId = QueryId(bbox, minPerimeterM, classes, water);
 
   return {
     bbox,
     minPerimeterM,
     roadClasses: classes,
-    waterwayClasses: waterways,
+    waterwayClasses: water.waterways,
+    waterAreaTypes: water.areas,
     queryId,
     cachePath: CachePath(queryId),
-    text: BuildOverpassQueryText(bbox, minPerimeterM, classes, waterways),
+    text: BuildOverpassQueryText(bbox, minPerimeterM, classes, water),
   };
 }
 
 /**
  * Build the buildings request for an area: snapped outline bbox, perimeter
- * bucket, and the roads and waterways too, so they need no second request
- * (the map loads this query before a model is generated). Cached in
+ * bucket, and the roads and water too, so they need no second request (the
+ * map loads this query before a model is generated). Cached in
  * `buildings/osm`.
  */
 export function BuildOverpassQuery(area: BuildingLayerArea): OverpassQuery {
@@ -262,15 +321,14 @@ export function BuildOverpassQuery(area: BuildingLayerArea): OverpassQuery {
     SnapBbox(OutlineBbox(area)),
     MinPerimeterBucket(area),
     RoadClassesFor(area),
-    WaterwayClassesFor(area),
+    WaterAskFor(area),
     OsmBuildingCachePath,
   );
 }
 
 /**
  * Build the roads-only request for an area (buildings off, or an area too
- * wide for buildings). It also asks for the waterways. Cached in
- * `roads/osm`.
+ * wide for buildings). It also asks for the water. Cached in `roads/osm`.
  */
 export function BuildRoadsOverpassQuery(
   area: BuildingLayerArea,
@@ -279,14 +337,14 @@ export function BuildRoadsOverpassQuery(
     SnapBbox(OutlineBbox(area)),
     null,
     RoadClassesFor(area),
-    WaterwayClassesFor(area),
+    WaterAskFor(area),
     OsmRoadCachePath,
   );
 }
 
 /**
- * Build the waterways-only request for an area (buildings and roads off).
- * Cached in `waterways/osm`.
+ * Build the water-only request for an area (buildings and roads off):
+ * waterways and water areas. Cached in `waterways/osm`.
  */
 export function BuildWaterwaysOverpassQuery(
   area: BuildingLayerArea,
@@ -295,7 +353,7 @@ export function BuildWaterwaysOverpassQuery(
     SnapBbox(OutlineBbox(area)),
     null,
     [],
-    WaterwayClassesFor(area),
+    WaterAskFor(area),
     OsmWaterwayCachePath,
   );
 }

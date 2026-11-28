@@ -6,6 +6,7 @@ import type { StoredOsmData } from '@app/contracts';
 import {
   ParseOverpassBuildings,
   ParseOverpassRoads,
+  ParseOverpassWaterAreas,
   ParseOverpassWaterways,
   type OverpassResponse,
 } from './osm-parser.js';
@@ -179,22 +180,24 @@ export class OverpassClientService {
     }
 
     const stored: StoredOsmData = {
-      version: 3,
+      version: 4,
       queryId: query.queryId,
       bbox: query.bbox,
       minPerimeterM: query.minPerimeterM,
       roadClasses: query.roadClasses,
       waterwayClasses: query.waterwayClasses,
+      waterAreaTypes: query.waterAreaTypes,
       fetchedAt: new Date().toISOString(),
       buildings:
         query.minPerimeterM === null ? [] : ParseOverpassBuildings(response),
       roads: ParseOverpassRoads(response, query.roadClasses),
       waterways: ParseOverpassWaterways(response, query.waterwayClasses),
+      waterAreas: ParseOverpassWaterAreas(response, query.waterAreaTypes),
     };
 
     await this.storageService.WriteFile(cachePath, JSON.stringify(stored));
     this.logger.log(
-      `Overpass ${query.queryId}: ${stored.buildings.length} buildings, ${stored.roads.length} roads, ${stored.waterways.length} waterways`,
+      `Overpass ${query.queryId}: ${stored.buildings.length} buildings, ${stored.roads.length} roads, ${stored.waterways.length} waterways, ${stored.waterAreas.length} water areas`,
     );
 
     return stored;
@@ -216,11 +219,12 @@ export class OverpassClientService {
         (await this.storageService.ReadFile(cachePath)).toString('utf8'),
       ) as StoredOsmData;
       const valid =
-        stored.version === 3 &&
+        stored.version === 4 &&
         stored.queryId === query.queryId &&
         Array.isArray(stored.buildings) &&
         Array.isArray(stored.roads) &&
         Array.isArray(stored.waterways) &&
+        Array.isArray(stored.waterAreas) &&
         Number.isFinite(Date.parse(stored.fetchedAt));
 
       return valid ? stored : null;

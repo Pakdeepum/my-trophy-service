@@ -2,11 +2,12 @@ import type {
   FrameShape,
   FrameSizeMm,
   RoadClass,
+  WaterAreaType,
   WaterwayClass,
 } from './domain.js';
 import type { Bbox, LonLat, PolygonGeometry } from './geo.types.js';
 import type { OsmRoad } from './road.types.js';
-import type { OsmWaterway } from './waterway.types.js';
+import type { OsmWaterArea, OsmWaterway } from './waterway.types.js';
 
 /**
  * Where a building height came from: the OSM `height` tag, `building:levels`
@@ -109,21 +110,25 @@ export interface OsmBuilding {
 /**
  * Cached result of one Overpass query:
  * - `buildings/osm/<queryId>.json`: a buildings query. It also asks for the
- *   roads and the waterways, so they need no second request.
+ *   roads, the waterways and the water areas, so they need no second
+ *   request.
  * - `roads/osm/<queryId>.json`: a roads-only query (it also asks for the
- *   waterways). `minPerimeterM` is null and `buildings` empty.
- * - `waterways/osm/<queryId>.json`: a waterways-only query. `buildings` and
- *   `roads` are empty.
+ *   waterways and the water areas). `minPerimeterM` is null and `buildings`
+ *   empty.
+ * - `waterways/osm/<queryId>.json`: a waterways-only query (waterways and
+ *   water areas). `buildings` and `roads` are empty.
  */
 export interface StoredOsmData {
-  version: 3;
+  version: 4;
   queryId: string;
   bbox: Bbox;
   minPerimeterM: number | null;
   roadClasses: RoadClass[];
   waterwayClasses: WaterwayClass[];
+  waterAreaTypes: WaterAreaType[];
   fetchedAt: string;
   buildings: OsmBuilding[];
   roads: OsmRoad[];
   waterways: OsmWaterway[];
+  waterAreas: OsmWaterArea[];
 }

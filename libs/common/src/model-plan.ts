@@ -30,8 +30,9 @@ import { PrintSlots } from './print-colors.js';
  * 13: minor roads (unclassified, residential) on areas of 50 m/mm or less.
  * 14: OSM rivers and canals in the water region, flush road bridges, no
  *     road tunnels.
+ * 15: OSM water areas (moats, rivers, canals, lakes) and named streams.
  */
-export const modelPipelineVersion = 14;
+export const modelPipelineVersion = 15;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

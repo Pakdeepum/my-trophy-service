@@ -7,6 +7,7 @@ import {
   MinPerimeterBucket,
   RoadClassesFor,
   SnapBbox,
+  WaterAreaTypesFor,
   WaterwayClassesFor,
   BuildWaterwaysOverpassQuery,
 } from './overpass-query.js';
@@ -50,7 +51,7 @@ describe('BuildOverpassQueryText', () => {
       [100.315, 13.57, 100.685, 13.93],
       0,
       [],
-      [],
+      { waterways: [], areas: [] },
     );
 
     expect(text).toContain('(13.57,100.315,13.93,100.685)');
@@ -64,7 +65,7 @@ describe('BuildOverpassQueryText', () => {
       [100, 13, 101, 14],
       null,
       ['motorway', 'trunk'],
-      [],
+      { waterways: [], areas: [] },
     );
 
     expect(text).toContain(
@@ -73,26 +74,53 @@ describe('BuildOverpassQueryText', () => {
     expect(text).not.toContain('building');
   });
 
-  it('asks for the waterway classes without culverts', () => {
-    const text = BuildOverpassQueryText(
-      [100, 13, 101, 14],
-      null,
-      [],
-      ['river', 'canal'],
-    );
+  it('asks for the waterway classes without culverts, streams only with a name', () => {
+    const text = BuildOverpassQueryText([100, 13, 101, 14], null, [], {
+      waterways: ['river', 'canal', 'stream'],
+      areas: [],
+    });
 
     expect(text).toContain(
       'way["waterway"~"^(river|canal)$"]["tunnel"!~"^(yes|culvert)$"](13,100,14,101);',
     );
+    expect(text).toContain(
+      'way["waterway"="stream"]["name"]["tunnel"!~"^(yes|culvert)$"](13,100,14,101);',
+    );
     expect(text).not.toContain('highway');
+    expect(text).not.toContain('natural');
+  });
+
+  it('asks for the water area ways and multipolygons of the given types', () => {
+    const text = BuildOverpassQueryText([100, 13, 101, 14], null, [], {
+      waterways: [],
+      areas: ['moat', 'lake'],
+    });
+
+    expect(text).toContain(
+      'way["natural"="water"]["water"~"^(moat|lake)$"](13,100,14,101);',
+    );
+    expect(text).toContain(
+      'relation["natural"="water"]["water"~"^(moat|lake)$"]["type"="multipolygon"](13,100,14,101);',
+    );
+    expect(text).not.toContain('waterway');
+  });
+});
+
+describe('WaterAreaTypesFor', () => {
+  it.each([
+    [40000, 100, ['moat', 'river', 'canal', 'lake']],
+    [80000, 200, ['moat', 'river', 'canal', 'lake']],
+    [40001, 100, []],
+  ] as const)('%i m at %i mm gives %j', (sizeMeters, sizeMm, types) => {
+    expect(WaterAreaTypesFor(Area(sizeMeters, sizeMm))).toEqual(types);
   });
 });
 
 describe('WaterwayClassesFor', () => {
   it.each([
-    // 100 m/mm or less: rivers and canals
-    [10000, 100, ['river', 'canal']],
-    [20000, 200, ['river', 'canal']],
+    // 100 m/mm or less: rivers, canals and named streams
+    [10000, 100, ['river', 'canal', 'stream']],
+    [20000, 200, ['river', 'canal', 'stream']],
     // Up to 400 m/mm: rivers only
     [10001, 100, ['river']],
     [40000, 100, ['river']],
@@ -142,7 +170,8 @@ describe('BuildOverpassQuery and BuildRoadsOverpassQuery', () => {
     expect(query.roadClasses).toEqual([...roadClasses]);
     expect(query.text).toContain('residential');
     expect(query.text).toContain('["building"]');
-    expect(query.waterwayClasses).toEqual(['river', 'canal']);
+    expect(query.waterwayClasses).toEqual(['river', 'canal', 'stream']);
+    expect(query.waterAreaTypes).toEqual(['moat', 'river', 'canal', 'lake']);
     expect(query.text).toContain('waterway');
     expect(query.cachePath).toBe(`buildings/osm/${query.queryId}.json`);
   });
@@ -156,8 +185,9 @@ describe('BuildOverpassQuery and BuildRoadsOverpassQuery', () => {
     expect(small.cachePath).toBe(`roads/osm/${small.queryId}.json`);
     expect(small.queryId).not.toBe(BuildOverpassQuery(Area(5000, 100)).queryId);
     expect(large.roadClasses).toEqual(['motorway', 'trunk', 'primary']);
-    expect(small.waterwayClasses).toEqual(['river', 'canal']);
+    expect(small.waterwayClasses).toEqual(['river', 'canal', 'stream']);
     expect(large.waterwayClasses).toEqual([]);
+    expect(large.waterAreaTypes).toEqual([]);
   });
 
   it('asks only for waterways, cached apart', () => {

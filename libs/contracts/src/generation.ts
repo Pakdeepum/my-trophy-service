@@ -165,14 +165,20 @@ export const roadLimits = {
 } as const;
 
 /**
- * OSM waterways (rivers and canals), printed as part of the water region.
- * - `widthMm`: printed width per class.
+ * OSM waterways (rivers, canals, named streams) and water areas (moats,
+ * rivers, canals, lakes), printed as part of the water region.
+ * - `widthMm`: printed width per waterway class.
  * - `maxMetersPerMm`: a class is asked for only when the area is at most
- *   this much ground per mm of print (rivers 40 / 60 / 80 km, canals 10 /
- *   15 / 20 km at 100 / 150 / 200 mm). Wider areas get no waterways.
- * - `simplifyMm`: Douglas-Peucker tolerance at print scale.
+ *   this much ground per mm of print (rivers 40 / 60 / 80 km, canals and
+ *   streams 10 / 15 / 20 km at 100 / 150 / 200 mm). Wider areas get none.
+ * - `simplifyMm`: Douglas-Peucker tolerance of the lines at print scale.
  * - `minLengthMm`: shorter pieces (inside the outline) are dropped.
  * - `maxTotalVertices`: rivers first, then the longest, up to this cap.
+ * - `areaMaxMetersPerMm`: water areas are asked for up to this scale.
+ * - `areaSimplifyMm`: Douglas-Peucker tolerance of the area rings.
+ * - `minAreaMm2`: smaller water areas (after the clip, holes taken out) are
+ *   dropped, and smaller islands are filled.
+ * - `maxAreaVertices`: the largest areas first, up to this cap.
  * - `bridgeExtendMm`: a road bridge (OSM `bridge`, any value but `no`)
  *   prints flush with the terrain, not recessed; it is lengthened this much
  *   at each end, so its deck reaches over the water edge.
@@ -181,14 +187,20 @@ export const waterwayLimits = {
   widthMm: {
     river: 1,
     canal: 0.8,
+    stream: 0.8,
   },
   maxMetersPerMm: {
     river: 400,
     canal: 100,
+    stream: 100,
   },
   simplifyMm: 0.2,
   minLengthMm: 2,
   maxTotalVertices: 50_000,
+  areaMaxMetersPerMm: 400,
+  areaSimplifyMm: 0.05,
+  minAreaMm2: 2,
+  maxAreaVertices: 50_000,
   bridgeExtendMm: 0.5,
 } as const;
 

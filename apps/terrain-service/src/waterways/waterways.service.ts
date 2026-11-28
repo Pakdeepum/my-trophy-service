@@ -6,7 +6,6 @@ import {
   type BuildingLayerArea,
   type BuildWaterwaysPayload,
   type StoredOsmData,
-  type WaterwayClass,
   type WaterwayLayer,
   type WaterwayLayerRef,
 } from '@app/contracts';
@@ -19,8 +18,9 @@ import {
   BuildOverpassQuery,
   BuildRoadsOverpassQuery,
   BuildWaterwaysOverpassQuery,
-  WaterwayClassesFor,
+  WaterAskFor,
   type OverpassQuery,
+  type WaterAsk,
 } from '../buildings/overpass-query.js';
 import {
   BuildWaterwayLayer,
@@ -92,7 +92,7 @@ export class WaterwaysService {
 
   /**
    * Build (or reuse) the waterway layer of an area. An area too wide for
-   * every class gets an empty layer without asking OSM. Throws
+   * every class and area type gets an empty layer without asking OSM. Throws
    * WATERWAYS_UNAVAILABLE when Overpass gives no answer and nothing is
    * cached.
    */
@@ -102,8 +102,10 @@ export class WaterwaysService {
     const { area, withBuildings, withRoads } =
       ValidateWaterwaysPayload(payload);
 
-    if (WaterwayClassesFor(area).length === 0) {
-      return this.EnsureLayer(area, null, []);
+    const ask = WaterAskFor(area);
+
+    if (ask.waterways.length === 0 && ask.areas.length === 0) {
+      return this.EnsureLayer(area, null, ask);
     }
 
     const query = WaterwaysQueryFor(area, withBuildings, withRoads);
@@ -123,7 +125,10 @@ export class WaterwaysService {
       throw error;
     }
 
-    return this.EnsureLayer(area, osm, query.waterwayClasses);
+    return this.EnsureLayer(area, osm, {
+      waterways: query.waterwayClasses,
+      areas: query.waterAreaTypes,
+    });
   }
 
   /**
@@ -133,16 +138,16 @@ export class WaterwaysService {
   private EnsureLayer(
     area: BuildingLayerArea,
     osm: StoredOsmData | null,
-    classes: WaterwayClass[],
+    ask: WaterAsk,
   ): Promise<WaterwayLayerRef> {
-    const layerId = ComputeWaterwayLayerId(area, osm, classes);
+    const layerId = ComputeWaterwayLayerId(area, osm, ask.waterways, ask.areas);
     const existing = this.inFlight.get(layerId);
 
     if (existing) {
       return existing;
     }
 
-    const task = this.LoadOrBuild(layerId, area, osm, classes).finally(() => {
+    const task = this.LoadOrBuild(layerId, area, osm, ask).finally(() => {
       this.inFlight.delete(layerId);
     });
 
@@ -158,7 +163,7 @@ export class WaterwaysService {
     layerId: string,
     area: BuildingLayerArea,
     osm: StoredOsmData | null,
-    classes: WaterwayClass[],
+    ask: WaterAsk,
   ): Promise<WaterwayLayerRef> {
     const path = WaterwayLayerPath(layerId);
     const stored = await this.ReadLayer(path, layerId);
@@ -172,12 +177,13 @@ export class WaterwaysService {
       layerId,
       area,
       osm,
-      waterwayClasses: classes,
+      waterwayClasses: ask.waterways,
+      waterAreaTypes: ask.areas,
     });
 
     await this.storageService.WriteFile(path, JSON.stringify(layer));
     this.logger.log(
-      `Waterways ${layerId}: classes [${classes.join(', ')}], kept ${layer.meta.keptCount}, short ${layer.meta.droppedShortCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
+      `Waterways ${layerId}: classes [${ask.waterways.join(', ')}], areas [${ask.areas.join(', ')}], kept ${layer.meta.keptCount} (${layer.meta.areaCount} areas), short ${layer.meta.droppedShortCount}, small ${layer.meta.droppedSmallCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
     );
 
     return this.ToRef(layer, path, false);

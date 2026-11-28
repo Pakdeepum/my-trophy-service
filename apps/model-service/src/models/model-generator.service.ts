@@ -107,8 +107,10 @@ import {
   ReadStoredRoute,
 } from '../route/route-path.js';
 import {
+  BuildWaterAreaSection,
   BuildWaterwayFootprint,
   IsWaterwayLayerRef,
+  ProjectWaterAreasMm,
   ProjectWaterwaysMm,
   ReadWaterwayLayer,
 } from '../waterways/waterway-layer-reader.js';
@@ -200,8 +202,8 @@ function AttributionText(hasOsm: boolean): string {
 
 /**
  * Generates model files from a height grid, the land-cover class grid, the
- * route, the OSM buildings, roads and waterways, and project settings:
- * terrain body, terrain color caps (rivers and canals join the water), a
+ * route, the OSM buildings, roads, waterways and water areas, and project
+ * settings: terrain body, terrain color caps (OSM water joins the water), a
  * road inlay with flush bridges, a raised route part and a buildings part,
  * merged by filament, with magnet holes in the body's underside; plus the
  * base tray for the frame shape and size. Writes part STLs, the base STL, a
@@ -301,6 +303,11 @@ export class ModelGeneratorService {
       project.area,
       scaleMmPerMeter,
     );
+    const waterAreasMm = ProjectWaterAreasMm(
+      waterwayLayer.features,
+      project.area,
+      scaleMmPerMeter,
+    );
     const wasm = this.manifoldService.GetToplevel();
     const scope = new WasmScope();
     let builtParts: BuiltPart[];
@@ -346,12 +353,13 @@ export class ModelGeneratorService {
         .filter((group) => group !== waterGroup)
         .map((group) => ({ group, region: RegionOf(group.label) }));
 
-      // Water is the WorldCover water plus the OSM rivers and canals
+      // Water is the WorldCover water plus the OSM waterways and water areas
       const waterParts = [
         RegionOf(waterGroup?.label),
         waterwaysMm.length > 0
           ? BuildWaterwayFootprint(wasm, waterwaysMm, outlineMm)
           : null,
+        BuildWaterAreaSection(wasm, waterAreasMm, outlineMm),
       ]
         .filter((section): section is CrossSection => section !== null)
         .map((section) => scope.Track(section));
@@ -589,7 +597,9 @@ export class ModelGeneratorService {
     const hasRoute = HasMember(['route']);
     const hasBuildings = HasMember(['buildings']);
     const hasRoads = HasMember(['roads']);
-    const waterwayCount = HasMember(['water']) ? waterwaysMm.length : 0;
+    const hasWater = HasMember(['water']);
+    const waterwayCount = hasWater ? waterwaysMm.length : 0;
+    const waterAreaCount = hasWater ? waterAreasMm.length : 0;
 
     if (!hasRoute) {
       this.logger.warn(`Model ${modelId}: route left no printable part`);
@@ -606,7 +616,9 @@ export class ModelGeneratorService {
       modelId,
       builtParts,
       base,
-      AttributionText(hasBuildings || hasRoads || waterwayCount > 0),
+      AttributionText(
+        hasBuildings || hasRoads || waterwayCount > 0 || waterAreaCount > 0,
+      ),
     );
     const bodyBox = builtParts[0].mesh.boundingBox;
     const minZ = Math.min(
@@ -658,6 +670,7 @@ export class ModelGeneratorService {
             }
           : {}),
         waterwayCount,
+        waterAreaCount,
       },
     };
   }

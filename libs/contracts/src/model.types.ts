@@ -61,8 +61,9 @@ export interface ModelBase {
  * Facts about a generated model. Route fields exist from P4 on.
  * `buildingCount` is set only when buildings were on, `roadCount` and
  * `minorRoads` (from D2 on) only when roads were on (a road count of 0 means
- * none printed). `waterwayCount` (from D3 on) is the number of OSM river and
- * canal pieces printed in the water region.
+ * none printed). `waterwayCount` (from D3 on) is the number of OSM river,
+ * canal and stream pieces printed in the water region, `waterAreaCount` the
+ * number of OSM water areas (moats, rivers, canals, lakes).
  */
 export interface ModelStats {
   shape: FrameShape;
@@ -82,6 +83,7 @@ export interface ModelStats {
   roadCount?: number;
   minorRoads?: MinorRoadStatus;
   waterwayCount?: number;
+  waterAreaCount?: number;
 }
 
 export type ModelStatus = 'ready' | 'failed';

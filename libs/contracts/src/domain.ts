@@ -89,11 +89,21 @@ export type MinorRoadStatus = (typeof minorRoadStatuses)[number];
 
 /**
  * OSM waterway classes (`waterway=*`) printed into the water region, most
- * important first. Streams, ditches and drains are left out.
+ * important first. Only streams with a `name` are asked for; ditches and
+ * drains are left out.
  */
-export const waterwayClasses = ['river', 'canal'] as const;
+export const waterwayClasses = ['river', 'canal', 'stream'] as const;
 
 export type WaterwayClass = (typeof waterwayClasses)[number];
+
+/**
+ * OSM water areas (`natural=water` with one of these `water=*` values)
+ * printed into the water region. Ponds, reservoirs, wastewater and water
+ * without a `water` tag are left out.
+ */
+export const waterAreaTypes = ['moat', 'river', 'canal', 'lake'] as const;
+
+export type WaterAreaType = (typeof waterAreaTypes)[number];
 
 /**
  * Tie-break order of terrain types (higher wins): water first, then snow,

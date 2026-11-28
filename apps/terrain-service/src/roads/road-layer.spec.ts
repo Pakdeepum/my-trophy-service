@@ -38,16 +38,18 @@ function Road(id: number, roadClass: RoadClass, y: number, x0: number, x1: numbe
  */
 function Osm(roads: OsmRoad[]): StoredOsmData {
   return {
-    version: 3,
+    version: 4,
     queryId: 'q'.repeat(32),
     bbox: [98, 18, 99, 19],
     minPerimeterM: null,
     roadClasses: ['motorway', 'primary', 'tertiary'],
     waterwayClasses: [],
+    waterAreaTypes: [],
     fetchedAt: '2026-11-27T00:00:00.000Z',
     buildings: [],
     roads,
     waterways: [],
+    waterAreas: [],
   };
 }
 

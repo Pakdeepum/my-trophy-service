@@ -7,11 +7,14 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
+  waterAreaTypes,
   waterwayClasses,
   waterwayLimits,
   type LonLat,
   type ProjectArea,
   type ProjectFrame,
+  type WaterAreaFeature,
+  type WaterAreaType,
   type WaterwayClass,
   type WaterwayFeature,
   type WaterwayLayer,
@@ -33,10 +36,19 @@ export interface WaterwayMm {
 }
 
 /**
+ * One water area on the model: its type and its rings in mm (outer
+ * counter-clockwise, holes clockwise, open rings).
+ */
+export interface WaterAreaMm {
+  waterType: WaterAreaType;
+  rings: PlanePoint[][];
+}
+
+/**
  * True for a stored waterway feature: a LineString of at least 2 [lon, lat]
  * points and a known class.
  */
-function IsWaterwayFeature(value: unknown): value is WaterwayFeature {
+export function IsWaterwayFeature(value: unknown): value is WaterwayFeature {
   const feature = value as WaterwayFeature | undefined;
   const classes: readonly unknown[] = waterwayClasses;
 
@@ -47,6 +59,31 @@ function IsWaterwayFeature(value: unknown): value is WaterwayFeature {
     feature.geometry.coordinates.length >= 2 &&
     feature.geometry.coordinates.every(IsLonLat) &&
     classes.includes(feature.properties?.waterwayClass)
+  );
+}
+
+/**
+ * True for a stored water area feature: a Polygon of closed rings of at
+ * least 4 [lon, lat] points and a known type.
+ */
+export function IsWaterAreaFeature(value: unknown): value is WaterAreaFeature {
+  const feature = value as WaterAreaFeature | undefined;
+  const types: readonly unknown[] = waterAreaTypes;
+
+  return (
+    feature?.type === 'Feature' &&
+    feature.geometry?.type === 'Polygon' &&
+    Array.isArray(feature.geometry.coordinates) &&
+    feature.geometry.coordinates.length >= 1 &&
+    feature.geometry.coordinates.every(
+      (ring) =>
+        Array.isArray(ring) &&
+        ring.length >= 4 &&
+        ring.every(IsLonLat) &&
+        ring[0][0] === ring[ring.length - 1][0] &&
+        ring[0][1] === ring[ring.length - 1][1],
+    ) &&
+    types.includes(feature.properties?.waterType)
   );
 }
 
@@ -63,7 +100,8 @@ export function IsWaterwayLayerRef(ref: unknown): ref is WaterwayLayerRef {
     waterwayLayerPathPattern.test(value.path) &&
     Number.isInteger(value.count) &&
     value.count >= 0 &&
-    value.count <= waterwayLimits.maxTotalVertices
+    value.count <=
+      waterwayLimits.maxTotalVertices + waterwayLimits.maxAreaVertices
   );
 }
 
@@ -102,7 +140,7 @@ export async function ReadWaterwayLayer(
   const meta = layer?.meta;
   const valid =
     layer?.type === 'FeatureCollection' &&
-    meta?.version === 1 &&
+    meta?.version === 2 &&
     meta.layerId === ref.layerId &&
     Array.isArray(layer.features) &&
     layer.features.length === ref.count &&
@@ -111,7 +149,9 @@ export async function ReadWaterwayLayer(
     meta.area.sizeMeters === area.sizeMeters &&
     meta.area.shape === frame.shape &&
     meta.area.sizeMm === frame.sizeMm &&
-    layer.features.every(IsWaterwayFeature);
+    layer.features.every(
+      (feature) => IsWaterwayFeature(feature) || IsWaterAreaFeature(feature),
+    );
 
   if (!valid) {
     throw CreateRpcError(
@@ -124,22 +164,81 @@ export async function ReadWaterwayLayer(
 }
 
 /**
- * Project waterway pieces to model coordinates (mm, centered on the area
- * center, x east, y north), the same frame as the outline and the roads.
+ * Project the waterway (line) features of a layer to model coordinates (mm,
+ * centered on the area center, x east, y north), the same frame as the
+ * outline and the roads.
  */
 export function ProjectWaterwaysMm(
-  features: WaterwayFeature[],
+  features: WaterwayLayer['features'],
   area: ProjectArea,
   scaleMmPerMeter: number,
 ): WaterwayMm[] {
   const origin: LonLat = [area.centerLon, area.centerLat];
 
-  return features.map((feature) => ({
+  return features.filter(IsWaterwayFeature).map((feature) => ({
     waterwayClass: feature.properties.waterwayClass,
     points: ToLocalMeters(feature.geometry.coordinates, origin).map(
       ([x, y]): PlanePoint => [x * scaleMmPerMeter, y * scaleMmPerMeter],
     ),
   }));
+}
+
+/**
+ * Project the water area (Polygon) features of a layer to model coordinates
+ * (mm), as open rings with the orientation kept.
+ */
+export function ProjectWaterAreasMm(
+  features: WaterwayLayer['features'],
+  area: ProjectArea,
+  scaleMmPerMeter: number,
+): WaterAreaMm[] {
+  const origin: LonLat = [area.centerLon, area.centerLat];
+
+  return features.filter(IsWaterAreaFeature).map((feature) => ({
+    waterType: feature.properties.waterType,
+    rings: feature.geometry.coordinates.map((ring) =>
+      ToLocalMeters(ring.slice(0, -1), origin).map(([x, y]): PlanePoint => [
+        x * scaleMmPerMeter,
+        y * scaleMmPerMeter,
+      ]),
+    ),
+  }));
+}
+
+/**
+ * 2D region of the water areas (mm), or null when there is none. All rings
+ * go into one Positive fill (outer rings counter-clockwise, holes
+ * clockwise), so overlapping areas join and holes stay open; then clipped to
+ * the outline. Returns a live CrossSection the caller must delete.
+ */
+export function BuildWaterAreaSection(
+  wasm: ManifoldToplevel,
+  areas: WaterAreaMm[],
+  outlineMm: PlanePoint[],
+): CrossSection | null {
+  const rings = areas.flatMap((item) => item.rings);
+
+  if (rings.length === 0) {
+    return null;
+  }
+
+  const filled = wasm.CrossSection.ofPolygons(rings, 'Positive');
+  const outline = wasm.CrossSection.ofPolygons([outlineMm]);
+
+  try {
+    const clipped = filled.intersect(outline);
+
+    if (clipped.isEmpty()) {
+      clipped.delete();
+
+      return null;
+    }
+
+    return clipped;
+  } finally {
+    filled.delete();
+    outline.delete();
+  }
 }
 
 /**
