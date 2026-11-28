@@ -15,7 +15,7 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 ## Message patterns
 
 - `project.create`, `project.findAll`, `project.findById`, `project.update`, `project.getRoute`
-- Every project view includes `frameOutline` (a GeoJSON Polygon built with `BuildFrameOutlineFeature`), `palette` (the catalog filament of every color slot) and `configHash` (the hash a model of these settings gets).
+- Every project view includes `frameOutline` (a GeoJSON Polygon built with `BuildFrameOutlineFeature`), `palette` (the catalog filament of every color slot), `configHash` (the hash a model of these settings gets) and `landmarkModels` (the landmark model refs whose point lies in the outline's bbox, oldest first; the hash counts them while buildings are on).
 - `project.update { id, changes }`:
   - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode`, `terrain.exaggeration`, `route.widthMm` (0.4–2.0 mm on a 0.1 mm step, stored rounded to 0.1), `buildings.enabled`, `buildings.mode` (`landmarks` or `cityBlocks`), `roads.enabled` (booleans; never refit the area) and `colors` (`material`, `filaments.<slot>`, `maxColors`).
   - New projects start with `route.widthMm` 0.8, buildings off in `landmarks` mode, roads off, PLA, color limit 4 and the default filaments (`project-defaults.ts`).

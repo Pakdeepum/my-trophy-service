@@ -5,12 +5,15 @@ import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 /**
  * A part that claims the volume of a cutter (e.g. the route ribbon).
  * `clearance` is what earlier parts give up: the cutter grown by `partGapMm`.
- * When missing, it is built with `BuildClearance`.
+ * When missing, it is built with `BuildClearance`. `skipRoles` are earlier
+ * parts known to stay clear of it (already cut back in 2D), so they are not
+ * cut again: a boolean on a large part costs seconds.
  */
 export interface PartClaim {
   role: ModelPartRole;
   cutter: Manifold;
   clearance?: Manifold;
+  skipRoles?: readonly ModelPartRole[];
 }
 
 /**
@@ -219,6 +222,10 @@ export function AssembleParts(
 
       // Earlier parts give up the claimed volume plus the hairline gap
       for (const part of parts) {
+        if (claim.skipRoles?.includes(part.role)) {
+          continue;
+        }
+
         const remaining = scope.Track(part.solid.subtract(clearance));
 
         // Evaluate every part but the body at once. Left lazy, manifold

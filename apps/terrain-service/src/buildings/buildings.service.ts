@@ -2,7 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   BuildingLayerPath,
   CreateRpcError,
+  IsErrnoCode,
   IsRouteFileRef,
+  landmarkModelPathPattern,
   ManifoldService,
   ProjectRouteMm,
   ReadStoredRoute,
@@ -20,6 +22,7 @@ import {
   type BuildingLayerArea,
   type BuildingLayerRef,
   type BuildingMode,
+  type LandmarkModelRef,
   type RouteFileRef,
   type StoredOsmData,
 } from '@app/contracts';
@@ -32,6 +35,11 @@ import {
   type CityBlockLayerKey,
   type LandmarkLayerKey,
 } from './building-layer.js';
+import {
+  ModelsInOutline,
+  WithoutReplacedBuildings,
+  type LandmarkModelInput,
+} from './landmark-models.js';
 import { WikidataIdsToAsk } from './landmark-score.js';
 import {
   OverpassClientService,
@@ -41,6 +49,11 @@ import { BuildOverpassQuery } from './overpass-query.js';
 import { WikidataClientService } from './wikidata-client.service.js';
 
 const maxSizeMeters = 200_000;
+const maxLandmarkModelRefs = 1000;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const osmIdPattern = /^(way|relation)\/[1-9][0-9]{0,15}$/;
+const qidPattern = /^Q[1-9][0-9]{0,11}$/;
 
 /**
  * True for a finite number inside [min, max].
@@ -55,8 +68,9 @@ function InRange(value: unknown, min: number, max: number): value is number {
 }
 
 /**
- * A validated buildings request: the area, the mode, and what the buildings
- * avoid (the route file and width; the roads toggle for landmarks).
+ * A validated buildings request: the area, the mode, what the buildings
+ * avoid (the route file and width; the roads toggle for landmarks) and the
+ * landmark models near the area.
  */
 export interface BuildingsRequest {
   area: BuildingLayerArea;
@@ -64,6 +78,47 @@ export interface BuildingsRequest {
   withRoads: boolean;
   route: RouteFileRef;
   routeWidthMm: number;
+  landmarkModels: LandmarkModelRef[];
+}
+
+/**
+ * A clean copy of a landmark model ref, or null when a field is invalid.
+ */
+function ToLandmarkModelRef(value: unknown): LandmarkModelRef | null {
+  const ref = value as Partial<Record<keyof LandmarkModelRef, unknown>>;
+  const point = ref?.point;
+  const valid =
+    typeof ref === 'object' &&
+    ref !== null &&
+    typeof ref.id === 'string' &&
+    uuidPattern.test(ref.id) &&
+    typeof ref.osmId === 'string' &&
+    osmIdPattern.test(ref.osmId) &&
+    (ref.wikidata === null ||
+      (typeof ref.wikidata === 'string' && qidPattern.test(ref.wikidata))) &&
+    Array.isArray(point) &&
+    point.length === 2 &&
+    InRange(point[0], -180, 180) &&
+    InRange(point[1], -85, 85) &&
+    InRange(ref.rotationDeg, 0, 359) &&
+    Number.isInteger(ref.rotationDeg) &&
+    typeof ref.storedPath === 'string' &&
+    landmarkModelPathPattern.test(ref.storedPath) &&
+    typeof ref.createdAt === 'string';
+
+  if (!valid) {
+    return null;
+  }
+
+  return {
+    id: ref.id as string,
+    osmId: ref.osmId as string,
+    wikidata: ref.wikidata as string | null,
+    point: [point[0] as number, point[1] as number],
+    rotationDeg: ref.rotationDeg as number,
+    storedPath: ref.storedPath as string,
+    createdAt: ref.createdAt as string,
+  };
 }
 
 /**
@@ -111,7 +166,15 @@ export function ValidateBuildingsPayload(
       projectSettingLimits.maxRouteWidthMm,
     );
 
-  if (!valid) {
+  const models = Array.isArray(payload.landmarkModels)
+    ? payload.landmarkModels.map(ToLandmarkModelRef)
+    : [null];
+
+  if (
+    !valid ||
+    models.length > maxLandmarkModelRefs ||
+    models.some((ref) => ref === null)
+  ) {
     throw CreateRpcError(
       apiErrorCodes.invalidPayload,
       'Invalid buildings payload',
@@ -124,14 +187,18 @@ export function ValidateBuildingsPayload(
     withRoads: payload.withRoads,
     route: { path: payload.route.path, pointCount: payload.route.pointCount },
     routeWidthMm: payload.routeWidthMm,
+    landmarkModels: models as LandmarkModelRef[],
   };
 }
 
 /**
- * A layer to build, without its id yet, and the mode inputs of its id.
+ * A layer to build, without its id yet (and without the STL bytes of its
+ * landmark models, read only when it is built), and the mode inputs of its
+ * id.
  */
-type LayerRequest = Omit<BuildingLayerInput, 'layerId'> & {
+type LayerRequest = Omit<BuildingLayerInput, 'layerId' | 'landmarkModels'> & {
   modeKey: LandmarkLayerKey | CityBlockLayerKey | null;
+  landmarkModels: LandmarkModelRef[];
 };
 
 /**
@@ -174,13 +241,16 @@ export class BuildingsService {
         landmarks: null,
         cityBlocks: null,
         modeKey: null,
+        landmarkModels: [],
       });
     }
 
-    let osm: StoredOsmData;
+    let fetched: StoredOsmData;
 
     try {
-      osm = await this.overpassClientService.GetOsm(BuildOverpassQuery(area));
+      fetched = await this.overpassClientService.GetOsm(
+        BuildOverpassQuery(area),
+      );
     } catch (error) {
       if (error instanceof OverpassUnavailableError) {
         throw CreateRpcError(
@@ -193,6 +263,9 @@ export class BuildingsService {
       throw error;
     }
 
+    // The buildings the landmark models replace are left out of both modes
+    const landmarkModels = ModelsInOutline(request.landmarkModels, area);
+    const osm = WithoutReplacedBuildings(fetched, landmarkModels);
     const coordinates = await ReadStoredRoute(
       this.storageService,
       request.route,
@@ -220,6 +293,7 @@ export class BuildingsService {
           routePointCount: request.route.pointCount,
           routeWidthMm: request.routeWidthMm,
         },
+        landmarkModels,
       });
     }
 
@@ -254,6 +328,7 @@ export class BuildingsService {
         fame: fameSource,
         sitelinks: [...fame.counts].sort((a, b) => a[0].localeCompare(b[0])),
       },
+      landmarkModels,
     });
   }
 
@@ -268,6 +343,7 @@ export class BuildingsService {
       layer.osm,
       layer.skippedReason,
       layer.modeKey,
+      layer.landmarkModels,
     );
     const existing = this.inFlight.get(layerId);
 
@@ -307,6 +383,7 @@ export class BuildingsService {
       skippedReason: request.skippedReason,
       landmarks: request.landmarks,
       cityBlocks: request.cityBlocks,
+      landmarkModels: await this.ReadLandmarkModels(request.landmarkModels),
     });
     const landmarks =
       layer.meta.landmarkCount === null
@@ -315,10 +392,37 @@ export class BuildingsService {
 
     await this.storageService.WriteFile(path, JSON.stringify(layer));
     this.logger.log(
-      `Buildings ${layerId} (${layer.meta.mode}): kept ${layer.meta.keptCount}${landmarks}, small ${layer.meta.droppedSmallCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
+      `Buildings ${layerId} (${layer.meta.mode}): kept ${layer.meta.keptCount}${landmarks}, ${layer.meta.modelCount} models, small ${layer.meta.droppedSmallCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
     );
 
     return this.ToRef(layer, path, false);
+  }
+
+  /**
+   * The STL bytes of the landmark models. A missing file (the model was
+   * deleted meanwhile) is skipped with a warning.
+   */
+  private async ReadLandmarkModels(
+    refs: readonly LandmarkModelRef[],
+  ): Promise<LandmarkModelInput[]> {
+    const inputs: LandmarkModelInput[] = [];
+
+    for (const ref of refs) {
+      try {
+        inputs.push({
+          ref,
+          bytes: await this.storageService.ReadFile(ref.storedPath),
+        });
+      } catch (error) {
+        if (!IsErrnoCode(error, 'ENOENT')) {
+          throw error;
+        }
+
+        this.logger.warn(`Landmark model file ${ref.storedPath} is missing`);
+      }
+    }
+
+    return inputs;
   }
 
   /**

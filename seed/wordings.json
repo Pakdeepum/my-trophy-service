@@ -123,6 +123,7 @@
   },
   "buildings.landmarkCount": { "th": "แลนด์มาร์ก", "en": "Landmarks" },
   "buildings.blockCount": { "th": "บล็อก", "en": "Blocks" },
+  "buildings.modelCount": { "th": "โมเดลแลนด์มาร์ก", "en": "Landmark models" },
   "buildings.towerCount": { "th": "ตึกสูงบนบล็อก", "en": "Towers on blocks" },
   "buildings.fameTagsOnly": {
     "th": "เรียก Wikidata ไม่ได้ จึงจัดอันดับแลนด์มาร์กจาก tag ของ OpenStreetMap แทน",
@@ -244,6 +245,10 @@
   "part.urban": { "th": "เมือง", "en": "Urban" },
   "part.snow": { "th": "หิมะและน้ำแข็ง", "en": "Snow and ice" },
   "part.roads": { "th": "ถนน", "en": "Roads" },
+  "generate.landmarkModelCount": {
+    "th": "โมเดลแลนด์มาร์ก",
+    "en": "Landmark models"
+  },
   "generate.roadCount": {
     "th": "จำนวนช่วงถนนบนโมเดล",
     "en": "Road pieces on the model"

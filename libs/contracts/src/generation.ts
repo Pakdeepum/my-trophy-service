@@ -178,6 +178,44 @@ export const cityBlockLimits = {
 } as const;
 
 /**
+ * Landmark models (user-uploaded STL) on the print, mm:
+ * - `baseMm`: the longest side of the model's XY box per frame size. The
+ *   model scales the same on every axis, so its height follows its own
+ *   proportions; a model taller than `maxHeightMm` is scaled down as a whole.
+ * - `thickenMm` / `layerMm`: the model is sliced every `layerMm` (one print
+ *   layer); parts of a slice narrower than `thickenMm` are grown to it and
+ *   added back as thin layer prisms.
+ * - `simplifyMm`: mesh simplify tolerance at print scale.
+ * - `footprintSimplifyMm` / `columnGrowMm`: the footprint in the layer is
+ *   simplified by this much; the printed solid is kept inside the footprint
+ *   grown by `columnGrowMm`, so it is cut where the footprint was cut.
+ * - `routeClearanceMm`: models stay this far from the route footprint;
+ *   `spacingMm`: and from each other; `buildingClearanceMm`: other
+ *   buildings stay this far from a model.
+ * - `nudgeRings` (times the model's longest side) and `nudgeDirections`:
+ *   moves tried around the point when the model hits the route, the frame
+ *   edge or an older model; `collisionAreaMm2`: a smaller overlap does not
+ *   count.
+ * - `maxPerLayer`: models per building layer, oldest first.
+ */
+export const landmarkModelLimits = {
+  baseMm: { 100: 8, 150: 10, 200: 12 },
+  maxHeightMm: 20,
+  thickenMm: 0.8,
+  layerMm: 0.2,
+  simplifyMm: 0.01,
+  footprintSimplifyMm: 0.01,
+  columnGrowMm: 0.02,
+  routeClearanceMm: 0.4,
+  spacingMm: 0.4,
+  buildingClearanceMm: 0.4,
+  nudgeRings: [0.25, 0.5, 0.75, 1],
+  nudgeDirections: [8, 16, 16, 16],
+  collisionAreaMm2: 0.01,
+  maxPerLayer: 20,
+} as const;
+
+/**
  * Roles of model parts: the body (the `terrain` type), the route, the
  * buildings, or one other terrain type.
  */

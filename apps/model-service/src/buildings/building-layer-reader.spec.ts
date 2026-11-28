@@ -12,8 +12,45 @@ import type {
 import {
   IsBuildingLayerRef,
   ProjectBuildingsMm,
+  ProjectLandmarkModelsMm,
   ReadBuildingLayer,
 } from './building-layer-reader.js';
+
+const modelId = '00000000-0000-4000-8000-000000000001';
+
+/**
+ * A layer with one block and one landmark model in two pieces.
+ */
+function LayerWithModel(): BuildingLayer {
+  const layer = Layer();
+  const model = {
+    id: modelId,
+    storedPath: `landmark-models/${modelId}.stl`,
+    scale: 0.1,
+    rotationDeg: 30,
+    center: LocalMetersToLonLat([-100, 0], origin),
+    heightMm: 6,
+  };
+
+  for (const x of [-120, -80]) {
+    layer.features.push({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [Square(x, 0)] },
+      properties: {
+        osmId: 'way/9',
+        heightM: 120,
+        heightSource: 'model',
+        kind: 'model',
+        model,
+      },
+    });
+  }
+
+  layer.meta.keptCount = 3;
+  layer.meta.modelCount = 1;
+
+  return layer;
+}
 
 const area: ProjectArea = {
   centerLat: 18.7895,
@@ -68,7 +105,7 @@ function Layer(): BuildingLayer {
       },
     ],
     meta: {
-      version: 3,
+      version: 4,
       layerId,
       mode: 'cityBlocks',
       fetchedAt: '2026-11-27T00:00:00.000Z',
@@ -89,6 +126,7 @@ function Layer(): BuildingLayer {
       landmarkCount: null,
       blockCount: 1,
       towerCount: 0,
+      modelCount: 0,
       attribution: 'Building data © OpenStreetMap contributors (ODbL)',
     },
   };
@@ -231,6 +269,43 @@ describe('ReadBuildingLayer', () => {
     await expect(
       ReadBuildingLayer(Storage(layer), { ...ref, path: '../x' }, Settings()),
     ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+  });
+});
+
+describe('Landmark model features', () => {
+  it('reads model features and rejects bad print facts', async () => {
+    const layer = LayerWithModel();
+
+    await expect(
+      ReadBuildingLayer(Storage(layer), { ...ref, count: 3 }, Settings()),
+    ).resolves.toHaveLength(3);
+
+    const model = layer.features[1].properties.model;
+
+    if (model) {
+      model.storedPath = 'gpx/x.gpx';
+    }
+
+    await expect(
+      ReadBuildingLayer(Storage(layer), { ...ref, count: 3 }, Settings()),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
+  });
+
+  it('keeps models out of the buildings and groups their pieces', () => {
+    const layer = LayerWithModel();
+    const buildings = ProjectBuildingsMm(layer.features, area, 0.05);
+    const models = ProjectLandmarkModelsMm(layer.features, area, 0.05);
+
+    expect(buildings).toHaveLength(1);
+    expect(models).toHaveLength(1);
+    expect(models[0]).toMatchObject({
+      id: modelId,
+      storedPath: `landmark-models/${modelId}.stl`,
+      rotationDeg: 30,
+    });
+    expect(models[0].pieces).toHaveLength(2);
+    expect(models[0].centerMm[0]).toBeCloseTo(-5, 6);
+    expect(models[0].centerMm[1]).toBeCloseTo(0, 6);
   });
 });
 

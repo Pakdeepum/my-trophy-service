@@ -7,15 +7,17 @@ import type {
   WaterwayClass,
 } from './domain.js';
 import type { Bbox, LonLat, PolygonGeometry } from './geo.types.js';
+import type { LandmarkModelRef } from './landmark-model.types.js';
 import type { RouteFileRef } from './project.types.js';
 import type { OsmRoad } from './road.types.js';
 import type { OsmWaterArea, OsmWaterway } from './waterway.types.js';
 
 /**
  * Where a building height came from: the OSM `height` tag, `building:levels`
- * times the level height, or the default height.
+ * times the level height, the default height, or an uploaded landmark model
+ * (its own proportions).
  */
-export type BuildingHeightSource = 'height' | 'levels' | 'default';
+export type BuildingHeightSource = 'height' | 'levels' | 'default' | 'model';
 
 /**
  * Why a building layer is empty without asking OSM.
@@ -23,10 +25,25 @@ export type BuildingHeightSource = 'height' | 'levels' | 'default';
 export type BuildingSkipReason = 'areaTooLarge';
 
 /**
- * What a building feature is: a placed landmark (landmarks mode), or a
- * block of merged buildings and a tower standing on it (city blocks mode).
+ * What a building feature is: a placed landmark (landmarks mode), a block
+ * of merged buildings and a tower standing on it (city blocks mode), or the
+ * footprint of an uploaded landmark model (both modes).
  */
-export type BuildingKind = 'landmark' | 'block' | 'tower';
+export type BuildingKind = 'landmark' | 'block' | 'tower' | 'model';
+
+/**
+ * How a landmark model prints (on a `model` feature): the model id and its
+ * STL, the scale (mm per model unit), the rotation (clockwise degrees), the
+ * center it is placed on (after any nudge) and its printed height in mm.
+ */
+export interface LandmarkModelPlacement {
+  id: string;
+  storedPath: string;
+  scale: number;
+  rotationDeg: number;
+  center: LonLat;
+  heightMm: number;
+}
 
 /**
  * One printable building footprint (GeoJSON Polygon Feature).
@@ -35,7 +52,10 @@ export type BuildingKind = 'landmark' | 'block' | 'tower';
  * several features with the same id. A block or tower takes the id, height
  * and height source of the member that gives its median height. `name` and
  * `wikidata` are set on landmarks when known (their own or inherited from
- * the place around them).
+ * the place around them). A `model` feature is the footprint of a landmark
+ * model (its outline seen from above, cut where it gives way); `osmId` is
+ * the building it replaces, `model` tells how it prints, and a cut model
+ * gives several features with the same model id.
  */
 export interface BuildingFeature {
   type: 'Feature';
@@ -47,6 +67,7 @@ export interface BuildingFeature {
     kind: BuildingKind;
     name?: string;
     wikidata?: string;
+    model?: LandmarkModelPlacement;
   };
 }
 
@@ -83,9 +104,10 @@ export interface BuildingLayerArea {
  *   can give several features).
  * - City blocks only (null in landmarks mode): `blockCount` and
  *   `towerCount`.
+ * - `modelCount`: landmark models placed (both modes).
  */
 export interface BuildingLayerMeta {
-  version: 3;
+  version: 4;
   layerId: string;
   mode: BuildingMode;
   fetchedAt: string | null;
@@ -100,6 +122,7 @@ export interface BuildingLayerMeta {
   landmarkCount: number | null;
   blockCount: number | null;
   towerCount: number | null;
+  modelCount: number;
   attribution: string;
 }
 
@@ -118,13 +141,16 @@ export interface BuildingLayer {
  * TCP payload of `terrainPatterns.buildBuildings`: the area, the building
  * mode, and what the buildings must avoid: the route (its file and printed
  * width) in both modes, and the roads while `withRoads` (landmarks only;
- * city blocks are always split by the roads).
+ * city blocks are always split by the roads). `landmarkModels` are the
+ * uploaded models near the area (those inside the outline print in place of
+ * their building).
  */
 export interface BuildBuildingsPayload extends BuildingLayerArea {
   mode: BuildingMode;
   withRoads: boolean;
   route: RouteFileRef;
   routeWidthMm: number;
+  landmarkModels: LandmarkModelRef[];
 }
 
 /**

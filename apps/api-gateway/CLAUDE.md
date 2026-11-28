@@ -65,7 +65,7 @@ The following endpoints exist; the rest come in later phases:
 ## Implemented (D5, building modes)
 
 - PATCH accepts `buildings.mode` (`landmarks` or `cityBlocks`, `IsIn(buildingModes)`).
-- `BuildingsGatewayService.RequestLayer` (map and generation) exports the route file first (`project.exportRoute`, written once per upload), then calls `terrain.buildBuildings` with the area, `mode`, `withRoads` (the roads toggle), `route` and `routeWidthMm`. Both calls share the timeout.
+- `BuildingsGatewayService.RequestLayer` (map and generation) exports the route file first (`project.exportRoute`, written once per upload), then calls `terrain.buildBuildings` with the area, `mode`, `withRoads` (the roads toggle), `route`, `routeWidthMm` and `landmarkModels` (from the project view, D7.2). Both calls share the timeout.
 
 ## Implemented (generation checklist)
 

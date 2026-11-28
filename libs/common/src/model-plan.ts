@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   generationLimits,
+  type LandmarkModelRef,
   type ProjectArea,
   type ProjectBuildingSettings,
   type ProjectColors,
@@ -35,8 +36,10 @@ import { PrintSlots } from './print-colors.js';
  * 17: building modes (landmarks, city blocks), building layer v2.
  * 18: city blocks (merged buildings, towers, terraced roofs), building
  *     layer v3.
+ * 19: landmark models (uploaded STL) in place of their building, building
+ *     layer v4.
  */
-export const modelPipelineVersion = 18;
+export const modelPipelineVersion = 19;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
@@ -74,6 +77,8 @@ export function PlanGridResolution(input: {
  * The base filament and the color limit do not (they do not change the
  * print). The building and road filaments count only while those are on,
  * and the building mode only while buildings are on.
+ * The landmark models near the area count while buildings are on (their
+ * print fields, so a rename does not count).
  * The OSM data itself is not part of the hash.
  */
 export function ComputeModelConfigHash(project: {
@@ -85,9 +90,23 @@ export function ComputeModelConfigHash(project: {
   roads: ProjectRoadSettings;
   colors: ProjectColors;
   palette: SlotPalette;
+  landmarkModels?: readonly LandmarkModelRef[];
 }): string {
   const { area, frame, terrain, route, buildings, roads, colors, palette } =
     project;
+  const landmarkModels = buildings.enabled
+    ? (project.landmarkModels ?? [])
+        .map((ref) => [
+          ref.id,
+          ref.storedPath,
+          ref.osmId,
+          ref.wikidata,
+          ref.point,
+          ref.rotationDeg,
+          ref.createdAt,
+        ])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+    : [];
 
   // Fixed key order so the hash does not depend on how the record was built
   const canonical = JSON.stringify({
@@ -111,6 +130,7 @@ export function ComputeModelConfigHash(project: {
       palette[slot].hex.toLowerCase(),
       FilamentLabel(palette[slot]),
     ]),
+    landmarkModels,
   });
 
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16);

@@ -20,6 +20,33 @@ function OrderOf(role: ModelPartRole): number {
 }
 
 /**
+ * Compose parts that share a role into one (the landmark models are a
+ * second `buildings` claim). The parts are disjoint, so their solids are
+ * composed. The first part of a role keeps its place; a composed solid is
+ * new and tracked by `scope`.
+ */
+export function CombineSameRole<
+  T extends { role: ModelPartRole; solid: Manifold },
+>(wasm: ManifoldToplevel, scope: WasmScope, parts: T[]): T[] {
+  const byRole = new Map<ModelPartRole, T[]>();
+
+  for (const part of parts) {
+    byRole.set(part.role, [...(byRole.get(part.role) ?? []), part]);
+  }
+
+  return [...byRole.values()].map((group) =>
+    group.length === 1
+      ? group[0]
+      : {
+          ...group[0],
+          solid: scope.Track(
+            wasm.Manifold.compose(group.map((part) => part.solid)),
+          ),
+        },
+  );
+}
+
+/**
  * Merge parts printed with the same filament into one part (one 3MF object,
  * one STL). The parts are disjoint, so their solids are composed, not
  * unioned. Parts come out in `modelPartOrder`; a merged part takes the first

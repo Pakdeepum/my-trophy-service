@@ -12,6 +12,7 @@ import {
   ManifoldService,
   WasmScope,
   BuildRouteFootprint,
+  IsErrnoCode,
   IsRouteFileRef,
   PathLengthMm,
   ProjectRouteMm,
@@ -29,6 +30,7 @@ import {
   generationLimits,
   hexColorPattern,
   landCoverGeometry,
+  landmarkModelLimits,
   modelBaseRole,
   projectSettingLimits,
   routeGeometry,
@@ -45,9 +47,14 @@ import type { CrossSection, Manifold } from 'manifold-3d';
 import {
   IsBuildingLayerRef,
   ProjectBuildingsMm,
+  ProjectLandmarkModelsMm,
   ReadBuildingLayer,
 } from '../buildings/building-layer-reader.js';
 import { BuildBuildingsCutter } from '../buildings/building-solids.js';
+import {
+  BuildLandmarkModelsCutter,
+  type LandmarkModelSource,
+} from '../buildings/landmark-model-solids.js';
 import { BuildBaseLayout } from '../base/base-layout.js';
 import { BaseMeshCache, type BaseBuild } from '../base/base-solid.js';
 import { CheckMagnetRoof, CutMagnetHoles } from '../base/magnet-holes.js';
@@ -96,7 +103,10 @@ import {
   RebuildFromMesh,
   type PartClaim,
 } from '../parts/part-assembler.js';
-import { MergePartsByFilament } from '../parts/part-merge.js';
+import {
+  CombineSameRole,
+  MergePartsByFilament,
+} from '../parts/part-merge.js';
 import {
   BuildBridgeFootprint,
   BuildRoadFootprint,
@@ -306,6 +316,11 @@ export class ModelGeneratorService {
       project.area,
       scaleMmPerMeter,
     );
+    const landmarkModelsMm = ProjectLandmarkModelsMm(
+      buildingFeatures,
+      project.area,
+      scaleMmPerMeter,
+    );
     const roadsMm = ProjectRoadsMm(roadFeatures, project.area, scaleMmPerMeter);
     const waterwaysMm = ProjectWaterwaysMm(
       waterwayLayer.features,
@@ -318,12 +333,20 @@ export class ModelGeneratorService {
       scaleMmPerMeter,
     );
 
+    const landmarkSources: LandmarkModelSource[] = await Promise.all(
+      landmarkModelsMm.map(async (model) => ({
+        model,
+        bytes: await this.ReadLandmarkModel(model.storedPath),
+      })),
+    );
+
     timer.Mark('project');
 
     const wasm = this.manifoldService.GetToplevel();
     const scope = new WasmScope();
     let builtParts: BuiltPart[];
     let buildingCount = 0;
+    let landmarkModelCount = 0;
 
     try {
       const body = scope.Track(
@@ -340,6 +363,61 @@ export class ModelGeneratorService {
       );
 
       timer.Mark('routeFootprint');
+
+      // Landmark models win over roads, water and buildings (not the route)
+      const landmarkModels = BuildLandmarkModelsCutter(
+        wasm,
+        landmarkSources,
+        sampler,
+        { sizeMm, cellMm },
+      );
+
+      if (landmarkModels) {
+        scope.Track(landmarkModels.cutter);
+        scope.Track(landmarkModels.clearance);
+        scope.Track(landmarkModels.footprint);
+        landmarkModelCount = landmarkModels.count;
+      }
+
+      /**
+       * A region without the landmark model footprints (the region is freed).
+       */
+      const GiveWayToModels = (
+        region: CrossSection | null,
+      ): CrossSection | null => {
+        if (!region || !landmarkModels) {
+          return region;
+        }
+
+        const cut = region.subtract(landmarkModels.footprint);
+
+        region.delete();
+
+        return cut;
+      };
+
+      // The level strips are cleaned against the models like the route. The
+      // strips are cut back from this shrunk by `routeInsetMm`, so the model
+      // footprint is grown first: water and roads then stay a hairline gap
+      // outside the model column (footprint + `columnGrowMm`), and the
+      // models need not cut them again
+      const modelCore = landmarkModels
+        ? scope.Track(
+            landmarkModels.footprint.offset(
+              landCoverGeometry.routeInsetMm +
+                landmarkModelLimits.columnGrowMm +
+                2 * generationLimits.partGapMm,
+              'Miter',
+              2,
+            ),
+          )
+        : null;
+      const levelRoute =
+        footprint && modelCore
+          ? scope.Track(footprint.add(modelCore))
+          : (footprint ?? modelCore);
+
+      timer.Mark('landmarkModels');
 
       const claims: PartClaim[] = [];
       const membersByRole = new Map<ModelPartRole, ModelPartRole[]>([
@@ -394,17 +472,19 @@ export class ModelGeneratorService {
       const levels = CleanLevelStrips(
         wasm,
         {
-          water: waterInput ? scope.Release(waterInput) : null,
-          roads:
+          water: GiveWayToModels(waterInput ? scope.Release(waterInput) : null),
+          roads: GiveWayToModels(
             roadsMm.length > 0
               ? BuildRoadFootprint(wasm, roadsMm, outlineMm)
               : null,
-          bridges:
+          ),
+          bridges: GiveWayToModels(
             roadsMm.length > 0
               ? BuildBridgeFootprint(wasm, roadsMm, outlineMm)
               : null,
+          ),
         },
-        footprint,
+        levelRoute,
         outlineMm,
       );
       const waterRegion = levels.water ? scope.Track(levels.water) : null;
@@ -545,6 +625,19 @@ export class ModelGeneratorService {
 
       timer.Mark('waterRoadCaps');
 
+      // After water and roads (the models win over them), before the route.
+      // Water, roads and buildings were already cut back in 2D (above, and
+      // in the building layer), so only the body and the color caps give up
+      // volume to the models
+      if (landmarkModels) {
+        claims.push({
+          role: 'buildings',
+          cutter: landmarkModels.cutter,
+          clearance: landmarkModels.clearance,
+          skipRoles: ['water', 'roads', 'buildings'],
+        });
+      }
+
       if (capFloor) {
         scope.Free(capFloor);
       }
@@ -604,11 +697,12 @@ export class ModelGeneratorService {
 
       timer.Mark('holesAndChecks');
 
-      // Checked one by one first: a merged body has more than one shell
+      // Checked one by one first: a merged body has more than one shell.
+      // The landmark models join the buildings part first.
       const merged = MergePartsByFilament(
         wasm,
         scope,
-        assembled.map((part) => ({
+        CombineSameRole(wasm, scope, assembled).map((part) => ({
           role: part.role,
           members: membersByRole.get(part.role) ?? [part.role],
           solid: part.solid,
@@ -707,7 +801,7 @@ export class ModelGeneratorService {
     // Where the time and memory went, and the triangles of each part
     this.logger.log(`Model ${modelId} steps: ${timer.Summary()}`);
     this.logger.log(
-      `Model ${modelId} part triangles: ${parts.map((part) => `${part.role} ${part.triangleCount}`).join(', ')}; ${buildingCount} buildings`,
+      `Model ${modelId} part triangles: ${parts.map((part) => `${part.role} ${part.triangleCount}`).join(', ')}; ${buildingCount} buildings, ${landmarkModelCount} landmark models`,
     );
 
     return {
@@ -731,7 +825,10 @@ export class ModelGeneratorService {
         routeLengthMm: hasRoute ? Round(PathLengthMm(routeMm), 1) : 0,
         routePointCount: routeMm.length,
         ...(buildingsEnabled
-          ? { buildingCount: hasBuildings ? buildingCount : 0 }
+          ? {
+              buildingCount: hasBuildings ? buildingCount : 0,
+              landmarkModelCount: hasBuildings ? landmarkModelCount : 0,
+            }
           : {}),
         ...(roadsEnabled
           ? {
@@ -781,6 +878,25 @@ export class ModelGeneratorService {
     );
 
     return { labels, grouping };
+  }
+
+  /**
+   * The STL bytes of a landmark model of the layer. A missing file (the
+   * model was deleted after the layer was built) is MODEL_FAILED.
+   */
+  private async ReadLandmarkModel(storedPath: string): Promise<Uint8Array> {
+    try {
+      return await this.storageService.ReadFile(storedPath);
+    } catch (error) {
+      if (IsErrnoCode(error, 'ENOENT')) {
+        throw CreateRpcError(
+          apiErrorCodes.modelFailed,
+          `Landmark model file ${storedPath} is missing`,
+        );
+      }
+
+      throw error;
+    }
   }
 
   /**

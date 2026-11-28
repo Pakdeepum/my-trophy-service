@@ -14,9 +14,12 @@ import {
   apiErrorCodes,
   colorSlots,
   gpxUpload,
+  type Bbox,
   type CreateProjectPayload,
   type Filament,
   type GpxFileRecord,
+  type LandmarkModelRecord,
+  type LandmarkModelRef,
   type ProjectIdPayload,
   type ProjectRecord,
   type ProjectView,
@@ -69,15 +72,49 @@ function PaletteOf(
 }
 
 /**
+ * The landmark models whose point lies in a bbox, oldest first, as refs
+ * (the print fields only).
+ */
+function LandmarkModelRefsIn(
+  records: readonly LandmarkModelRecord[],
+  bbox: Bbox,
+): LandmarkModelRef[] {
+  const [minLon, minLat, maxLon, maxLat] = bbox;
+
+  return records
+    .filter(
+      ({ point: [lon, lat] }) =>
+        lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat,
+    )
+    .sort(
+      (a, b) =>
+        a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+    )
+    .map((record) => ({
+      id: record.id,
+      osmId: record.osmId,
+      wikidata: record.wikidata,
+      point: record.point,
+      rotationDeg: record.rotationDeg,
+      storedPath: record.file.storedPath,
+      createdAt: record.createdAt,
+    }));
+}
+
+/**
  * Join a project with its GPX file record into the view sent to the frontend,
- * with the palette and the config hash a model of these settings gets.
+ * with the palette, the landmark models in its outline's bbox and the
+ * config hash a model of these settings gets.
  */
 function ToProjectView(
   project: ProjectRecord,
   gpxFile: GpxFileRecord,
   catalog: ReadonlyMap<string, Filament>,
+  landmarkModels: readonly LandmarkModelRecord[],
 ): ProjectView {
   const palette = PaletteOf(project, catalog);
+  const frameOutline = BuildFrameOutlineFeature(project);
+  const refs = LandmarkModelRefsIn(landmarkModels, frameOutline.bbox);
 
   return {
     ...project,
@@ -88,9 +125,14 @@ function ToProjectView(
       bbox: gpxFile.bbox,
       source: gpxFile.source,
     },
-    frameOutline: BuildFrameOutlineFeature(project),
+    frameOutline,
     palette,
-    configHash: ComputeModelConfigHash({ ...project, palette }),
+    configHash: ComputeModelConfigHash({
+      ...project,
+      palette,
+      landmarkModels: refs,
+    }),
+    landmarkModels: refs,
   };
 }
 
@@ -108,6 +150,8 @@ export class ProjectsService {
     private readonly gpxFileRepository: Repository<GpxFileRecord>,
     private readonly storageService: StorageService,
     private readonly filamentsService: FilamentsService,
+    @Inject(repositoryTokens.landmarkModel)
+    private readonly landmarkModelRepository: Repository<LandmarkModelRecord>,
   ) {}
 
   /**
@@ -159,17 +203,23 @@ export class ProjectsService {
       throw error;
     }
 
-    return ToProjectView(project, gpxFile, await this.filamentsService.Catalog());
+    return ToProjectView(
+      project,
+      gpxFile,
+      await this.filamentsService.Catalog(),
+      await this.landmarkModelRepository.FindAll(),
+    );
   }
 
   /**
    * All projects, newest first, with their route summaries.
    */
   async FindAll(): Promise<ProjectView[]> {
-    const [projects, gpxFiles, catalog] = await Promise.all([
+    const [projects, gpxFiles, catalog, landmarkModels] = await Promise.all([
       this.projectRepository.FindAll(),
       this.gpxFileRepository.FindAll(),
       this.filamentsService.Catalog(),
+      this.landmarkModelRepository.FindAll(),
     ]);
     const gpxFileById = new Map(gpxFiles.map((file) => [file.id, file]));
     const views: ProjectView[] = [];
@@ -183,7 +233,12 @@ export class ProjectsService {
       }
 
       views.push(
-        ToProjectView(WithProjectDefaults(project, catalog), gpxFile, catalog),
+        ToProjectView(
+          WithProjectDefaults(project, catalog),
+          gpxFile,
+          catalog,
+          landmarkModels,
+        ),
       );
     }
 
@@ -196,7 +251,12 @@ export class ProjectsService {
   async FindById(payload: ProjectIdPayload): Promise<ProjectView> {
     const { project, gpxFile, catalog } = await this.LoadProject(payload);
 
-    return ToProjectView(project, gpxFile, catalog);
+    return ToProjectView(
+      project,
+      gpxFile,
+      catalog,
+      await this.landmarkModelRepository.FindAll(),
+    );
   }
 
   /**
@@ -252,6 +312,7 @@ export class ProjectsService {
         WithProjectDefaults(saved, catalog),
         gpxFile,
         catalog,
+        await this.landmarkModelRepository.FindAll(),
       );
     });
   }

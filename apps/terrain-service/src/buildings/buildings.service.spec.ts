@@ -30,6 +30,7 @@ const payload: BuildBuildingsPayload = {
   withRoads: false,
   route: { path: routePath, pointCount: 2 },
   routeWidthMm: 1.2,
+  landmarkModels: [],
 };
 const center: LonLat = [payload.centerLon, payload.centerLat];
 
@@ -144,9 +145,10 @@ describe('BuildingsService', () => {
     expect(ref).toMatchObject({ count: 1, cached: false, skippedReason: null });
     expect(ref.path).toMatch(/^buildings\/layers\/[0-9a-f]{32}\.geojson$/);
     expect(layer.meta).toMatchObject({
-      version: 3,
+      version: 4,
       mode: 'cityBlocks',
       routeWidthMm: 1.2,
+      modelCount: 0,
       blockCount: 1,
       towerCount: 0,
       landmarkCount: null,
@@ -301,5 +303,63 @@ describe('BuildingsService', () => {
     await expect(
       service.BuildBuildings({ ...payload, sizeMm: 50 as never }),
     ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+    await expect(
+      service.BuildBuildings({
+        ...payload,
+        landmarkModels: [{ id: 'x' } as never],
+      }),
+    ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+  });
+
+  it('prints a landmark model in place of its building', async () => {
+    const storedPath =
+      'landmark-models/00000000-0000-4000-8000-000000000009.stl';
+    const box = manifoldService.GetToplevel().Manifold.cube([20, 20, 30]);
+    const mesh = box.getMesh();
+    const count = mesh.triVerts.length / 3;
+    const bytes = Buffer.alloc(84 + count * 50);
+
+    bytes.writeUInt32LE(count, 80);
+
+    for (let tri = 0; tri < count; tri++) {
+      for (let corner = 0; corner < 3; corner++) {
+        const vert = mesh.triVerts[tri * 3 + corner];
+
+        for (let axis = 0; axis < 3; axis++) {
+          bytes.writeFloatLE(
+            mesh.vertProperties[vert * mesh.numProp + axis],
+            84 + tri * 50 + 12 + corner * 12 + axis * 4,
+          );
+        }
+      }
+    }
+
+    box.delete();
+    await storageService.WriteFile(storedPath, bytes);
+    fetchMock.mockResolvedValueOnce(Answer(200));
+
+    const ref = await service.BuildBuildings({
+      ...payload,
+      landmarkModels: [
+        {
+          id: '00000000-0000-4000-8000-000000000009',
+          osmId: 'way/7',
+          wikidata: null,
+          point: center,
+          rotationDeg: 0,
+          storedPath,
+          createdAt: '2026-11-28T00:00:00.000Z',
+        },
+      ],
+    });
+    const layer = JSON.parse(
+      (await storageService.ReadFile(ref.path)).toString('utf8'),
+    ) as BuildingLayer;
+
+    expect(layer.meta.modelCount).toBe(1);
+    expect(layer.features.map((feature) => feature.properties.kind)).toEqual([
+      'model',
+    ]);
+    expect(layer.features[0].properties.osmId).toBe('way/7');
   });
 });

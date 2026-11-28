@@ -1,5 +1,4 @@
 import { type PlanePoint, LoadManifold } from '@app/common';
-import type { BuildingKind } from '@app/contracts';
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
 import type { BuildingMm } from './building-layer-reader.js';
@@ -34,7 +33,7 @@ function Rect(
 function Building(
   rings: PlanePoint[][],
   heightM: number,
-  kind: BuildingKind = 'landmark',
+  kind: BuildingMm['kind'] = 'landmark',
 ): BuildingMm {
   return { rings, heightM, kind };
 }

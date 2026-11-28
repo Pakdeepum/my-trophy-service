@@ -7,7 +7,8 @@ TCP microservice (port 4002). Builds the height grid and the land-cover class gr
 - `terrain.buildGrid { centerLat, centerLon, widthMeters, heightMeters, cellMeters, withLandCover }`
   - Returns `BuildGridResult`: `gridId`, `cols`, `rows`, `cellMeters`, `originX`, `originY`, `headerPath`, `heightPath`, `classPath`, `stats`, `cached`.
   - With `withLandCover`, the class grid is built (or reused) in parallel with the heights and `classPath` is `grids/<gridId>.lc1.u8`; otherwise `classPath` is null. The gateway always asks for it (water is always its own region).
-- `terrain.buildBuildings { centerLat, centerLon, sizeMeters, shape, sizeMm, mode, withRoads, route, routeWidthMm }`
+- `terrain.buildBuildings { centerLat, centerLon, sizeMeters, shape, sizeMm, mode, withRoads, route, routeWidthMm, landmarkModels }`
+  - `landmarkModels`: the landmark model refs near the area (from the project view; at most 1000, each checked). See "Landmark models (D7)".
   - `mode`: `cityBlocks` merges the buildings into blocks clear of the route, the roads (always) and the water; `landmarks` places the landmarks clear of the route, the roads (while `withRoads`) and the water (see below). Both read the route file.
   - Returns `BuildingLayerRef`: `layerId`, `path` (`buildings/layers/<layerId>.geojson`), `count`, `cached`, `skippedReason`.
   - Never returns the features over TCP. The gateway streams the file.
@@ -102,6 +103,15 @@ Code in `src/buildings/`:
   4. Finish: union, close, simplify 0.05 mm, clip, subtract the obstacles again, open 0.32 mm, keep printable pieces.
   5. Heights: `MembersByPiece` gives each block the members with an anchor point (centroid, or a vertex moved 1 % inward) inside it, so a building cut by a street belongs to both sides; a piece with none takes the members that hold one of its own anchor points. Lookups go through a 4 mm grid of boxes. The plinth is the area-weighted median member (`MedianMember`); members at least `TowerThresholdM` tall become towers (footprints enlarged like step 3, joined, opened, inside the block), each at the median of its tower members. A block with no member is dropped.
 - `BuildCityBlockFeatures`: largest first up to 5000 features / 60k vertices. A block or tower takes the `osmId`, height and height source of its median member. Meta: `blockCount`, `towerCount`, `routeWidthMm`.
+
+## Landmark models (D7)
+
+Code in `src/buildings/landmark-models.ts`:
+- `ModelsInOutline`: the refs whose point is inside the outline, oldest first (id breaks ties), at most 20. They are part of the layer id (id, file, osmId, QID, point, rotation, createdAt).
+- `WithoutReplacedBuildings` (before the mode, so before the landmark candidates and the Wikidata ids): drops the replaced building (osmId, else the building whose outer ring holds the point) and the fame places the model takes (same QID, areas that hold the point, nodes inside the replaced building).
+- `PlaceLandmarkModels` (inside `BuildBuildingLayer`, STL bytes read only when the layer is built; a missing file is skipped with a warning): footprint = `PrepareLandmarkSolid(...).footprint` at the point. Forbidden: the route + 0.4 mm, outside the outline, older models + 0.4 mm. Nudge rings ¼–1 × the longest side (away from the overlap first), else cut at the point. Pieces simplified 0.01 mm; crumbs under 0.001 mm² dropped. A file that is not a solid, or a model cut to nothing, counts in `droppedLimitCount`.
+- The placed footprints + 0.4 mm join the obstacles of both modes (`WithModelObstacle`), so landmarks and blocks give way.
+- Features first: `kind: 'model'`, `heightSource: 'model'`, `osmId` of the replaced building, the model's QID, `heightM` = printed height / mm per meter, and `model { id, storedPath, scale, rotationDeg, center, heightMm }`. Outside the feature and vertex caps. Layer v4 meta adds `modelCount`.
 
 ## Grid format (P2)
 

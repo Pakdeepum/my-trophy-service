@@ -13,16 +13,18 @@ import {
   buildingLimits,
   cityBlockLimits,
   landmarkLimits,
+  landmarkModelLimits,
   type BuildingFeature,
   type BuildingLayer,
   type BuildingLayerArea,
   type BuildingMode,
   type BuildingSkipReason,
   type LandmarkFameSource,
+  type LandmarkModelRef,
   type LonLat,
   type StoredOsmData,
 } from '@app/contracts';
-import type { ManifoldToplevel } from 'manifold-3d';
+import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
 import {
   BuildCityBlocks,
   type CityBlock,
@@ -38,6 +40,11 @@ import {
   RemoveDuplicatePoints,
   RingArea,
 } from './footprint-geometry.js';
+import {
+  PlaceLandmarkModels,
+  type LandmarkModelInput,
+  type PlacedLandmarkModel,
+} from './landmark-models.js';
 import { LandmarkPlacer } from './landmark-placement.js';
 import {
   AssignFame,
@@ -56,8 +63,10 @@ import { BuildBuildingObstacles } from './obstacles.js';
  * 2: building modes (landmarks, city blocks), `kind` on every feature.
  * 3: city blocks (merged and enlarged blocks with towers, clear of the
  *    route, roads and water).
+ * 4: landmark models (`model` features, `modelCount`), placed first; the
+ *    buildings they replace are left out and the others give way.
  */
-export const buildingLayerVersion = 3;
+export const buildingLayerVersion = 4;
 
 /**
  * Attribution stored in every layer (ODbL requires it wherever the data is shown).
@@ -97,7 +106,9 @@ export interface CityBlockContext {
 /**
  * Input of `BuildBuildingLayer`: the area, the mode, and the OSM data or why
  * there is none. With OSM data, `landmarks` is required in landmarks mode
- * and `cityBlocks` in city blocks mode.
+ * and `cityBlocks` in city blocks mode. `landmarkModels` are the models
+ * inside the outline with their STL bytes (`osm` already lacks the
+ * buildings they replace, `WithoutReplacedBuildings`).
  */
 export interface BuildingLayerInput {
   layerId: string;
@@ -107,6 +118,7 @@ export interface BuildingLayerInput {
   skippedReason: BuildingSkipReason | null;
   landmarks: LandmarkContext | null;
   cityBlocks: CityBlockContext | null;
+  landmarkModels: LandmarkModelInput[];
 }
 
 /**
@@ -142,8 +154,9 @@ interface FootprintSize {
 /**
  * Deterministic layer id from the area, the mode, the OSM fetch and the
  * limits, plus the inputs of the mode (`modeKey`: the landmark inputs, or
- * the route of the city blocks; null when skipped). The same inputs reuse
- * the stored layer file.
+ * the route of the city blocks; null when skipped) and the landmark models
+ * inside the outline (their print fields, in the order they are placed).
+ * The same inputs reuse the stored layer file.
  */
 export function ComputeBuildingLayerId(
   area: BuildingLayerArea,
@@ -151,6 +164,7 @@ export function ComputeBuildingLayerId(
   osm: Pick<StoredOsmData, 'queryId' | 'fetchedAt'> | null,
   skippedReason: BuildingSkipReason | null,
   modeKey: LandmarkLayerKey | CityBlockLayerKey | null,
+  landmarkModels: readonly LandmarkModelRef[],
 ): string {
   const canonical = JSON.stringify([
     buildingLayerVersion,
@@ -167,6 +181,20 @@ export function ComputeBuildingLayerId(
     mode === 'landmarks'
       ? [landmarkLimits, modeKey]
       : [cityBlockLimits, modeKey],
+    landmarkModels.length > 0
+      ? [
+          landmarkModelLimits,
+          landmarkModels.map((ref) => [
+            ref.id,
+            ref.storedPath,
+            ref.osmId,
+            ref.wikidata,
+            ref.point,
+            ref.rotationDeg,
+            ref.createdAt,
+          ]),
+        ]
+      : null,
   ]);
 
   return createHash('sha256').update(canonical).digest('hex').slice(0, 32);
@@ -340,18 +368,41 @@ function MainWikidataId(
 }
 
 /**
+ * The fixed obstacles of a mode (`BuildBuildingObstacles`) together with the
+ * landmark models' footprints + `buildingClearanceMm` (null when neither).
+ * Returns a live CrossSection the caller must delete.
+ */
+function WithModelObstacle(
+  wasm: ManifoldToplevel,
+  obstacles: CrossSection | null,
+  modelObstacle: CrossSection | null,
+): CrossSection | null {
+  if (!obstacles || !modelObstacle) {
+    return obstacles ?? (modelObstacle ? modelObstacle.translate(0, 0) : null);
+  }
+
+  const union = obstacles.add(modelObstacle);
+
+  obstacles.delete();
+
+  return union;
+}
+
+/**
  * Landmark features of an area. The candidates are tried by score
  * (`LandmarkScore`), at most `maxCandidates` of them, until `maxLandmarks`
- * are placed (`LandmarkPlacer`) clear of the route, roads (while on) and
- * water (`BuildBuildingObstacles`). When a building that holds a fame place
- * cannot be placed, the next building of that place gets the fame
- * (`PassFame`) and joins the line at its new score. A cut landmark gives one
- * feature per piece. Returns the features and the counts for the meta.
+ * are placed (`LandmarkPlacer`) clear of the route, roads (while on), water
+ * (`BuildBuildingObstacles`) and the landmark models (`modelObstacle`).
+ * When a building that holds a fame place cannot be placed, the next
+ * building of that place gets the fame (`PassFame`) and joins the line at
+ * its new score. A cut landmark gives one feature per piece. Returns the
+ * features and the counts for the meta.
  */
 function BuildLandmarkFeatures(
   area: BuildingLayerArea,
   osm: StoredOsmData,
   context: LandmarkContext,
+  modelObstacle: CrossSection | null,
 ): { features: BuildingFeature[]; landmarkCount: number; droppedCount: number } {
   const origin: LonLat = [area.centerLon, area.centerLat];
   const mmPerMeter = area.sizeMm / area.sizeMeters;
@@ -376,15 +427,19 @@ function BuildLandmarkFeatures(
     a.candidate.source.osmId.localeCompare(b.candidate.source.osmId);
 
   let line = context.candidates.map(Scored).sort(Compare);
-  const obstacles = BuildBuildingObstacles(context.wasm, {
-    area,
-    osm,
-    outlineMm,
-    routeMm: context.routeMm,
-    routeWidthMm: context.routeWidthMm,
-    routeClearanceMm: landmarkLimits.routeClearanceMm,
-    withRoads: context.withRoads,
-  });
+  const obstacles = WithModelObstacle(
+    context.wasm,
+    BuildBuildingObstacles(context.wasm, {
+      area,
+      osm,
+      outlineMm,
+      routeMm: context.routeMm,
+      routeWidthMm: context.routeWidthMm,
+      routeClearanceMm: landmarkLimits.routeClearanceMm,
+      withRoads: context.withRoads,
+    }),
+    modelObstacle,
+  );
   const placer = new LandmarkPlacer(context.wasm, obstacles, outlineMm);
   const tried = new Set<LandmarkCandidate>();
   const placed: Array<{ candidate: LandmarkCandidate; pieces: PlanePoint[][][] }> =
@@ -504,14 +559,16 @@ export function PrepareCityBlockMembers(
 /**
  * City block features of an area (`BuildCityBlocks`): the members merged
  * into blocks clear of the route (+ `routeClearanceMm`), the roads (always,
- * so blocks split along the streets) and the water, with towers on them.
- * Largest first, up to `maxBuildings` features and `maxTotalVertices`.
- * Returns the features and the counts for the meta.
+ * so blocks split along the streets), the water and the landmark models
+ * (`modelObstacle`), with towers on them. Largest first, up to
+ * `maxBuildings` features and `maxTotalVertices`. Returns the features and
+ * the counts for the meta.
  */
 function BuildCityBlockFeatures(
   area: BuildingLayerArea,
   osm: StoredOsmData,
   context: CityBlockContext,
+  modelObstacle: CrossSection | null,
 ): {
   features: BuildingFeature[];
   blockCount: number;
@@ -522,15 +579,19 @@ function BuildCityBlockFeatures(
   const origin: LonLat = [area.centerLon, area.centerLat];
   const mmPerMeter = area.sizeMm / area.sizeMeters;
   const outlineMm = BuildFrameOutlineMm(area.shape, area.sizeMm);
-  const obstacles = BuildBuildingObstacles(context.wasm, {
-    area,
-    osm,
-    outlineMm,
-    routeMm: context.routeMm,
-    routeWidthMm: context.routeWidthMm,
-    routeClearanceMm: cityBlockLimits.routeClearanceMm,
-    withRoads: true,
-  });
+  const obstacles = WithModelObstacle(
+    context.wasm,
+    BuildBuildingObstacles(context.wasm, {
+      area,
+      osm,
+      outlineMm,
+      routeMm: context.routeMm,
+      routeWidthMm: context.routeWidthMm,
+      routeClearanceMm: cityBlockLimits.routeClearanceMm,
+      withRoads: true,
+    }),
+    modelObstacle,
+  );
 
   try {
     const result = BuildCityBlocks(context.wasm, {
@@ -593,6 +654,52 @@ function BuildCityBlockFeatures(
 }
 
 /**
+ * `model` features of the placed landmark models, one per footprint piece.
+ * `heightM` is the printed height on the ground scale (no exaggeration).
+ */
+function BuildModelFeatures(
+  area: BuildingLayerArea,
+  placed: readonly PlacedLandmarkModel[],
+): BuildingFeature[] {
+  const origin: LonLat = [area.centerLon, area.centerLat];
+  const mmPerMeter = area.sizeMm / area.sizeMeters;
+
+  return placed.flatMap((model) => {
+    const center = RoundLonLat(
+      LocalMetersToLonLat(
+        [model.centerMm[0] / mmPerMeter, model.centerMm[1] / mmPerMeter],
+        origin,
+      ),
+    );
+
+    return model.pieces.map(
+      (rings): BuildingFeature => ({
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: MmRingsToLonLat(rings, origin, mmPerMeter),
+        },
+        properties: {
+          osmId: model.ref.osmId,
+          heightM: Number((model.heightMm / mmPerMeter).toFixed(2)),
+          heightSource: 'model',
+          kind: 'model',
+          ...(model.ref.wikidata ? { wikidata: model.ref.wikidata } : {}),
+          model: {
+            id: model.ref.id,
+            storedPath: model.ref.storedPath,
+            scale: model.scale,
+            rotationDeg: model.ref.rotationDeg,
+            center,
+            heightMm: model.heightMm,
+          },
+        },
+      }),
+    );
+  });
+}
+
+/**
  * The layer meta shared by both modes.
  */
 function LayerMeta(
@@ -604,6 +711,7 @@ function LayerMeta(
     landmarkCount: number | null;
     blockCount: number | null;
     towerCount: number | null;
+    modelCount: number;
   },
 ): BuildingLayer['meta'] {
   const { area, osm, landmarks, cityBlocks } = input;
@@ -633,59 +741,84 @@ function LayerMeta(
     landmarkCount: isLandmarks ? counts.landmarkCount : null,
     blockCount: isLandmarks ? null : counts.blockCount,
     towerCount: isLandmarks ? null : counts.towerCount,
+    modelCount: counts.modelCount,
     attribution: buildingAttribution,
   };
 }
 
 /**
  * Build the printable building layer for an area (empty without OSM data).
+ * The landmark models are placed first (`PlaceLandmarkModels`, clear of the
+ * route); their features come first and the mode's buildings give way to
+ * them:
  * - Landmarks mode: `BuildLandmarkFeatures`.
  * - City blocks mode: `BuildCityBlockFeatures`.
+ * The models are outside the feature and vertex caps (at most
+ * `maxPerLayer`).
  */
 export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
   const { area, osm } = input;
+  const context = input.mode === 'landmarks' ? input.landmarks : input.cityBlocks;
+  const placement =
+    osm && context && input.landmarkModels.length > 0
+      ? PlaceLandmarkModels(context.wasm, input.landmarkModels, {
+          area,
+          outlineMm: BuildFrameOutlineMm(area.shape, area.sizeMm),
+          routeMm: context.routeMm,
+          routeWidthMm: context.routeWidthMm,
+        })
+      : { placed: [], failedCount: 0, obstacle: null };
+  const modelFeatures = BuildModelFeatures(area, placement.placed);
 
-  if (input.mode === 'landmarks') {
+  try {
+    if (input.mode === 'landmarks') {
+      const result =
+        osm && input.landmarks
+          ? BuildLandmarkFeatures(area, osm, input.landmarks, placement.obstacle)
+          : { features: [], landmarkCount: 0, droppedCount: 0 };
+      const features = [...modelFeatures, ...result.features];
+
+      return {
+        type: 'FeatureCollection',
+        features,
+        meta: LayerMeta(input, {
+          keptCount: features.length,
+          droppedSmallCount: 0,
+          droppedLimitCount: result.droppedCount + placement.failedCount,
+          landmarkCount: result.landmarkCount,
+          blockCount: null,
+          towerCount: null,
+          modelCount: placement.placed.length,
+        }),
+      };
+    }
+
     const result =
-      osm && input.landmarks
-        ? BuildLandmarkFeatures(area, osm, input.landmarks)
-        : { features: [], landmarkCount: 0, droppedCount: 0 };
+      osm && input.cityBlocks
+        ? BuildCityBlockFeatures(area, osm, input.cityBlocks, placement.obstacle)
+        : {
+            features: [],
+            blockCount: 0,
+            towerCount: 0,
+            droppedSmallCount: 0,
+            droppedLimitCount: 0,
+          };
+    const features = [...modelFeatures, ...result.features];
 
     return {
       type: 'FeatureCollection',
-      features: result.features,
+      features,
       meta: LayerMeta(input, {
-        keptCount: result.features.length,
-        droppedSmallCount: 0,
-        droppedLimitCount: result.droppedCount,
-        landmarkCount: result.landmarkCount,
-        blockCount: null,
-        towerCount: null,
+        keptCount: features.length,
+        droppedSmallCount: result.droppedSmallCount,
+        droppedLimitCount: result.droppedLimitCount + placement.failedCount,
+        landmarkCount: null,
+        blockCount: result.blockCount,
+        towerCount: result.towerCount,
+        modelCount: placement.placed.length,
       }),
     };
+  } finally {
+    placement.obstacle?.delete();
   }
-
-  const result =
-    osm && input.cityBlocks
-      ? BuildCityBlockFeatures(area, osm, input.cityBlocks)
-      : {
-          features: [],
-          blockCount: 0,
-          towerCount: 0,
-          droppedSmallCount: 0,
-          droppedLimitCount: 0,
-        };
-
-  return {
-    type: 'FeatureCollection',
-    features: result.features,
-    meta: LayerMeta(input, {
-      keptCount: result.features.length,
-      droppedSmallCount: result.droppedSmallCount,
-      droppedLimitCount: result.droppedLimitCount,
-      landmarkCount: null,
-      blockCount: result.blockCount,
-      towerCount: result.towerCount,
-    }),
-  };
 }

@@ -168,6 +168,7 @@ describe('WaterwaysService', () => {
         ...payload,
         mode: 'cityBlocks',
         withRoads: true,
+        landmarkModels: [],
         route: {
           path: 'routes/00000000-0000-4000-8000-000000000001.json',
           pointCount: 2,

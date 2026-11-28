@@ -75,6 +75,21 @@ export interface LandmarkModelRecord extends LandmarkModelFields {
 }
 
 /**
+ * What a building layer and the config hash need of a landmark model: the
+ * fields that change the print (not the name). `createdAt` orders the
+ * models when two collide (the older one stays put).
+ */
+export interface LandmarkModelRef {
+  id: string;
+  osmId: string;
+  wikidata: string | null;
+  point: LonLat;
+  rotationDeg: number;
+  storedPath: string;
+  createdAt: string;
+}
+
+/**
  * TCP payload of `landmarkModelPatterns.create`. The gateway has saved and
  * checked the file.
  */

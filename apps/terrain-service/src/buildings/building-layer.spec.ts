@@ -1,6 +1,12 @@
-import { LoadManifold, LocalMetersToLonLat, type PlanePoint } from '@app/common';
+import {
+  LoadManifold,
+  LocalMetersToLonLat,
+  ToLocalMeters,
+  type PlanePoint,
+} from '@app/common';
 import type {
   BuildingLayerArea,
+  LandmarkModelRef,
   LonLat,
   OsmBuilding,
   StoredOsmData,
@@ -59,6 +65,55 @@ function Building(
 }
 
 /**
+ * Binary STL of an axis-aligned box (model units).
+ */
+function BoxStl(
+  wasm: ManifoldToplevel,
+  sx: number,
+  sy: number,
+  sz: number,
+): Uint8Array {
+  const box = wasm.Manifold.cube([sx, sy, sz]);
+  const mesh = box.getMesh();
+  const count = mesh.triVerts.length / 3;
+  const bytes = new Uint8Array(84 + count * 50);
+  const view = new DataView(bytes.buffer);
+
+  view.setUint32(80, count, true);
+
+  for (let tri = 0; tri < count; tri++) {
+    for (let corner = 0; corner < 3; corner++) {
+      const vert = mesh.triVerts[tri * 3 + corner];
+
+      for (let axis = 0; axis < 3; axis++) {
+        view.setFloat32(
+          84 + tri * 50 + 12 + corner * 12 + axis * 4,
+          mesh.vertProperties[vert * mesh.numProp + axis],
+          true,
+        );
+      }
+    }
+  }
+
+  box.delete();
+
+  return bytes;
+}
+
+/**
+ * A landmark model ref at the test center.
+ */
+const modelRef: LandmarkModelRef = {
+  id: '00000000-0000-4000-8000-000000000001',
+  osmId: 'way/1',
+  wikidata: 'Q1454288',
+  point: center,
+  rotationDeg: 0,
+  storedPath: 'landmark-models/00000000-0000-4000-8000-000000000001.stl',
+  createdAt: '2026-11-28T00:00:00.000Z',
+};
+
+/**
  * Area around the test center.
  */
 function Area(sizeMeters: number, sizeMm: 100 | 150 | 200): BuildingLayerArea {
@@ -110,6 +165,7 @@ function BlocksInput(
     skippedReason: null,
     landmarks: null,
     cityBlocks: { wasm, routeMm, routeWidthMm: 0.8 },
+    landmarkModels: [],
   };
 }
 
@@ -131,9 +187,10 @@ describe('BuildBuildingLayer (city blocks)', () => {
     );
 
     expect(layer.meta).toMatchObject({
-      version: 3,
+      version: 4,
       mode: 'cityBlocks',
       keptCount: 2,
+      modelCount: 0,
       blockCount: 2,
       towerCount: 0,
       routeWidthMm: 0.8,
@@ -211,6 +268,46 @@ describe('BuildBuildingLayer (city blocks)', () => {
     expect(layer.features[0].properties.osmId).toBe(`way/${71 * 71}`);
   });
 
+  it('puts a landmark model first and makes the blocks give way to it', () => {
+    // The 60 x 40 unit model prints 8 x 5.33 mm (40 x 26.7 m); way/2 reaches
+    // into it, way/3 stands far away
+    const layer = BuildBuildingLayer({
+      ...BlocksInput(
+        wasm,
+        Area(500, 100),
+        Osm([Building(2, 22, 0, 10), Building(3, 60, 0, 10)]),
+      ),
+      landmarkModels: [{ ref: modelRef, bytes: BoxStl(wasm, 60, 40, 30) }],
+    });
+    const [model, ...blocks] = layer.features;
+    const near = blocks.find((block) => block.properties.osmId === 'way/2');
+    const nearXs = (near?.geometry.coordinates[0] ?? []).map(
+      (point) => ToLocalMeters([point], center)[0][0],
+    );
+
+    expect(layer.meta.modelCount).toBe(1);
+    expect(model.properties).toMatchObject({
+      osmId: 'way/1',
+      kind: 'model',
+      heightSource: 'model',
+      wikidata: 'Q1454288',
+      model: {
+        id: modelRef.id,
+        storedPath: modelRef.storedPath,
+        rotationDeg: 0,
+        center,
+      },
+    });
+    expect(model.properties.model?.heightMm).toBeCloseTo(4, 6);
+    expect(blocks.map((block) => block.properties.osmId).sort()).toEqual([
+      'way/2',
+      'way/3',
+    ]);
+
+    // Model edge at 20 m plus the 0.4 mm (2 m) clearance
+    expect(Math.min(...nearXs)).toBeGreaterThan(22 - 0.1);
+  });
+
   it('writes the area, attribution and an empty skipped layer', () => {
     const layer = BuildBuildingLayer({
       layerId: 'f',
@@ -220,11 +317,13 @@ describe('BuildBuildingLayer (city blocks)', () => {
       mode: 'cityBlocks',
       landmarks: null,
       cityBlocks: null,
+      landmarkModels: [],
     });
 
     expect(layer.features).toEqual([]);
     expect(layer.meta).toMatchObject({
-      version: 3,
+      version: 4,
+      modelCount: 0,
       mode: 'cityBlocks',
       layerId: 'f',
       fetchedAt: null,
@@ -244,7 +343,7 @@ describe('ComputeBuildingLayerId', () => {
       changedArea = area,
       changedOsm = osm,
       mode: 'landmarks' | 'cityBlocks' = 'cityBlocks',
-    ) => ComputeBuildingLayerId(changedArea, mode, changedOsm, null, null);
+    ) => ComputeBuildingLayerId(changedArea, mode, changedOsm, null, null, []);
     const id = Id();
 
     expect(id).toMatch(/^[0-9a-f]{32}$/);
@@ -252,6 +351,16 @@ describe('ComputeBuildingLayerId', () => {
     expect(Id(area, { ...osm, fetchedAt: 'later' })).not.toBe(id);
     expect(Id(Area(500, 150))).not.toBe(id);
     expect(Id(area, osm, 'landmarks')).not.toBe(id);
+    expect(
+      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, null, [modelRef]),
+    ).not.toBe(id);
+    expect(
+      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, null, [
+        { ...modelRef, rotationDeg: 90 },
+      ]),
+    ).not.toBe(
+      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, null, [modelRef]),
+    );
   });
 
   it('changes with the landmark inputs in landmarks mode', () => {
@@ -265,19 +374,19 @@ describe('ComputeBuildingLayerId', () => {
       fame: 'wikidata' as const,
       sitelinks: [['Q1', 3]] as Array<[string, number]>,
     };
-    const id = ComputeBuildingLayerId(area, 'landmarks', osm, null, key);
+    const id = ComputeBuildingLayerId(area, 'landmarks', osm, null, key, []);
 
     expect(
       ComputeBuildingLayerId(area, 'landmarks', osm, null, {
         ...key,
         routeWidthMm: 1.2,
-      }),
+      }, []),
     ).not.toBe(id);
     expect(
       ComputeBuildingLayerId(area, 'landmarks', osm, null, {
         ...key,
         fame: 'tagsOnly',
-      }),
+      }, []),
     ).not.toBe(id);
   });
 
@@ -285,13 +394,13 @@ describe('ComputeBuildingLayerId', () => {
     const area = Area(500, 100);
     const osm = Osm([]);
     const key = { routePath: 'routes/x.json', routePointCount: 10, routeWidthMm: 0.8 };
-    const id = ComputeBuildingLayerId(area, 'cityBlocks', osm, null, key);
+    const id = ComputeBuildingLayerId(area, 'cityBlocks', osm, null, key, []);
 
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routeWidthMm: 1.2 }),
+      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routeWidthMm: 1.2 }, []),
     ).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routePath: 'routes/y.json' }),
+      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routePath: 'routes/y.json' }, []),
     ).not.toBe(id);
   });
 });

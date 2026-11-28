@@ -37,14 +37,21 @@ export class BuildingsGatewayService {
 
   /**
    * Ask terrain-service for the building layer of a project's area, in the
-   * project's building mode. Landmarks avoid the route and (while on) the
-   * roads, so the route file is exported first (written once per upload).
-   * Both calls share `timeoutMs`.
+   * project's building mode, with the landmark models near it (from the
+   * project view). Landmarks avoid the route and (while on) the roads, so
+   * the route file is exported first (written once per upload). Both calls
+   * share `timeoutMs`.
    */
   async RequestLayer(
     project: Pick<
       ProjectView,
-      'id' | 'area' | 'frame' | 'route' | 'buildings' | 'roads'
+      | 'id'
+      | 'area'
+      | 'frame'
+      | 'route'
+      | 'buildings'
+      | 'roads'
+      | 'landmarkModels'
     >,
     timeoutMs: number = rpcTimeouts.buildings,
   ): Promise<BuildingLayerRef> {
@@ -69,6 +76,7 @@ export class BuildingsGatewayService {
         withRoads: project.roads.enabled,
         route,
         routeWidthMm: project.route.widthMm,
+        landmarkModels: project.landmarkModels,
       },
       Math.max(minStepTimeoutMs, deadline - Date.now()),
     );

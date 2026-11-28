@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { RpcException } from '@nestjs/microservices';
 import type { StorageService } from '@app/common';
-import type { GpxFileRecord, ProjectRecord } from '@app/contracts';
+import type {
+  GpxFileRecord,
+  LandmarkModelRecord,
+  ProjectRecord,
+} from '@app/contracts';
 import { ParseFilaments } from '../filaments/filament-catalog.js';
 import type { FilamentsService } from '../filaments/filaments.service.js';
 import type { Repository } from '../persistence/repository.js';
@@ -89,6 +93,7 @@ class MemoryRepository<T extends { id: string }> implements Repository<T> {
 describe('ProjectsService', () => {
   let projects: MemoryRepository<ProjectRecord>;
   let gpxFiles: MemoryRepository<GpxFileRecord>;
+  let landmarkModels: MemoryRepository<LandmarkModelRecord>;
   let fileContent: Buffer;
   let writtenFiles: Map<string, string>;
   let service: ProjectsService;
@@ -96,6 +101,7 @@ describe('ProjectsService', () => {
   beforeEach(() => {
     projects = new MemoryRepository<ProjectRecord>();
     gpxFiles = new MemoryRepository<GpxFileRecord>();
+    landmarkModels = new MemoryRepository<LandmarkModelRecord>();
     fileContent = sampleGpx;
     writtenFiles = new Map();
 
@@ -114,7 +120,13 @@ describe('ProjectsService', () => {
       },
     } as unknown as StorageService;
 
-    service = new ProjectsService(projects, gpxFiles, storage, filamentsService);
+    service = new ProjectsService(
+      projects,
+      gpxFiles,
+      storage,
+      filamentsService,
+      landmarkModels,
+    );
   });
 
   it('creates a GPX record and a project with defaults', async () => {
@@ -452,5 +464,61 @@ describe('ProjectsService', () => {
     await expect(service.ExportRoute({ id: 'missing' })).rejects.toMatchObject({
       error: { code: 'NOT_FOUND' },
     });
+  });
+
+  it('lists the landmark models in the area and hashes them with buildings on', async () => {
+    const created = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const Model = (id: string, point: [number, number]): LandmarkModelRecord => ({
+      id,
+      name: 'Chedi',
+      wikidata: null,
+      osmId: 'way/1',
+      point,
+      rotationDeg: 0,
+      file: {
+        storedPath: `landmark-models/${id}.stl`,
+        originalName: 'chedi.stl',
+        bytes: 100,
+        triangleCount: 12,
+        sizeUnits: [1, 1, 1],
+      },
+      createdAt: '2026-11-28T00:00:00.000Z',
+      updatedAt: '2026-11-28T00:00:00.000Z',
+    });
+    const off = await service.FindById({ id: created.id });
+    const on = await service.Update({
+      id: created.id,
+      changes: { buildings: { enabled: true } },
+    });
+
+    landmarkModels.rows.push(
+      Model('11111111-1111-4111-8111-111111111111', [
+        on.area.centerLon,
+        on.area.centerLat,
+      ]),
+      Model('22222222-2222-4222-8222-222222222222', [0, 0]),
+    );
+
+    const withModel = await service.FindById({ id: created.id });
+
+    expect(off.landmarkModels).toEqual([]);
+    expect(withModel.landmarkModels.map((ref) => ref.id)).toEqual([
+      '11111111-1111-4111-8111-111111111111',
+    ]);
+    expect(withModel.landmarkModels[0].storedPath).toBe(
+      'landmark-models/11111111-1111-4111-8111-111111111111.stl',
+    );
+    expect(withModel.configHash).not.toBe(on.configHash);
+
+    const offAgain = await service.Update({
+      id: created.id,
+      changes: { buildings: { enabled: false } },
+    });
+
+    expect(offAgain.configHash).toBe(off.configHash);
   });
 });

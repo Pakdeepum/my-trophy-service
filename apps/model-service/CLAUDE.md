@@ -11,11 +11,21 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 - `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
 
+## Implemented (D7.2, landmark models print)
+
+- `building-layer-reader.ts`: layer v4; `model` features need valid print facts (`IsModelPlacement`: uuid, stored STL path, scale, rotation 0–359, center, height up to 20 mm); the ref count may be 5000 + 20. `ProjectBuildingsMm` leaves models out; `ProjectLandmarkModelsMm` groups their pieces by model id, with the center in mm.
+- The generator reads each model's STL (a missing file is `MODEL_FAILED`) and builds `BuildLandmarkModelsCutter` (`buildings/landmark-model-solids.ts`) right after the route footprint:
+  - `PrepareLandmarkSolid` (same shape as the layer footprint), placed on the center with its bottom on the highest ground under its footprint pieces (`SampleGroundRange`), plus a plinth of its bottom slice from `embedMm` below the lowest ground to 0.1 mm into the model, kept inside the layer footprint + `columnGrowMm` (so it is cut where the layer cut it).
+  - `clearance`: each plinth (inside the column) grown by `partGapMm`, from 2D offsets. Nothing below the ground reaches above a model's bottom, so the plinths are all the body and the caps meet. (`BuildClearance` on the model mesh, a union of 6 near-coincident copies, took about 8 s on the moat.)
+  - `footprint`: water, roads and bridges give it up before `CleanLevelStrips`, which gets the route footprint plus the model footprint grown by `routeInsetMm + columnGrowMm + 2 × partGapMm` (so water and roads end a hairline outside the model column).
+- Claim order: after the water and road caps, before the route; role `buildings` with `skipRoles: ['water', 'roads', 'buildings']` (`PartClaim.skipRoles`: those parts are already clear, so the large booleans are skipped). `CombineSameRole` composes the two `buildings` parts before `MergePartsByFilament`.
+- Stats: `landmarkModelCount` (while buildings are on). Pipeline 19.
+- Cost (moat 1.9 km @100 mm, one 744-triangle model): about +1 s in assembly, +0.8 s to prepare the model. 0 overlap, body genus 0; same on the moat loop @200 mm.
+
 ## Implemented (D7.1, landmark model check)
 
 - `landmarks/landmark-model.controller.ts`: the path must match `landmarkModelPathPattern` (`INVALID_PAYLOAD`), a missing file is `NOT_FOUND`.
 - `landmarks/landmark-inspect.ts` `InspectLandmarkModel`: a binary STL over 500k triangles is rejected from its header before parsing; then `ParseStl` (binary or ASCII; corners with the same float32 position share a vertex) and `StlToManifold` (`Mesh.merge`, then manifold-3d must accept it with status `NoError` and some volume). No repair. A rejection is `INVALID_FILE` with `details.reason`: `notStl`, `empty`, `notManifold` or `tooManyTriangles`.
-- Printing the models comes in D7.2.
 
 ## Implemented (D6, city blocks)
 

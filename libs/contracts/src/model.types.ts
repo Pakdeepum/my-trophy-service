@@ -64,6 +64,8 @@ export interface ModelBase {
  * none printed). `waterwayCount` (from D3 on) is the number of OSM river,
  * canal and stream pieces printed in the water region, `waterAreaCount` the
  * number of OSM water areas (moats, rivers, canals, lakes).
+ * `landmarkModelCount` (from D7 on, buildings on) is the number of uploaded
+ * landmark models printed.
  */
 export interface ModelStats {
   shape: FrameShape;
@@ -84,6 +86,7 @@ export interface ModelStats {
   minorRoads?: MinorRoadStatus;
   waterwayCount?: number;
   waterAreaCount?: number;
+  landmarkModelCount?: number;
 }
 
 export type ModelStatus = 'ready' | 'failed';

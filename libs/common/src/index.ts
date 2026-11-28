@@ -25,3 +25,4 @@ export * from './geometry/decompose.js';
 export * from './geometry/route-footprint.js';
 export * from './geometry/line-footprint.js';
 export * from './geometry/stl-reader.js';
+export * from './geometry/landmark-solid.js';

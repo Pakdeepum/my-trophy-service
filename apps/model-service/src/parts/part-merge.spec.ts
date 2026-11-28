@@ -1,7 +1,42 @@
 import { LoadManifold, WasmScope } from '@app/common';
 import type { ModelPartRole } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { MergePartsByFilament } from './part-merge.js';
+import { CombineSameRole, MergePartsByFilament } from './part-merge.js';
+
+describe('CombineSameRole', () => {
+  let wasm: ManifoldToplevel;
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
+  });
+
+  it('composes parts of one role and keeps the others', () => {
+    const scope = new WasmScope();
+
+    try {
+      const Cube = (x: number) =>
+        scope.Track(wasm.Manifold.cube([1, 1, 1]).translate(x, 0, 0));
+      const body = Cube(0);
+      const combined = CombineSameRole(wasm, scope, [
+        { role: 'body' as ModelPartRole, solid: body },
+        { role: 'buildings' as ModelPartRole, solid: Cube(2) },
+        { role: 'route' as ModelPartRole, solid: Cube(4) },
+        { role: 'buildings' as ModelPartRole, solid: Cube(6) },
+      ]);
+
+      expect(
+        combined.map((part) => [part.role, Math.round(part.solid.volume())]),
+      ).toEqual([
+        ['body', 1],
+        ['buildings', 2],
+        ['route', 1],
+      ]);
+      expect(combined[0].solid).toBe(body);
+    } finally {
+      scope.Dispose();
+    }
+  });
+});
 
 describe('MergePartsByFilament', () => {
   let wasm: ManifoldToplevel;

@@ -9,6 +9,7 @@ import type {
 } from './domain.js';
 import type { Filament } from './filament.types.js';
 import type { Bbox, FrameOutlineFeature, LonLat } from './geo.types.js';
+import type { LandmarkModelRef } from './landmark-model.types.js';
 
 /**
  * Area of the map covered by the terrain piece.
@@ -154,12 +155,15 @@ export interface RouteSummary {
  * Project as returned to the frontend. `frameOutline` is the cut outline on
  * the map, `palette` the catalog filament of each color slot, and
  * `configHash` the hash a model of the current settings gets.
+ * `landmarkModels` are the landmark models whose point lies in the
+ * outline's bbox (the building layer keeps those inside the outline).
  */
 export type ProjectView = ProjectRecord & {
   routeSummary: RouteSummary;
   frameOutline: FrameOutlineFeature;
   palette: SlotPalette;
   configHash: string;
+  landmarkModels: LandmarkModelRef[];
 };
 
 /**
