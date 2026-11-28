@@ -4,7 +4,7 @@ import {
   landCoverGeometry,
   routeGeometry,
 } from '@app/contracts';
-import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
+import type { CrossSection, ManifoldToplevel, Rect } from 'manifold-3d';
 import { DecomposeSection } from '../manifold/decompose.js';
 import { WasmScope } from '../manifold/wasm-scope.js';
 import { RouteCleanupRadii } from '../route/route-footprint.js';
@@ -41,6 +41,190 @@ const minFillAreaMm2 = 1e-6;
  * a part they turn into overlaps after export rounding.
  */
 const sliverHalfWidthMm = 0.005;
+
+/**
+ * Bounds closer than this still count as overlapping (bounds come from
+ * separate booleans, so shared edges can differ in the last digits).
+ */
+const boundsToleranceMm = 1e-6;
+
+/**
+ * Bounding boxes of sections in one flat array: minX, minY, maxX, maxY per
+ * section, in order.
+ */
+function BoundsTable(sections: CrossSection[]): Float64Array {
+  const table = new Float64Array(sections.length * 4);
+
+  sections.forEach((section, index) => {
+    const { min, max } = section.bounds();
+
+    table.set([min[0], min[1], max[0], max[1]], index * 4);
+  });
+
+  return table;
+}
+
+/**
+ * Indexes of the boxes in `table` that hold all of `rect` (`contain`), or
+ * that overlap or touch it (within the tolerance). A plain loop over a flat
+ * array, with no array per box: it runs once per overlap piece against every
+ * fill piece (about 24 million boxes on a dense city).
+ */
+function FindBoxes(
+  table: Float64Array,
+  rect: Rect,
+  contain: boolean,
+): number[] {
+  const tolerance = boundsToleranceMm;
+  const [minX, minY] = rect.min;
+  const [maxX, maxY] = rect.max;
+  const found: number[] = [];
+
+  for (let offset = 0; offset < table.length; offset += 4) {
+    const hit = contain
+      ? table[offset] <= minX + tolerance &&
+        table[offset + 1] <= minY + tolerance &&
+        table[offset + 2] >= maxX - tolerance &&
+        table[offset + 3] >= maxY - tolerance
+      : table[offset] <= maxX + tolerance &&
+        table[offset + 1] <= maxY + tolerance &&
+        table[offset + 2] >= minX - tolerance &&
+        table[offset + 3] >= minY - tolerance;
+
+    if (hit) {
+      found.push(offset / 4);
+    }
+  }
+
+  return found;
+}
+
+/**
+ * Area of box `index` in a bounds table.
+ */
+function BoxArea(table: Float64Array, index: number): number {
+  const offset = index * 4;
+
+  return (
+    (table[offset + 2] - table[offset]) *
+    (table[offset + 3] - table[offset + 1])
+  );
+}
+
+/**
+ * Area shared by two sections. The intersection is deleted at once, so a
+ * long run of tests does not keep their WASM objects alive.
+ */
+function SharedArea(a: CrossSection, b: CrossSection): number {
+  const shared = a.intersect(b);
+
+  try {
+    return shared.area();
+  } finally {
+    shared.delete();
+  }
+}
+
+/**
+ * Indexes of the fill pieces that overlap a grown region (overlap area above
+ * 0), the same rule as intersecting each piece with the region.
+ * - One boolean on the whole fill gives the overlap, split into its pieces.
+ * - An overlap piece normally lies inside one fill piece, so the fill pieces
+ *   whose bounds hold its bounds are tested first, smallest bounds first (a
+ *   small intersection each). Once their shared areas add up to the whole
+ *   overlap piece, no other fill piece can share any of it, so the rest are
+ *   skipped: a few fill pieces with very large bounds hold the bounds of
+ *   almost every overlap piece (about 336 on CM6 at 200 mm).
+ * - Otherwise the rest of the overlap piece (outside those fill pieces) is
+ *   tested against every fill piece whose bounds overlap the rest's bounds.
+ *   This is mostly a rounding rest of about 1e-10 mm².
+ * Intersecting every fill piece with the whole region took 9 to 24 s on the
+ * Chiang Mai moat at 200 mm (5056 fill pieces against the road network), and
+ * testing every fill piece with overlapping bounds still made about 1 million
+ * intersections there.
+ */
+function TouchingPieces(
+  wasm: ManifoldToplevel,
+  scope: WasmScope,
+  fill: CrossSection,
+  pieces: CrossSection[],
+  pieceBounds: Float64Array,
+  near: CrossSection | null,
+): Set<number> {
+  const touching = new Set<number>();
+
+  if (!near) {
+    return touching;
+  }
+
+  const overlap = scope.Track(fill.intersect(near));
+
+  if (overlap.isEmpty()) {
+    return touching;
+  }
+
+  const overlapPieces = DecomposeSection(wasm, overlap).map((item) =>
+    scope.Track(item),
+  );
+
+  for (const overlapPiece of overlapPieces) {
+    const overlapArea = overlapPiece.area();
+
+    if (overlapArea <= 0) {
+      continue;
+    }
+
+    const holders: CrossSection[] = [];
+    const containing = FindBoxes(pieceBounds, overlapPiece.bounds(), true);
+    let covered = 0;
+
+    // The fill piece the overlap piece lies in usually has the smallest bounds
+    containing.sort(
+      (a, b) => BoxArea(pieceBounds, a) - BoxArea(pieceBounds, b),
+    );
+
+    for (const index of containing) {
+      const shared = SharedArea(pieces[index], overlapPiece);
+
+      if (shared > 0) {
+        touching.add(index);
+        holders.push(pieces[index]);
+        covered += shared;
+      }
+
+      if (covered >= overlapArea) {
+        break;
+      }
+    }
+
+    if (covered >= overlapArea) {
+      continue;
+    }
+
+    // Part of it lies outside the fill pieces that hold its bounds: test the
+    // fill pieces near that rest
+    const rest =
+      holders.length > 0
+        ? scope.Track(
+            overlapPiece.subtract(
+              scope.Track(wasm.CrossSection.union(holders)),
+            ),
+          )
+        : overlapPiece;
+
+    if (rest.area() <= 0) {
+      continue;
+    }
+
+    for (const index of FindBoxes(pieceBounds, rest.bounds(), false)) {
+      if (!touching.has(index) && SharedArea(pieces[index], rest) > 0) {
+        touching.add(index);
+      }
+    }
+  }
+
+  return touching;
+}
 
 /**
  * Clean the level regions so their steps leave no unprintable strip.
@@ -138,16 +322,28 @@ export function CleanLevelStrips(
         : null;
       const toWater: CrossSection[] = [];
       const toRoads: CrossSection[] = [];
-
-      /**
-       * True when a fill piece overlaps a grown region.
-       */
-      const Touches = (piece: CrossSection, near: CrossSection | null) =>
-        near !== null && scope.Track(piece.intersect(near)).area() > 0;
-
-      for (const piece of DecomposeSection(wasm, fill).map((item) =>
+      const pieces = DecomposeSection(wasm, fill).map((item) =>
         scope.Track(item),
-      )) {
+      );
+      const pieceBounds = BoundsTable(pieces);
+      const touchesWater = TouchingPieces(
+        wasm,
+        scope,
+        fill,
+        pieces,
+        pieceBounds,
+        waterNear,
+      );
+      const touchesRoads = TouchingPieces(
+        wasm,
+        scope,
+        fill,
+        pieces,
+        pieceBounds,
+        roadsNear,
+      );
+
+      for (const [index, piece] of pieces.entries()) {
         const sliver =
           piece.area() < minFillAreaMm2 ||
           scope.Track(piece.offset(-sliverHalfWidthMm, 'Miter', 2)).isEmpty();
@@ -156,9 +352,9 @@ export function CleanLevelStrips(
           continue;
         }
 
-        if (Touches(piece, waterNear)) {
+        if (touchesWater.has(index)) {
           toWater.push(piece);
-        } else if (Touches(piece, roadsNear)) {
+        } else if (touchesRoads.has(index)) {
           toRoads.push(piece);
         }
       }
