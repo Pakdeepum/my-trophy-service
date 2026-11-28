@@ -106,6 +106,44 @@ export interface ModelRecord {
 }
 
 /**
+ * Rows of the generation checklist, in display order:
+ * - `map`: the height and class grid plus the route file
+ * - `buildings`: the building layer (only while buildings are on)
+ * - `roadsAndWater`: the road and waterway layers (while roads are on)
+ * - `water`: the waterway layer alone (while roads are off)
+ * - `file`: the mesh parts and the saved model record
+ */
+export const generationSteps = [
+  'map',
+  'buildings',
+  'roadsAndWater',
+  'water',
+  'file',
+] as const;
+
+export type GenerationStep = (typeof generationSteps)[number];
+
+export type GenerationStepStatus = 'pending' | 'running' | 'done' | 'failed';
+
+/**
+ * One row of the generation checklist.
+ */
+export interface GenerationStepState {
+  name: GenerationStep;
+  status: GenerationStepStatus;
+}
+
+/**
+ * Body of `GET /api/projects/:id/models/progress`. `running` is false and
+ * `steps` empty when no generation runs for the project. `steps` is also
+ * empty in the first moments of a run, before the project is read.
+ */
+export interface GenerationProgress {
+  running: boolean;
+  steps: GenerationStepState[];
+}
+
+/**
  * Project settings model-service needs. `palette` is the catalog filament of
  * each color slot (part colors and part names come from it).
  */

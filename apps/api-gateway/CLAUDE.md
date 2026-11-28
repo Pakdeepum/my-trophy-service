@@ -22,6 +22,7 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 | PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings, roads and colors. |
 | GET | `/api/filaments` | The filament catalog, including filaments that are no longer sold. |
 | POST | `/api/projects/:id/models` | Generate synchronously. Returns the model record. |
+| GET | `/api/projects/:id/models/progress` | Checklist of the running generation (`running: false` when none runs). |
 | GET | `/api/projects/:id/models` | List models of a project. |
 | GET | `/api/models/:id/files/:role.:ext` | Stream one file. |
 | GET | `/api/wordings` | All wording keys (`{ key: { th, en } }`). |
@@ -44,6 +45,15 @@ The following endpoints exist; the rest come in later phases:
 - On failure it deletes the saved file. The exception is a timeout, because project-service may still finish.
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
+
+## Implemented (generation checklist)
+
+**`GET /api/projects/:id/models/progress`:** returns `GenerationProgress` (`{ running, steps: [{ name, status }] }`). The frontend polls it every second while its POST is pending. The POST stays synchronous.
+- State lives in the `running` map of `ModelsGatewayService` (in memory, keyed by project), next to the shared task. When the run ends the entry is removed, so the answer is `{ running: false, steps: [] }`.
+- `GenerationRun` (`models/generation-progress.ts`): `SetSteps(project)` picks the rows after the project read; until then `steps` is empty. Each service call is wrapped as `timer.Measure(call, run.Track(call, work))`, so the step timer and the checklist use the same names.
+- Rows (`generationSteps`): `map` (grid + route), `buildings` (only while on), `roadsAndWater` (roads + waterways, roads on) or `water` (waterways, roads off), `file` (model + save). The rows of a feature that is off are not sent.
+- Row status: `failed` when a call failed, `done` when all its calls are done, `running` when any has started (`file` stays running between the mesh and the save), else `pending`.
+- Only gateway-level steps: the work inside model-service is all in `file`.
 
 ## Implemented (P6, base)
 

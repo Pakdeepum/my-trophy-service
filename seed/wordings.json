@@ -191,6 +191,18 @@
     "th": "กำลังสร้างโมเดล… อาจใช้เวลาถึง 1 นาที",
     "en": "Generating the model… this can take up to a minute"
   },
+  "generate.step.map": { "th": "โหลดข้อมูลแผนที่", "en": "Loading map data" },
+  "generate.step.buildings": { "th": "โหลดข้อมูลตึก", "en": "Loading buildings" },
+  "generate.step.roadsAndWater": {
+    "th": "โหลดข้อมูลถนนและแม่น้ำ",
+    "en": "Loading roads and rivers"
+  },
+  "generate.step.water": { "th": "โหลดข้อมูลแม่น้ำ", "en": "Loading rivers" },
+  "generate.step.file": { "th": "สร้างไฟล์", "en": "Building the file" },
+  "generate.stepStatus.pending": { "th": "รอ", "en": "Waiting" },
+  "generate.stepStatus.running": { "th": "กำลังทำ", "en": "In progress" },
+  "generate.stepStatus.done": { "th": "เสร็จแล้ว", "en": "Done" },
+  "generate.stepStatus.failed": { "th": "ล้มเหลว", "en": "Failed" },
   "generate.empty": { "th": "ยังไม่มีโมเดล", "en": "No model yet" },
   "generate.downloadStl": { "th": "ดาวน์โหลด STL", "en": "Download STL" },
   "generate.download3mf": { "th": "ดาวน์โหลด 3MF", "en": "Download 3MF" },

@@ -31,6 +31,7 @@ import {
   type BuildWaterwaysPayload,
   type GenerateModelPayload,
   type GenerateModelResult,
+  type GenerationProgress,
   type ModelIdPayload,
   type ModelRecord,
   type ProjectIdPayload,
@@ -44,8 +45,21 @@ import {
 import { BuildingsGatewayService } from '../buildings/buildings-gateway.service.js';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
+import {
+  GenerationRun,
+  IdleGenerationProgress,
+  type GenerationCall,
+} from './generation-progress.js';
 
 const minStepTimeoutMs = 1000;
+
+/**
+ * A generation in progress: the shared result and its checklist state.
+ */
+interface RunningGeneration {
+  task: Promise<ModelRecord>;
+  run: GenerationRun;
+}
 
 /**
  * Gateway side of model generation and file downloads.
@@ -53,7 +67,7 @@ const minStepTimeoutMs = 1000;
 @Injectable()
 export class ModelsGatewayService {
   private readonly logger = new Logger(ModelsGatewayService.name);
-  private readonly running = new Map<string, Promise<ModelRecord>>();
+  private readonly running = new Map<string, RunningGeneration>();
 
   constructor(
     @Inject(serviceClients.project) private readonly projectClient: ClientProxy,
@@ -72,18 +86,29 @@ export class ModelsGatewayService {
     const existing = this.running.get(projectId);
 
     if (existing) {
-      return existing;
+      return existing.task;
     }
 
     const timer = new StepTimer();
-    const task = this.RunGeneration(projectId, timer).finally(() => {
+    const run = new GenerationRun();
+    const task = this.RunGeneration(projectId, timer, run).finally(() => {
       this.running.delete(projectId);
       this.logger.log(`Generation of project ${projectId}: ${timer.Summary()}`);
     });
 
-    this.running.set(projectId, task);
+    this.running.set(projectId, { task, run });
 
     return task;
+  }
+
+  /**
+   * Checklist of the generation running for a project (polled by the
+   * frontend while its POST is pending). Not running once the run ended.
+   */
+  Progress(projectId: string): GenerationProgress {
+    return (
+      this.running.get(projectId)?.run.Snapshot() ?? IdleGenerationProgress()
+    );
   }
 
   /**
@@ -144,11 +169,13 @@ export class ModelsGatewayService {
    * the roads and waterways come from the same Overpass answer, so a
    * generation makes at most one Overpass request.
    * All steps share one 120 s deadline. Generated files are removed if saving fails.
-   * Each call is timed with `timer` (the parallel ones each on their own).
+   * Each call is timed with `timer` (the parallel ones each on their own) and,
+   * after the project read, tracked in `run` for the checklist.
    */
   private async RunGeneration(
     projectId: string,
     timer: StepTimer,
+    run: GenerationRun,
   ): Promise<ModelRecord> {
     const deadline = Date.now() + rpcTimeouts.generate;
     const project = await timer.Measure(
@@ -159,6 +186,15 @@ export class ModelsGatewayService {
         { id: projectId },
       ),
     );
+
+    /**
+     * Time one call and track it in the checklist.
+     */
+    const Step = <T>(call: GenerationCall, work: Promise<T>): Promise<T> =>
+      timer.Measure(call, run.Track(call, work));
+
+    run.SetSteps(project);
+
     const resolution = PlanGridResolution({
       sizeMm: project.frame.sizeMm,
       sizeMeters: project.area.sizeMeters,
@@ -171,7 +207,7 @@ export class ModelsGatewayService {
       project.area.sizeMeters,
     );
     const [grid, route, buildings, roads, waterways] = await Promise.all([
-      timer.Measure(
+      Step(
         'grid',
         SendRpc<BuildGridResult, BuildGridPayload>(
           this.terrainClient,
@@ -188,7 +224,7 @@ export class ModelsGatewayService {
           this.Remaining(deadline),
         ),
       ),
-      timer.Measure(
+      Step(
         'route',
         SendRpc<RouteFileRef, ProjectIdPayload>(
           this.projectClient,
@@ -198,7 +234,7 @@ export class ModelsGatewayService {
         ),
       ),
       project.buildings.enabled
-        ? timer.Measure(
+        ? Step(
             'buildings',
             this.buildingsGatewayService.RequestLayer(
               project,
@@ -207,18 +243,15 @@ export class ModelsGatewayService {
           )
         : Promise.resolve(null),
       project.roads.enabled
-        ? timer.Measure(
-            'roads',
-            this.RequestRoads(project, this.Remaining(deadline)),
-          )
+        ? Step('roads', this.RequestRoads(project, this.Remaining(deadline)))
         : Promise.resolve(null),
-      timer.Measure(
+      Step(
         'waterways',
         this.RequestWaterways(project, this.Remaining(deadline)),
       ),
     ]);
     const modelId = randomUUID();
-    const generated = await timer.Measure(
+    const generated = await Step(
       'model',
       SendRpc<GenerateModelResult, GenerateModelPayload>(
         this.modelClient,
@@ -247,7 +280,7 @@ export class ModelsGatewayService {
     );
 
     try {
-      return await timer.Measure(
+      return await Step(
         'save',
         SendRpc<ModelRecord, SaveModelPayload>(
           this.projectClient,

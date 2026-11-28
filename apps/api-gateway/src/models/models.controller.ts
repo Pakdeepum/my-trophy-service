@@ -6,7 +6,7 @@ import {
   Post,
   StreamableFile,
 } from '@nestjs/common';
-import type { ModelRecord } from '@app/contracts';
+import type { GenerationProgress, ModelRecord } from '@app/contracts';
 import { ModelsGatewayService } from './models-gateway.service.js';
 
 const uuidPipe = new ParseUUIDPipe({ version: '4' });
@@ -24,6 +24,15 @@ export class ModelsController {
   @Post('projects/:id/models')
   Generate(@Param('id', uuidPipe) id: string): Promise<ModelRecord> {
     return this.modelsGatewayService.Generate(id);
+  }
+
+  /**
+   * GET /api/projects/:id/models/progress: checklist of the running
+   * generation (`running: false` when none runs).
+   */
+  @Get('projects/:id/models/progress')
+  Progress(@Param('id', uuidPipe) id: string): GenerationProgress {
+    return this.modelsGatewayService.Progress(id);
   }
 
   /**
