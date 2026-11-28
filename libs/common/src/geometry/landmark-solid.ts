@@ -1,6 +1,11 @@
 import { landmarkModelLimits, type FrameSizeMm } from '@app/contracts';
-import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
-import { DecomposeSection } from './decompose.js';
+import type {
+  Box,
+  CrossSection,
+  Manifold,
+  ManifoldToplevel,
+} from 'manifold-3d';
+import { DecomposeSection, DecomposeSolid } from './decompose.js';
 import { ParseStl, StlToManifold } from './stl-reader.js';
 import { WasmScope } from './wasm-scope.js';
 
@@ -8,6 +13,21 @@ import { WasmScope } from './wasm-scope.js';
 // edges of thick parts, not real thin parts
 const minThinPieceMm2 = 1e-3;
 const roundSegments = 16;
+
+// Pieces smaller than this share of the model's volume are specks: they are
+// left out without counting as floating
+const minPieceVolumeShare = 1e-6;
+
+/**
+ * A landmark model in its own units after `CleanLandmarkModel`: one outward
+ * solid (`solid`, the caller deletes it), the pieces left out because they
+ * float (`floatingCount`), and the size of its bounding box.
+ */
+export interface CleanLandmark {
+  solid: Manifold;
+  floatingCount: number;
+  sizeUnits: [number, number, number];
+}
 
 /**
  * A landmark model ready to place, in mm at print scale: centered on the
@@ -26,6 +46,115 @@ export interface LandmarkSolid {
   footprint: CrossSection;
   scale: number;
   heightMm: number;
+}
+
+/**
+ * Size (x, y, z) of a bounding box.
+ */
+function BoxSize(box: Box): [number, number, number] {
+  return [
+    box.max[0] - box.min[0],
+    box.max[1] - box.min[1],
+    box.max[2] - box.min[2],
+  ];
+}
+
+/**
+ * One solid from the shells of an uploaded model. Model files often hold
+ * several shells that overlap (a spire standing into a roof), or a shell
+ * whose faces point inward (manifold-3d reads it as a hole, so what stands
+ * on it floats). Each shell is turned outward and all are unioned as
+ * separate operands, so overlaps are resolved. A hollow inside the model is
+ * filled. Returns a new manifold.
+ */
+export function NormalizeShells(
+  wasm: ManifoldToplevel,
+  solid: Manifold,
+): Manifold {
+  const scope = new WasmScope();
+
+  try {
+    const shells = DecomposeSolid(wasm, solid).map((shell) =>
+      scope.Track(shell),
+    );
+
+    if (shells.length === 1 && shells[0].volume() > 0) {
+      return shells[0].translate(0, 0, 0);
+    }
+
+    const outward = shells.map((shell) => {
+      if (shell.volume() >= 0) {
+        return shell;
+      }
+
+      // Same triangles in the opposite order: the faces point outward
+      const mesh = shell.getMesh();
+      const triVerts = new Uint32Array(mesh.triVerts.length);
+
+      for (let index = 0; index < triVerts.length; index += 3) {
+        triVerts[index] = mesh.triVerts[index];
+        triVerts[index + 1] = mesh.triVerts[index + 2];
+        triVerts[index + 2] = mesh.triVerts[index + 1];
+      }
+
+      return scope.Track(
+        new wasm.Manifold(
+          new wasm.Mesh({
+            numProp: mesh.numProp,
+            vertProperties: mesh.vertProperties,
+            triVerts,
+          }),
+        ),
+      );
+    });
+
+    return wasm.Manifold.union(outward);
+  } finally {
+    scope.Dispose();
+  }
+}
+
+/**
+ * Clean an uploaded model for a frame size (`NormalizeShells`), then leave
+ * out the pieces that would float on the print: their lowest point is above
+ * the bottom slice (half of `layerMm` above the model's bottom, at the
+ * model's scale for `sizeMm`), so nothing under them holds them up. Specks
+ * under `minPieceVolumeShare` of the volume are left out too, without
+ * counting. The upload check asks at the largest frame size, where this
+ * test is strictest.
+ */
+export function CleanLandmarkModel(
+  wasm: ManifoldToplevel,
+  raw: Manifold,
+  sizeMm: FrameSizeMm,
+): CleanLandmark {
+  const scope = new WasmScope();
+
+  try {
+    const united = scope.Track(NormalizeShells(wasm, raw));
+    const box = united.boundingBox();
+    const scale = LandmarkModelScale(BoxSize(box), sizeMm);
+    const bottomSliceTop = box.min[2] + landmarkModelLimits.layerMm / 2 / scale;
+    const minVolume = united.volume() * minPieceVolumeShare;
+    const pieces = DecomposeSolid(wasm, united)
+      .map((piece) => scope.Track(piece))
+      .filter((piece) => piece.volume() >= minVolume);
+    const grounded = pieces.filter(
+      (piece) => piece.boundingBox().min[2] <= bottomSliceTop,
+    );
+    const solid =
+      grounded.length === pieces.length && pieces.length === 1
+        ? united.translate(0, 0, 0)
+        : wasm.Manifold.compose(grounded);
+
+    return {
+      solid,
+      floatingCount: pieces.length - grounded.length,
+      sizeUnits: BoxSize(solid.boundingBox()),
+    };
+  } finally {
+    scope.Dispose();
+  }
 }
 
 /**
@@ -158,7 +287,8 @@ export function ThickenThinParts(
 
 /**
  * Read an uploaded landmark model (STL) and prepare it for a frame size and
- * rotation (see `LandmarkSolid`): scaled by `LandmarkModelScale`, turned
+ * rotation (see `LandmarkSolid`): cleaned by `CleanLandmarkModel` (shells
+ * joined, floating pieces left out), scaled by `LandmarkModelScale`, turned
  * clockwise seen from above, simplified at `simplifyMm`, thin parts grown.
  * terrain-service takes the footprint for the layer and model-service the
  * solid, from this same function. Throws `StlParseError` for a file that is
@@ -173,15 +303,14 @@ export function PrepareLandmarkSolid(
 
   try {
     const raw = scope.Track(StlToManifold(wasm, ParseStl(bytes)));
-    const box = raw.boundingBox();
-    const size: [number, number, number] = [
-      box.max[0] - box.min[0],
-      box.max[1] - box.min[1],
-      box.max[2] - box.min[2],
-    ];
+    const model = scope.Track(
+      CleanLandmarkModel(wasm, raw, options.sizeMm).solid,
+    );
+    const box = model.boundingBox();
+    const size = BoxSize(box);
     const scale = LandmarkModelScale(size, options.sizeMm);
     const centered = scope.Track(
-      raw.translate(
+      model.translate(
         -(box.min[0] + box.max[0]) / 2,
         -(box.min[1] + box.max[1]) / 2,
         -box.min[2],

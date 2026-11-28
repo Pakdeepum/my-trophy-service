@@ -1,5 +1,6 @@
 import {
   BinaryStlTriangleCount,
+  CleanLandmarkModel,
   CreateRpcError,
   ParseStl,
   StlParseError,
@@ -7,11 +8,14 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
+  frameSizesMm,
   landmarkModelUpload,
   type LandmarkModelInspection,
   type LandmarkModelRejectReason,
 } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
+
+const largestFrameSizeMm = frameSizesMm[frameSizesMm.length - 1];
 
 /**
  * The INVALID_FILE error of a rejected landmark model, with the reason the
@@ -24,9 +28,11 @@ function RejectError(reason: LandmarkModelRejectReason, message: string) {
 /**
  * Check an uploaded landmark model: an STL (binary or ASCII) of at most
  * `landmarkModelUpload.maxTriangles` triangles that is a closed solid
- * (manifold-3d status `NoError`, some volume). Returns its triangle count
- * and the size of its bounding box in the file's units. Throws INVALID_FILE
- * with `details.reason` otherwise; no repair is tried.
+ * (manifold-3d status `NoError`, some volume), with no piece that floats
+ * once its shells are joined (`CleanLandmarkModel`). Returns its triangle
+ * count and the size of its cleaned bounding box in the file's units.
+ * Throws INVALID_FILE with `details.reason` otherwise; holes and crossing
+ * surfaces are not repaired.
  */
 export function InspectLandmarkModel(
   wasm: ManifoldToplevel,
@@ -54,17 +60,23 @@ export function InspectLandmarkModel(
     }
 
     const manifold = StlToManifold(wasm, parsed);
-    const box = manifold.boundingBox();
+
+    // The largest frame size has the strictest floating test
+    const clean = CleanLandmarkModel(wasm, manifold, largestFrameSizeMm);
 
     manifold.delete();
+    clean.solid.delete();
+
+    if (clean.floatingCount > 0) {
+      throw RejectError(
+        'floatingParts',
+        `${clean.floatingCount} pieces of the model do not reach its bottom`,
+      );
+    }
 
     return {
       triangleCount: parsed.triangleCount,
-      sizeUnits: [0, 1, 2].map((axis) => box.max[axis] - box.min[axis]) as [
-        number,
-        number,
-        number,
-      ],
+      sizeUnits: clean.sizeUnits,
     };
   } catch (error) {
     if (error instanceof StlParseError) {

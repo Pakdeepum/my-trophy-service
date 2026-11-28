@@ -18,14 +18,18 @@ export const landmarkModelUpload = {
  * `INVALID_FILE`):
  * - `notStl`: neither a binary nor an ASCII STL
  * - `empty`: no triangles, or no volume
- * - `notManifold`: not watertight, or crossing itself (no repair is tried)
+ * - `notManifold`: not watertight, or crossing itself (no repair is tried;
+ *   shells that overlap or face inward are fine, they are joined)
  * - `tooManyTriangles`: over `landmarkModelUpload.maxTriangles`
+ * - `floatingParts`: after the shells are joined, a piece does not reach
+ *   the model's bottom, so it would float on the print
  */
 export const landmarkModelRejectReasons = [
   'notStl',
   'empty',
   'notManifold',
   'tooManyTriangles',
+  'floatingParts',
 ] as const;
 
 export type LandmarkModelRejectReason =

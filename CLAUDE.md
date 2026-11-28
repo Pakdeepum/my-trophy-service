@@ -20,7 +20,7 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 - Services talk over TCP (`@nestjs/microservices`), with no broker. Use constants from `libs/contracts`, not string literals.
 - Never send large data over TCP. Height grids, class grids and meshes are written to `storage/`, and messages carry only ids and paths.
 - All services share the local filesystem for the POC. Later it becomes object storage.
-- The gateway applies an RxJS `timeout` to every client call (120 s for generation).
+- The gateway applies an RxJS `timeout` to every client call (300 s for generation).
 
 ## Folders
 
@@ -80,7 +80,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 **Generation limits:** `generationLimits` in `libs/contracts/src/generation.ts`:
 - at most 300 cells per side
 - at most 64 tiles
-- at most 1M triangles
+- triangles: over 1.5M (`warnTriangles`) the model is made with `stats.manyTriangles`; over 2M (`maxTriangles`) it fails with `TOO_MANY_TRIANGLES`
 - auto exaggeration capped at 10×, and at the noise cap of `terrainSmoothing`
 - minimum thickness 7.4 mm under the lowest point (magnet hole 5.2 + roof 1 + deepest top cut: a 1 mm water cap recessed 0.2); stored project values below it are lifted
 - minimum feature 0.8 mm (two nozzle lines): the gap-fill size and the cap for edge-piece removal, not the route width
@@ -93,7 +93,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildingLimits`: min width 0.8 mm and area 1 mm² at print scale, simplify 0.05 mm, at most 5000 buildings / 60k vertices, no buildings above 40 km.
 - `landmarkLimits`: 50 landmarks from at most 150 candidates, 2 mm short side (stretch at most 3×), shrink steps 1.6 / 1.2 / 0.82 mm, nudge rings ¼–1 × the short side (8/16/16/16 directions), 0.4 mm from the route, 0.8 mm apart, collision over 0.01 mm², bonus cap 5, utility factor 0.3, at most 1000 Wikidata ids per layer. `buildingModes` (`domain.ts`): `landmarks`, `cityBlocks`.
 - `cityBlockLimits`: buildings closer than 0.8 mm merge (closing radius 0.4 mm), floor 0.4 mm wide and 0.16 mm² (smaller pieces dropped; the Overpass perimeter filter uses it for both modes), pieces between the floor and 0.8 mm / 1 mm² enlarged to 0.82 mm and 1.05 mm², 0.4 mm from the route, towers at max(1.5 × plinth, plinth + 6 m).
-- `landmarkModelLimits`: base 8 / 10 / 12 mm at 100 / 150 / 200 mm, at most 20 mm tall, thin parts grown to 0.8 mm per 0.2 mm slice, simplify 0.01 mm, footprint simplify 0.01 mm and solid kept inside the footprint + 0.02 mm, 0.4 mm from the route, from each other and from other buildings, nudge rings ¼–1 × the model's longest side (8/16/16/16 directions), collision over 0.01 mm², at most 20 per layer. `libs/common/src/geometry/landmark-solid.ts` (`PrepareLandmarkSolid`, `LandmarkModelScale`, `ThickenThinParts`) is shared by terrain-service (footprint) and model-service (solid).
+- `landmarkModelLimits`: base 12 / 15 / 18 mm at 100 / 150 / 200 mm, at most 20 mm tall, thin parts grown to 0.5 mm per 0.2 mm slice (pieces whose lowest point is above the first half layer float and are left out), simplify 0.01 mm, footprint simplify 0.01 mm and solid kept inside the footprint + 0.02 mm, 0.4 mm from the route, from each other and from other buildings, nudge rings ¼–1 × the model's longest side (8/16/16/16 directions), collision over 0.01 mm², at most 20 per layer. `libs/common/src/geometry/landmark-solid.ts` (`PrepareLandmarkSolid`, `CleanLandmarkModel`, `NormalizeShells`, `LandmarkModelScale`, `ThickenThinParts`) is shared by terrain-service (footprint) and model-service (solid and upload check).
 - `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall, 0.02 mm short of the route footprint (`routeMarginMm`), terrace tiles of 4 mm for blocks whose ground range is over 0.4 mm.
 - `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
@@ -103,13 +103,13 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Terrain colors:** `landCoverGeometry` in the same file: cap depth 1 mm, smallest patch 2 mm², narrowest strip 0.8 mm, water flat range 10 m, region simplify 0.01 mm, cap floor 20 part gaps above the pocket floor (holds the gap on slopes up to 19:1), levels water −0.2 mm and roads −0.1 mm, route inset 0.05 mm. `modelPartOrder` is the part order (body, water, forest, green, urban, snow, roads, buildings, route); a merged part takes the first role of its members.
 
-**Terrain smoothing:** `terrainSmoothing` in the same file: heights smoothed over a 60 m footprint (added sigma √(60² − cell²), skipped under 0.5 cell), and auto exaggeration keeps 3 m of noise at or below 0.8 mm on the print (never below 1×).
+**Terrain smoothing:** `terrainSmoothing` in the same file: heights smoothed over a 60 m footprint (added sigma √(60² − cell²), skipped under 0.5 cell), wider above 4× exaggeration (60 m × exaggeration / 4, at most 150 m), and auto exaggeration keeps 3 m of noise at or below 0.8 mm on the print (never below 1×).
 
 **Magnets and base:** `magnetGeometry` (holes Ø5.2 × 5.2 mm for Ø5 × 5 mm magnets, 48 segments drawn outside the circle, 1 mm roof, rays at 90/210/330°, 0.65 of the way to the outline) and `baseGeometry` (clearance 0.3 mm, chamfer 0.6 mm, rim 6/8/10 mm per size, pocket 4 mm, 1.2 mm under the holes, engrave 1 mm, text "My Trophy" at 6 % of the size with a stroke of 15 % of the cap height, 10 mm plate gap in the 3MF) in the same file.
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (19). The hash also counts the landmark models near the area (their print fields) while buildings are on. Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (20). The hash also counts the landmark models near the area (their print fields) while buildings are on. Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
@@ -126,6 +126,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 | INVALID_GPX | 422 |
 | INVALID_PAYLOAD / INVALID_FILE | 400 |
 | TOO_MANY_COLORS | 400 |
+| TOO_MANY_TRIANGLES | 422 |
 | TERRAIN_UNAVAILABLE | 502 |
 | LANDCOVER_UNAVAILABLE | 502 |
 | BUILDINGS_UNAVAILABLE | 502 |

@@ -6,10 +6,26 @@ import type { HeightGrid } from '../grid/grid-reader.js';
  * its cell size does not already cover. 0 when the cells are at least as
  * large as the footprint (wide areas).
  */
-export function SmoothingSigmaMeters(cellMeters: number): number {
-  const { footprintMeters } = terrainSmoothing;
-
+export function SmoothingSigmaMeters(
+  cellMeters: number,
+  footprintMeters: number = terrainSmoothing.footprintMeters,
+): number {
   return Math.sqrt(Math.max(0, footprintMeters ** 2 - cellMeters ** 2));
+}
+
+/**
+ * Smoothing footprint (m) for an exaggeration: the base footprint, grown in
+ * proportion above `wideFromExaggeration` (flat areas show data noise as
+ * waves), up to `maxFootprintMeters`.
+ */
+export function SmoothingFootprintMeters(exaggeration: number): number {
+  const { footprintMeters, wideFromExaggeration, maxFootprintMeters } =
+    terrainSmoothing;
+
+  return Math.min(
+    maxFootprintMeters,
+    footprintMeters * Math.max(1, exaggeration / wideFromExaggeration),
+  );
 }
 
 /**
@@ -94,8 +110,11 @@ function Blur2d(
  * - Land nodes take a weighted mean of land nodes only (normalized
  *   convolution), so the coast is not pulled down toward the sea.
  */
-export function SmoothHeights(grid: HeightGrid): number {
-  const sigmaMeters = SmoothingSigmaMeters(grid.cellMeters);
+export function SmoothHeights(
+  grid: HeightGrid,
+  footprintMeters: number = terrainSmoothing.footprintMeters,
+): number {
+  const sigmaMeters = SmoothingSigmaMeters(grid.cellMeters, footprintMeters);
   const sigmaCells = sigmaMeters / grid.cellMeters;
 
   if (sigmaCells < terrainSmoothing.minSigmaCells) {
@@ -133,4 +152,34 @@ export function SmoothHeights(grid: HeightGrid): number {
   grid.maxHeight = maxHeight;
 
   return sigmaMeters;
+}
+
+/**
+ * Smooth the heights for the exaggeration they print with: first at the base
+ * footprint, then `ExaggerationOf` (the vertical scale of those heights)
+ * picks the footprint (`SmoothingFootprintMeters`). When it is wider, the
+ * original heights are smoothed again with it, once (the final
+ * exaggeration may differ a little). Returns the sigma and footprint used.
+ */
+export function SmoothHeightsForExaggeration(
+  grid: HeightGrid,
+  ExaggerationOf: (smoothed: HeightGrid) => number,
+): { sigmaMeters: number; footprintMeters: number } {
+  const original = grid.heights.slice();
+  const { minHeight, maxHeight } = grid;
+  const baseSigma = SmoothHeights(grid);
+  const footprintMeters = SmoothingFootprintMeters(ExaggerationOf(grid));
+
+  if (footprintMeters <= terrainSmoothing.footprintMeters) {
+    return {
+      sigmaMeters: baseSigma,
+      footprintMeters: terrainSmoothing.footprintMeters,
+    };
+  }
+
+  grid.heights.set(original);
+  grid.minHeight = minHeight;
+  grid.maxHeight = maxHeight;
+
+  return { sigmaMeters: SmoothHeights(grid, footprintMeters), footprintMeters };
 }

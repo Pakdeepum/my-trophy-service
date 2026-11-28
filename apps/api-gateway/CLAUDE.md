@@ -89,7 +89,7 @@ The following endpoints exist; the rest come in later phases:
 - `roads.enabled` (boolean).
 - project-service checks the ids against the catalog and the color limit (`INVALID_PAYLOAD`, `TOO_MANY_COLORS`).
 
-**Generation:** `terrain.buildGrid` always gets `withLandCover: true`: water is always its own recessed region, so every model needs the class grid. While `project.roads.enabled`, `terrain.buildRoads` runs in parallel with the grid, the route file and the buildings, with `withBuildings: project.buildings.enabled` (with buildings on, the roads come from the same Overpass answer). Its ref goes into `model.generate` as `roads` (null when off), plus `project.roads` and `project.palette`. The roads call gets the time left before the 120 s deadline.
+**Generation:** `terrain.buildGrid` always gets `withLandCover: true`: water is always its own recessed region, so every model needs the class grid. While `project.roads.enabled`, `terrain.buildRoads` runs in parallel with the grid, the route file and the buildings, with `withBuildings: project.buildings.enabled` (with buildings on, the roads come from the same Overpass answer). Its ref goes into `model.generate` as `roads` (null when off), plus `project.roads` and `project.palette`. The roads call gets the time left before the generation deadline (120 s then, 300 s now).
 
 **Waterways (D3):** every generation also calls `terrain.buildWaterways` in the same `Promise.all`, with `withBuildings` and `withRoads` from the project. terrain-service reads the waterways and water areas from the Overpass query the buildings or roads already use, so a generation makes at most one Overpass request. The ref goes into `model.generate` as `waterways` (always set). `WATERWAYS_UNAVAILABLE` maps to 502.
 
@@ -131,7 +131,7 @@ The following endpoints exist; the rest come in later phases:
 
 **`ModelsGatewayService.Generate`:**
 - Steps: project, then `PlanGridResolution`, then `terrain.buildGrid`, then `model.generate`, then `model.save`.
-- All steps share one 120 s deadline.
+- All steps share one deadline (`rpcTimeouts.generate`): 120 s at first, 300 s since a dense city at 200 mm (Bangkok 9.6 km) took about a minute of mesh work plus a first Overpass download.
 - Concurrent requests for the same project share one run.
 - If the save fails (not on a timeout), it removes `models/<id>`.
 
@@ -142,5 +142,6 @@ The following endpoints exist; the rest come in later phases:
 ## Rules
 
 - Use `ClientProxy` with message-pattern constants from `libs/contracts`. Call through `SendRpc()`.
-- Apply an RxJS `timeout` to every call (120 s for generation).
+- Apply an RxJS `timeout` to every call (300 s for generation).
+- `TOO_MANY_TRIANGLES` (a model over 2M triangles) maps to 422.
 - Pass only ids and paths between services. Never pass grids or meshes.

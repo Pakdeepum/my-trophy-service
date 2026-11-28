@@ -269,13 +269,13 @@ describe('BuildBuildingLayer (city blocks)', () => {
   });
 
   it('puts a landmark model first and makes the blocks give way to it', () => {
-    // The 60 x 40 unit model prints 8 x 5.33 mm (40 x 26.7 m); way/2 reaches
+    // The 60 x 40 unit model prints 12 x 8 mm (60 x 40 m); way/2 reaches
     // into it, way/3 stands far away
     const layer = BuildBuildingLayer({
       ...BlocksInput(
         wasm,
         Area(500, 100),
-        Osm([Building(2, 22, 0, 10), Building(3, 60, 0, 10)]),
+        Osm([Building(2, 32, 0, 10), Building(3, 60, 0, 10)]),
       ),
       landmarkModels: [{ ref: modelRef, bytes: BoxStl(wasm, 60, 40, 30) }],
     });
@@ -298,14 +298,14 @@ describe('BuildBuildingLayer (city blocks)', () => {
         center,
       },
     });
-    expect(model.properties.model?.heightMm).toBeCloseTo(4, 6);
+    expect(model.properties.model?.heightMm).toBeCloseTo(6, 6);
     expect(blocks.map((block) => block.properties.osmId).sort()).toEqual([
       'way/2',
       'way/3',
     ]);
 
-    // Model edge at 20 m plus the 0.4 mm (2 m) clearance
-    expect(Math.min(...nearXs)).toBeGreaterThan(22 - 0.1);
+    // Model edge at 30 m plus the 0.4 mm (2 m) clearance
+    expect(Math.min(...nearXs)).toBeGreaterThan(32 - 0.1);
   });
 
   it('writes the area, attribution and an empty skipped layer', () => {

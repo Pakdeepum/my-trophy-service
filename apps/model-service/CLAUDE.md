@@ -11,6 +11,16 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 - `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
 
+## Implemented (pipeline 20: landmark shells, wider smoothing in flat areas, triangle limits)
+
+- **Landmark shells** (`libs/common/src/geometry/landmark-solid.ts`): `NormalizeShells` splits the model into shells (`DecomposeSolid`), turns a shell with negative volume outward (triangle order reversed) and unions all shells as separate operands. A single outward shell is copied. `CleanLandmarkModel(wasm, raw, sizeMm)` then leaves out the pieces whose lowest point is above the bottom slice (half of `layerMm` at the model's scale for that size) and specks under 1e-6 of the volume, and returns `floatingCount` and the cleaned box size. `PrepareLandmarkSolid` runs it first, so the scale comes from the cleaned model.
+  - Seen on the user's uploads: Golden Mountain had an inward terrace (volume −29.8), so its chedi floated 0.24 mm over the hill; the Grand Palace's side spires were separate overlapping shells and were cut to 0.01 mm stubs. Both are one piece now.
+- `InspectLandmarkModel` cleans at the largest frame size (the strictest floating test) and rejects `floatingParts`; `sizeUnits` is the cleaned box.
+- `landmarkModelLimits`: base 12 / 15 / 18 mm, `thickenMm` 0.5 (thin parts end 0.5–0.75 mm). The Grand Palace grows 27 % in volume instead of 50 %.
+- **Smoothing** (`mesh/terrain-smooth.ts`): `SmoothHeightsForExaggeration(grid, ExaggerationOf)` smooths at 60 m, asks the generator for the exaggeration of those heights (outline height range + `ComputeVerticalScale`), and when `SmoothingFootprintMeters` (60 m × exaggeration / 4, at most 150 m) is wider, smooths the original heights again with it, once. `SmoothHeights` and `SmoothingSigmaMeters` take the footprint.
+- **Triangles:** over `generationLimits.warnTriangles` (1.5M) the model is made with `stats.manyTriangles: true` (false otherwise); over `maxTriangles` (2M) the generator and `BuildTerrainSolid` throw `TOO_MANY_TRIANGLES` with `details { triangleCount, limit }`.
+- Measured on "AMAZING THAILAND MARATHON BANGKOK 2026 - 21K" (hexagon 200 mm, 9.6 km, city blocks, roads with minor roads, 2 landmark models) before these changes: 51 s, 54 s CPU, peak RSS 2.6 GB, 1,631,550 triangles (body + buildings 947k, roads 491k, water 179k, route 15k); assemble 19 s, holesAndChecks 6.4 s, waterRoadCaps 6.2 s, levelStrips 5.8 s, buildings 4.7 s, toMesh 3.7 s, write 3.0 s. 3MF 19.8 MB, ZIP 35.8 MB, model folder 134 MB.
+
 ## Implemented (D7.2, landmark models print)
 
 - `building-layer-reader.ts`: layer v4; `model` features need valid print facts (`IsModelPlacement`: uuid, stored STL path, scale, rotation 0–359, center, height up to 20 mm); the ref count may be 5000 + 20. `ProjectBuildingsMm` leaves models out; `ProjectLandmarkModelsMm` groups their pieces by model id, with the center in mm.
@@ -99,7 +109,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 ## Implemented (terrain smoothing)
 
 **Smoothing** (`mesh/terrain-smooth.ts`, `SmoothHeights`): runs right after `ReadHeightGrid`, before the land cover, so water flattening, labels, the height range and every part see the same surface.
-- Gaussian with sigma `SmoothingSigmaMeters` = √(60² − cell²) m: the cell already covers part of the 60 m footprint. Skipped under 0.5 cell, so wide areas (cells of about 60 m or more) are not changed.
+- Gaussian with sigma `SmoothingSigmaMeters` = √(60² − cell²) m: the cell already covers part of the 60 m footprint. Skipped under 0.5 cell, so wide areas (cells of about 60 m or more) are not changed. Since pipeline 20 the footprint grows above 4× exaggeration (see above).
 - Separable blur, edge nodes repeated.
 - Sea nodes (height 0 or below) stay as they are. Land nodes take a weighted mean of land nodes only (normalized convolution), so the coast is not pulled toward 0.
 - Updates `grid.minHeight` and `grid.maxHeight`. The sigma used is in the generation log.
@@ -193,7 +203,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 - Parts are disjoint with a hairline gap. P5 adds color cap and road claims before the buildings.
 - Booleans may move the body surface next to the groove by up to the 0.02 mm tolerance.
 
-**Checks:** every part has status `NoError` and no open edges. The body must have genus 0; a route loop is a ring and the buildings are many pieces, so they may not. The total triangle count must stay at or under 1M.
+**Checks:** every part has status `NoError` and no open edges. The body must have genus 0; a route loop is a ring and the buildings are many pieces, so they may not. The total triangle count must stay at or under 1M (2M since pipeline 20, with a notice over 1.5M).
 
 **Export:**
 - One binary STL per part.

@@ -44,6 +44,42 @@ function BoxStl(sx: number, sy: number, sz: number, keep = 12): Uint8Array {
 }
 
 /**
+ * Binary STL of two boxes: `BoxStl(sx, sy, sz)` and a 1-unit cube whose
+ * bottom is `gapZ` above the first box's top (it floats when gapZ > 0).
+ */
+function TwoBoxesStl(
+  sx: number,
+  sy: number,
+  sz: number,
+  gapZ: number,
+): Uint8Array {
+  const first = BoxStl(sx, sy, sz);
+  const second = BoxStl(1, 1, 1);
+  const secondView = new DataView(second.buffer);
+
+  // Lift every z of the cube
+  for (let tri = 0; tri < 12; tri++) {
+    for (let corner = 0; corner < 3; corner++) {
+      const offset = 84 + tri * 50 + 12 + corner * 12 + 8;
+
+      secondView.setFloat32(
+        offset,
+        secondView.getFloat32(offset, true) + sz + gapZ,
+        true,
+      );
+    }
+  }
+
+  const bytes = new Uint8Array(84 + 24 * 50);
+
+  bytes.set(first.subarray(84), 84);
+  bytes.set(second.subarray(84), 84 + 12 * 50);
+  new DataView(bytes.buffer).setUint32(80, 24, true);
+
+  return bytes;
+}
+
+/**
  * The `details.reason` of the INVALID_FILE error a call throws.
  */
 function RejectReason(Run: () => unknown): unknown {
@@ -77,6 +113,17 @@ describe('InspectLandmarkModel', () => {
       triangleCount: 12,
       sizeUnits: [4, 2, 7],
     });
+  });
+
+  it('joins overlapping shells and rejects a floating piece', () => {
+    // The cube sinks 0.5 into the box: one solid 7.5 tall
+    expect(InspectLandmarkModel(wasm, TwoBoxesStl(4, 2, 7, -0.5))).toEqual({
+      triangleCount: 24,
+      sizeUnits: [4, 2, 7.5],
+    });
+    expect(
+      RejectReason(() => InspectLandmarkModel(wasm, TwoBoxesStl(4, 2, 7, 2))),
+    ).toBe('floatingParts');
   });
 
   it('rejects open meshes, other files and too many triangles', () => {

@@ -261,6 +261,10 @@
     "th": "ถนนซอยในพื้นที่นี้หนาแน่นเกินไป ถ้าพิมพ์จะเป็นสีถนนทึบทั้งผืน จึงพิมพ์เฉพาะถนนสายหลัก",
     "en": "Minor streets are too dense in this area and would print as solid road color, so only the major roads are printed."
   },
+  "generate.manyTriangles": {
+    "th": "โมเดลนี้มีสามเหลี่ยมเกิน 1,500,000 ไฟล์ใหญ่ slicer อาจเปิดช้า ลดได้โดยลดขนาดพื้นที่ ปิดถนน หรือใช้โหมดแลนด์มาร์ก",
+    "en": "This model has more than 1,500,000 triangles. The file is large and slicers may be slow. A smaller area, roads off or landmarks mode makes it lighter."
+  },
   "generate.waterwayCount": {
     "th": "จำนวนช่วงแม่น้ำและคลองบนโมเดล",
     "en": "River and canal pieces on the model"
@@ -423,6 +427,10 @@
     "th": "โมเดลมีสามเหลี่ยมเกิน 500,000 ลดรายละเอียดก่อน",
     "en": "The model has more than 500,000 triangles. Reduce it first."
   },
+  "landmarkModels.reject.floatingParts": {
+    "th": "โมเดลมีชิ้นที่ลอย (ไม่ต่อกับฐานของโมเดล) จะพิมพ์กลางอากาศ ต่อชิ้นนั้นให้ถึงฐานหรือลบออก แล้วอัปโหลดใหม่",
+    "en": "Part of the model floats (it does not reach the model's bottom), so it would print in the air. Join it to the model or remove it, then upload again."
+  },
   "error.generic": { "th": "เกิดข้อผิดพลาด", "en": "Something went wrong" },
   "error.network": {
     "th": "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้",
@@ -476,6 +484,10 @@
   "error.modelFailed": {
     "th": "สร้างโมเดลไม่สำเร็จ",
     "en": "Could not build the model"
+  },
+  "error.tooManyTriangles": {
+    "th": "โมเดลมีสามเหลี่ยมเกิน 2,000,000 จึงสร้างไฟล์ไม่ได้ ลองลดขนาดพื้นที่ ปิดถนน ใช้โหมดแลนด์มาร์ก หรือลด exaggeration",
+    "en": "The model has more than 2,000,000 triangles, so it cannot be built. Try a smaller area, roads off, landmarks mode or a lower exaggeration."
   },
   "error.tooManyColors": {
     "th": "โปรเจกต์ใช้สีเกินจำนวนสูงสุด",

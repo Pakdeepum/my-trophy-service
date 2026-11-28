@@ -168,7 +168,7 @@ export class ModelsGatewayService {
    * The map usually built the building layer already, so it comes from cache;
    * the roads and waterways come from the same Overpass answer, so a
    * generation makes at most one Overpass request.
-   * All steps share one 120 s deadline. Generated files are removed if saving fails.
+   * All steps share one 300 s deadline. Generated files are removed if saving fails.
    * Each call is timed with `timer` (the parallel ones each on their own) and,
    * after the project read, tracked in `run` for the checklist.
    */

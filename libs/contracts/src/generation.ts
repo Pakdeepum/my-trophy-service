@@ -6,7 +6,13 @@ export const generationLimits = {
   maxCellsPerSide: 300,
   maxGridCells: 1_000_000,
   maxTiles: 64,
-  maxTriangles: 1_000_000,
+
+  // Over `warnTriangles` the model is still made, with a notice (the file is
+  // large and slicers get slow); over `maxTriangles` it fails with
+  // TOO_MANY_TRIANGLES. A dense city at 200 mm (Bangkok 9.6 km, city blocks,
+  // minor roads) is about 1.4M.
+  warnTriangles: 1_500_000,
+  maxTriangles: 2_000_000,
   // Solid under the lowest point: a magnet hole (5.2) + its roof (1) + the
   // deepest cut from the top: a water cap (1) recessed 0.2 below the surface
   minThicknessMm: 7.4,
@@ -183,8 +189,10 @@ export const cityBlockLimits = {
  *   model scales the same on every axis, so its height follows its own
  *   proportions; a model taller than `maxHeightMm` is scaled down as a whole.
  * - `thickenMm` / `layerMm`: the model is sliced every `layerMm` (one print
- *   layer); parts of a slice narrower than `thickenMm` are grown to it and
- *   added back as thin layer prisms.
+ *   layer); parts of a slice narrower than `thickenMm` (a bit more than one
+ *   0.4 mm nozzle line) are grown to it and added back as thin layer prisms.
+ *   A piece whose lowest point is above the middle of the first layer
+ *   floats and is left out.
  * - `simplifyMm`: mesh simplify tolerance at print scale.
  * - `footprintSimplifyMm` / `columnGrowMm`: the footprint in the layer is
  *   simplified by this much; the printed solid is kept inside the footprint
@@ -199,9 +207,9 @@ export const cityBlockLimits = {
  * - `maxPerLayer`: models per building layer, oldest first.
  */
 export const landmarkModelLimits = {
-  baseMm: { 100: 8, 150: 10, 200: 12 },
+  baseMm: { 100: 12, 150: 15, 200: 18 },
   maxHeightMm: 20,
-  thickenMm: 0.8,
+  thickenMm: 0.5,
   layerMm: 0.2,
   simplifyMm: 0.01,
   footprintSimplifyMm: 0.01,
@@ -363,18 +371,24 @@ export const landCoverGeometry = {
 /**
  * Noise reduction of the height grid. The elevation data (SRTM in most
  * places) is a surface model with about 30 m of detail and a few meters of
- * noise; a small area samples it finer than that and exaggerates the noise
- * into waves.
+ * noise (buildings and trees count as ground); a small area samples it finer
+ * than that, and a flat area exaggerates the noise into waves.
  * - `footprintMeters`: heights are smoothed as if averaged over this ground
  *   distance (Gaussian sigma). A grid cell already covers part of it, so the
  *   added sigma is sqrt(footprint² - cell²). Cells of this size or larger
  *   (wide areas) are left as they are.
+ * - `wideFromExaggeration`, `maxFootprintMeters`: with a higher exaggeration
+ *   (flat areas) the footprint grows in proportion, footprint × exaggeration
+ *   / `wideFromExaggeration`, up to `maxFootprintMeters` (150 m at 10x).
+ *   The exaggeration is the one the heights get after the base smoothing.
  * - `minSigmaCells`: a smaller added sigma, in cells, is skipped.
  * - `noiseMeters`, `maxNoiseMm`: auto exaggeration never lifts this much data
  *   noise above `maxNoiseMm` on the print (but never goes below 1x for it).
  */
 export const terrainSmoothing = {
   footprintMeters: 60,
+  wideFromExaggeration: 4,
+  maxFootprintMeters: 150,
   minSigmaCells: 0.5,
   noiseMeters: 3,
   maxNoiseMm: 0.8,

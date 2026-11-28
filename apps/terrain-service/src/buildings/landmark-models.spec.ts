@@ -237,16 +237,16 @@ describe('PlaceLandmarkModels', () => {
 
     expect(free.placed).toHaveLength(1);
     expect(free.placed[0].centerMm[0]).toBeCloseTo(0, 6);
-    expect(free.placed[0].scale).toBeCloseTo(8 / 60, 9);
-    expect(free.placed[0].heightMm).toBeCloseTo(4, 6);
-    expect(PiecesArea(free.placed[0].pieces)).toBeCloseTo(8 * (16 / 3), 2);
-    expect(free.obstacle?.area()).toBeGreaterThan(8 * (16 / 3));
+    expect(free.placed[0].scale).toBeCloseTo(12 / 60, 9);
+    expect(free.placed[0].heightMm).toBeCloseTo(6, 6);
+    expect(PiecesArea(free.placed[0].pieces)).toBeCloseTo(12 * 8, 2);
+    expect(free.obstacle?.area()).toBeGreaterThan(12 * 8);
 
-    // The route + 0.4 mm covers |y| < 0.8; the 5.33 mm deep model moves off it
+    // The route + 0.4 mm covers |y| < 0.8; the 8 mm deep model moves off it
     expect(Math.abs(nudged.placed[0].centerMm[1])).toBeGreaterThanOrEqual(
-      0.8 + 8 / 3 - 1e-6,
+      0.8 + 4 - 1e-6,
     );
-    expect(PiecesArea(nudged.placed[0].pieces)).toBeCloseTo(8 * (16 / 3), 2);
+    expect(PiecesArea(nudged.placed[0].pieces)).toBeCloseTo(12 * 8, 2);
 
     free.obstacle?.delete();
     nudged.obstacle?.delete();
@@ -279,7 +279,7 @@ describe('PlaceLandmarkModels', () => {
     expect(result.failedCount).toBe(1);
     expect(model.centerMm).toEqual(PointMm(model.ref.point, area));
     expect(model.pieces.length).toBeGreaterThanOrEqual(2);
-    expect(PiecesArea(model.pieces)).toBeLessThan(8 * (16 / 3) * 0.6);
+    expect(PiecesArea(model.pieces)).toBeLessThan(12 * 8 * 0.6);
 
     result.obstacle?.delete();
   });

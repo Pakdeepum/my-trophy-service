@@ -19,7 +19,7 @@ export class ModelsController {
   constructor(private readonly modelsGatewayService: ModelsGatewayService) {}
 
   /**
-   * POST /api/projects/:id/models: generate synchronously (up to 120 s).
+   * POST /api/projects/:id/models: generate synchronously (up to 300 s).
    */
   @Post('projects/:id/models')
   Generate(@Param('id', uuidPipe) id: string): Promise<ModelRecord> {

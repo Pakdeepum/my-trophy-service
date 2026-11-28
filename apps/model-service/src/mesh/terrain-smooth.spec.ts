@@ -1,5 +1,10 @@
 import type { HeightGrid } from '../grid/grid-reader.js';
-import { SmoothHeights, SmoothingSigmaMeters } from './terrain-smooth.js';
+import {
+  SmoothHeights,
+  SmoothHeightsForExaggeration,
+  SmoothingFootprintMeters,
+  SmoothingSigmaMeters,
+} from './terrain-smooth.js';
 
 /**
  * Square test grid with heights from a function of (col, row).
@@ -34,6 +39,74 @@ describe('SmoothingSigmaMeters', () => {
     expect(SmoothingSigmaMeters(6.5)).toBeCloseTo(Math.sqrt(3600 - 42.25));
     expect(SmoothingSigmaMeters(60)).toBe(0);
     expect(SmoothingSigmaMeters(90)).toBe(0);
+    expect(SmoothingSigmaMeters(90, 150)).toBeCloseTo(120);
+  });
+});
+
+describe('SmoothingFootprintMeters', () => {
+  it('grows with the exaggeration above 4x, up to 150 m', () => {
+    expect(SmoothingFootprintMeters(1)).toBe(60);
+    expect(SmoothingFootprintMeters(4)).toBe(60);
+    expect(SmoothingFootprintMeters(6)).toBeCloseTo(90);
+    expect(SmoothingFootprintMeters(10)).toBeCloseTo(150);
+    expect(SmoothingFootprintMeters(20)).toBe(150);
+  });
+});
+
+describe('SmoothHeightsForExaggeration', () => {
+  /**
+   * Flat ground with a checkerboard of +-2 m noise.
+   */
+  const Noisy = () =>
+    MakeGrid(41, 10, (col, row) => 10 + ((col + row) % 2 === 0 ? 2 : -2));
+
+  /**
+   * Height range left in the middle of a grid (away from the edges).
+   */
+  const MiddleRange = (grid: HeightGrid): number => {
+    const values: number[] = [];
+
+    for (let row = 15; row <= 25; row++) {
+      for (let col = 15; col <= 25; col++) {
+        values.push(grid.heights[row * grid.cols + col]);
+      }
+    }
+
+    return Math.max(...values) - Math.min(...values);
+  };
+
+  it('keeps the base footprint for a low exaggeration', () => {
+    const grid = Noisy();
+    const plain = Noisy();
+    const result = SmoothHeightsForExaggeration(grid, () => 3);
+
+    SmoothHeights(plain);
+
+    expect(result.footprintMeters).toBe(60);
+    expect(result.sigmaMeters).toBeCloseTo(Math.sqrt(3600 - 100));
+    expect(Array.from(grid.heights)).toEqual(Array.from(plain.heights));
+  });
+
+  it('smooths the original heights wider for a high exaggeration', () => {
+    const grid = Noisy();
+    const wide = Noisy();
+    const seen: number[] = [];
+    const result = SmoothHeightsForExaggeration(grid, (smoothed) => {
+      seen.push(smoothed.maxHeight);
+
+      return 10;
+    });
+
+    SmoothHeights(wide, 150);
+
+    // The exaggeration was asked of the heights smoothed at 60 m
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBeLessThan(12);
+    expect(result.footprintMeters).toBeCloseTo(150);
+    expect(result.sigmaMeters).toBeCloseTo(Math.sqrt(150 ** 2 - 100));
+    expect(Array.from(grid.heights)).toEqual(Array.from(wide.heights));
+    // 4 m of noise is gone (the small grid's repeated edges leave a trace)
+    expect(MiddleRange(grid)).toBeLessThan(0.05);
   });
 });
 

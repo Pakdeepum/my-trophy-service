@@ -96,7 +96,7 @@ import {
   ToSolidMesh,
   type SolidMesh,
 } from '../mesh/terrain-solid.js';
-import { SmoothHeights } from '../mesh/terrain-smooth.js';
+import { SmoothHeightsForExaggeration } from '../mesh/terrain-smooth.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
 import {
   AssembleParts,
@@ -233,7 +233,8 @@ export class ModelGeneratorService {
    * Build the parts, check them, merge parts that share a filament, and write
    * `models/<modelId>/`: one `<role>.stl` per part, `base.stl`, `model.3mf`
    * and `parts.zip`. The class grid is always read: water is always its own
-   * recessed region. Heights are smoothed first (small areas only), so every
+   * recessed region. Heights are smoothed first (small areas, wider in flat
+   * areas that print with a high exaggeration), so every
    * part sees the same surface. The height range for exaggeration only counts
    * terrain inside the outline (after water is flattened).
    */
@@ -272,8 +273,26 @@ export class ModelGeneratorService {
     const scaleMmPerMeter = sizeMm / project.area.sizeMeters;
     const cellMm = grid.cellMeters * scaleMmPerMeter;
 
-    // Before the land cover: water flattening and labels use the smoothed heights
-    const smoothingMeters = SmoothHeights(grid);
+    /**
+     * Exaggeration a smoothed grid prints with (outline heights only).
+     */
+    const ExaggerationOf = (smoothed: HeightGrid): number =>
+      ComputeVerticalScale({
+        ...ComputeOutlineHeightRange(
+          smoothed,
+          outlineMm,
+          scaleMmPerMeter,
+          cellMm * 1.5,
+        ),
+        sizeMm,
+        sizeMeters: project.area.sizeMeters,
+        terrain: project.terrain,
+      }).exaggeration;
+
+    // Before the land cover: water flattening and labels use the smoothed
+    // heights. Flat areas (high exaggeration) are smoothed wider.
+    const smoothing = SmoothHeightsForExaggeration(grid, ExaggerationOf);
+    const smoothingMeters = smoothing.sigmaMeters;
 
     timer.Mark('smooth');
 
@@ -737,8 +756,9 @@ export class ModelGeneratorService {
 
     if (triangleCount > generationLimits.maxTriangles) {
       throw CreateRpcError(
-        apiErrorCodes.modelFailed,
+        apiErrorCodes.tooManyTriangles,
         `Model has ${triangleCount} triangles (limit ${generationLimits.maxTriangles})`,
+        { triangleCount, limit: generationLimits.maxTriangles },
       );
     }
 
@@ -838,6 +858,7 @@ export class ModelGeneratorService {
           : {}),
         waterwayCount,
         waterAreaCount,
+        manyTriangles: triangleCount > generationLimits.warnTriangles,
       },
     };
   }

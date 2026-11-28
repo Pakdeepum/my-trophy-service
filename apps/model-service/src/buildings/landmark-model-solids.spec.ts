@@ -80,12 +80,12 @@ describe('BuildLandmarkModelsCutter', () => {
   });
 
   it('stands a model on the ground with a buried plinth', () => {
-    // 60 x 40 x 30 units print 8 x 5.33 x 4 mm at 100 mm
+    // 60 x 40 x 30 units print 12 x 8 x 6 mm at 100 mm
     const result = BuildLandmarkModelsCutter(
       wasm,
       [
         {
-          model: Model(5, 5, [[Rect(1, 5 - 8 / 3, 9, 5 + 8 / 3)]]),
+          model: Model(7, 7, [[Rect(1, 3, 13, 11)]]),
           bytes: BoxStl(wasm, 60, 40, 30),
         },
       ],
@@ -96,10 +96,10 @@ describe('BuildLandmarkModelsCutter', () => {
 
     expect(result?.count).toBe(1);
     expect(box?.min[2]).toBeCloseTo(9.4, 6);
-    expect(box?.max[2]).toBeCloseTo(14, 6);
+    expect(box?.max[2]).toBeCloseTo(16, 6);
     expect(box?.min[0]).toBeCloseTo(1, 4);
-    expect(result?.cutter.volume()).toBeCloseTo(8 * (16 / 3) * 4.6, 2);
-    expect(result?.footprint.area()).toBeCloseTo(8 * (16 / 3), 4);
+    expect(result?.cutter.volume()).toBeCloseTo(12 * 8 * 6.6, 2);
+    expect(result?.footprint.area()).toBeCloseTo(12 * 8, 4);
 
     // The clearance is the plinth (9.4 to 10.1) grown by the part gap
     const clearanceBox = result?.clearance.boundingBox();
@@ -119,7 +119,7 @@ describe('BuildLandmarkModelsCutter', () => {
       wasm,
       [
         {
-          model: Model(0, 0, [[Rect(-4, -8 / 3, 0, 8 / 3)]]),
+          model: Model(0, 0, [[Rect(-6, -4, 0, 4)]]),
           bytes: BoxStl(wasm, 60, 40, 30),
         },
       ],
@@ -128,9 +128,9 @@ describe('BuildLandmarkModelsCutter', () => {
     );
     const box = result?.cutter.boundingBox();
 
-    // Ground 9.6 to 10 under the west half
-    expect(box?.min[2]).toBeCloseTo(9.6 - 0.6, 4);
-    expect(box?.max[2]).toBeCloseTo(10 + 4, 4);
+    // Ground 9.4 to 10 under the west half
+    expect(box?.min[2]).toBeCloseTo(9.4 - 0.6, 4);
+    expect(box?.max[2]).toBeCloseTo(10 + 6, 4);
     expect(box?.max[0]).toBeLessThanOrEqual(0.02 + 1e-6);
     expect(result?.clearance.boundingBox().max[0]).toBeLessThanOrEqual(
       0.021 + 1e-6,

@@ -87,6 +87,8 @@ export interface ModelStats {
   waterwayCount?: number;
   waterAreaCount?: number;
   landmarkModelCount?: number;
+  // From pipeline 20 on: over `generationLimits.warnTriangles` (the UI shows a notice)
+  manyTriangles?: boolean;
 }
 
 export type ModelStatus = 'ready' | 'failed';

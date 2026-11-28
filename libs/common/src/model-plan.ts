@@ -38,8 +38,10 @@ import { PrintSlots } from './print-colors.js';
  *     layer v3.
  * 19: landmark models (uploaded STL) in place of their building, building
  *     layer v4.
+ * 20: landmark model shells joined and floating pieces left out, thin parts
+ *     grown to 0.5 mm, base 12 / 15 / 18 mm.
  */
-export const modelPipelineVersion = 19;
+export const modelPipelineVersion = 20;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

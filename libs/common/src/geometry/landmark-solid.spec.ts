@@ -1,40 +1,131 @@
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import { LandmarkModelScale, PrepareLandmarkSolid } from './landmark-solid.js';
+import { DecomposeSolid } from './decompose.js';
+import {
+  CleanLandmarkModel,
+  LandmarkModelScale,
+  PrepareLandmarkSolid,
+} from './landmark-solid.js';
 import { LoadManifold } from './manifold.service.js';
+import { ParseStl, StlToManifold } from './stl-reader.js';
 
 /**
- * Binary STL bytes of a manifold.
+ * Binary STL bytes of one or more shells, each from a manifold; a shell
+ * with `flip` has its triangles in the opposite order (faces inward), as in
+ * a broken model file.
  */
-function ToStl(manifold: Manifold): Uint8Array {
-  const mesh = manifold.getMesh();
-  const count = mesh.triVerts.length / 3;
+function ShellsToStl(
+  shells: { manifold: Manifold; flip?: boolean }[],
+): Uint8Array {
+  const meshes = shells.map(({ manifold, flip }) => ({
+    mesh: manifold.getMesh(),
+    flip: flip === true,
+  }));
+  const count = meshes.reduce(
+    (sum, { mesh }) => sum + mesh.triVerts.length / 3,
+    0,
+  );
   const bytes = new Uint8Array(84 + count * 50);
   const view = new DataView(bytes.buffer);
+  let tri = 0;
 
   view.setUint32(80, count, true);
 
-  for (let tri = 0; tri < count; tri++) {
-    for (let corner = 0; corner < 3; corner++) {
-      const vert = mesh.triVerts[tri * 3 + corner];
+  for (const { mesh, flip } of meshes) {
+    for (let index = 0; index < mesh.triVerts.length / 3; index++, tri++) {
+      const corners = flip ? [0, 2, 1] : [0, 1, 2];
 
-      for (let axis = 0; axis < 3; axis++) {
-        view.setFloat32(
-          84 + tri * 50 + 12 + corner * 12 + axis * 4,
-          mesh.vertProperties[vert * mesh.numProp + axis],
-          true,
-        );
-      }
+      corners.forEach((corner, slot) => {
+        const vert = mesh.triVerts[index * 3 + corner];
+
+        for (let axis = 0; axis < 3; axis++) {
+          view.setFloat32(
+            84 + tri * 50 + 12 + slot * 12 + axis * 4,
+            mesh.vertProperties[vert * mesh.numProp + axis],
+            true,
+          );
+        }
+      });
     }
   }
 
   return bytes;
 }
 
+/**
+ * Binary STL bytes of a manifold.
+ */
+function ToStl(manifold: Manifold): Uint8Array {
+  return ShellsToStl([{ manifold }]);
+}
+
 describe('LandmarkModelScale', () => {
   it('fits the longest base side, unless the height is too tall', () => {
-    expect(LandmarkModelScale([60, 40, 45], 100)).toBeCloseTo(8 / 60, 9);
-    expect(LandmarkModelScale([60, 40, 45], 200)).toBeCloseTo(12 / 60, 9);
+    expect(LandmarkModelScale([60, 40, 45], 100)).toBeCloseTo(12 / 60, 9);
+    expect(LandmarkModelScale([60, 40, 45], 200)).toBeCloseTo(18 / 60, 9);
     expect(LandmarkModelScale([10, 10, 100], 100)).toBeCloseTo(20 / 100, 9);
+  });
+});
+
+describe('CleanLandmarkModel', () => {
+  let wasm: ManifoldToplevel;
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
+  });
+
+  it('joins overlapping shells and turns an inward shell outward', () => {
+    // A hill, an inward terrace on it, and a spire standing on the terrace
+    // (it floats above the hill while the terrace reads as a hole)
+    const hill = wasm.Manifold.cube([10, 10, 10]);
+    const terrace = wasm.Manifold.cube([6, 6, 3]).translate(2, 2, 9);
+    const spire = wasm.Manifold.cube([2, 2, 8]).translate(4, 4, 11.5);
+    const raw = StlToManifold(
+      wasm,
+      ParseStl(
+        ShellsToStl([
+          { manifold: hill },
+          { manifold: terrace, flip: true },
+          { manifold: spire },
+        ]),
+      ),
+    );
+    const clean = CleanLandmarkModel(wasm, raw, 200);
+    const pieces = DecomposeSolid(wasm, clean.solid);
+
+    expect(clean.floatingCount).toBe(0);
+    expect(pieces).toHaveLength(1);
+    expect(clean.solid.volume()).toBeCloseTo(1000 + 6 * 6 * 2 + 2 * 2 * 7.5, 3);
+    expect(clean.sizeUnits).toEqual([10, 10, 19.5]);
+
+    for (const item of [hill, terrace, spire, raw, clean.solid, ...pieces]) {
+      item.delete();
+    }
+  });
+
+  it('leaves out a piece that does not reach the bottom', () => {
+    const hill = wasm.Manifold.cube([10, 10, 10]);
+    const cloud = wasm.Manifold.cube([2, 2, 2]).translate(4, 4, 15);
+    const bytes = ShellsToStl([{ manifold: hill }, { manifold: cloud }]);
+    const raw = StlToManifold(wasm, ParseStl(bytes));
+    const clean = CleanLandmarkModel(wasm, raw, 100);
+    const prepared = PrepareLandmarkSolid(wasm, bytes, {
+      sizeMm: 100,
+      rotationDeg: 0,
+    });
+
+    expect(clean.floatingCount).toBe(1);
+    expect(clean.solid.volume()).toBeCloseTo(1000, 3);
+    expect(clean.sizeUnits).toEqual([10, 10, 10]);
+
+    // The print size comes from the hill alone
+    expect(prepared.heightMm).toBeCloseTo(12, 6);
+
+    for (const item of [hill, cloud, raw, clean.solid, prepared.solid]) {
+      item.delete();
+    }
+
+    prepared.base.delete();
+    prepared.footprint.delete();
   });
 });
 
@@ -53,15 +144,15 @@ describe('PrepareLandmarkSolid', () => {
     });
     const bounds = prepared.solid.boundingBox();
 
-    // Turned 90° clockwise: the 8 mm side now runs north-south
-    expect(prepared.scale).toBeCloseTo(8 / 60, 9);
-    expect(prepared.heightMm).toBeCloseTo(4, 6);
-    expect(bounds.min[0]).toBeCloseTo(-8 / 3, 4);
-    expect(bounds.max[1]).toBeCloseTo(4, 4);
+    // Turned 90° clockwise: the 12 mm side now runs north-south
+    expect(prepared.scale).toBeCloseTo(12 / 60, 9);
+    expect(prepared.heightMm).toBeCloseTo(6, 6);
+    expect(bounds.min[0]).toBeCloseTo(-4, 4);
+    expect(bounds.max[1]).toBeCloseTo(6, 4);
     expect(bounds.min[2]).toBeCloseTo(0, 6);
-    expect(prepared.solid.volume()).toBeCloseTo(8 * (16 / 3) * 4, 3);
-    expect(prepared.footprint.area()).toBeCloseTo(8 * (16 / 3), 3);
-    expect(prepared.base.area()).toBeCloseTo(8 * (16 / 3), 3);
+    expect(prepared.solid.volume()).toBeCloseTo(12 * 8 * 6, 3);
+    expect(prepared.footprint.area()).toBeCloseTo(12 * 8, 3);
+    expect(prepared.base.area()).toBeCloseTo(12 * 8, 3);
 
     box.delete();
     prepared.solid.delete();
@@ -77,13 +168,13 @@ describe('PrepareLandmarkSolid', () => {
       sizeMm: 100,
       rotationDeg: 0,
     });
-    const scale = 8 / 60;
+    const scale = 12 / 60;
     const spireSlice = prepared.solid.slice(45 * scale);
     const box = spireSlice.bounds();
 
-    // The spire was 2 units = 0.27 mm wide
-    expect(box.max[0] - box.min[0]).toBeGreaterThanOrEqual(0.79);
-    expect(box.max[0] - box.min[0]).toBeLessThanOrEqual(1.25);
+    // The spire was 2 units = 0.4 mm wide; it ends 0.5 to 0.75 mm wide
+    expect(box.max[0] - box.min[0]).toBeGreaterThanOrEqual(0.49);
+    expect(box.max[0] - box.min[0]).toBeLessThanOrEqual(0.76);
     expect(prepared.heightMm).toBeCloseTo(60 * scale, 6);
 
     for (const item of [body, spire, model, spireSlice]) {

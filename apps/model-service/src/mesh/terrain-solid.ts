@@ -161,8 +161,9 @@ export function BuildTerrainSolid(
 
     if (triangleCount > generationLimits.maxTriangles) {
       throw CreateRpcError(
-        apiErrorCodes.modelFailed,
+        apiErrorCodes.tooManyTriangles,
         `Terrain solid has ${triangleCount} triangles (limit ${generationLimits.maxTriangles})`,
+        { triangleCount, limit: generationLimits.maxTriangles },
       );
     }
 

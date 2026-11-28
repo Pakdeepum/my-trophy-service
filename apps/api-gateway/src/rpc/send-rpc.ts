@@ -8,7 +8,11 @@ import { MapRpcError } from './rpc-error-mapper.js';
 export const rpcTimeouts = {
   default: 15000,
   upload: 30000,
-  generate: 120000,
+
+  // Every step of one generation: a large dense area (Bangkok 9.6 km at
+  // 200 mm) takes about 60 s of mesh work alone, plus a first Overpass
+  // download of up to 60 s on a slower machine
+  generate: 300000,
 
   // Overpass download budget (60 s, retry included) plus building the layer
   // (buildings and roads)
