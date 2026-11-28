@@ -258,13 +258,17 @@ describe('ProjectsService', () => {
       changes: { buildings: { enabled: false } },
     });
 
-    expect(loaded.buildings).toEqual({ enabled: true });
+    // Old rows read as city blocks
+    expect(loaded.buildings).toEqual({ enabled: true, mode: 'cityBlocks' });
     expect(loaded.colors.filaments).toEqual(DefaultSlotFilaments('pla'));
     expect(loaded.colors.maxColors).toBe(4);
     expect(loaded.palette.buildings.id).toBe('bambu-pla-basic-light-gray');
-    expect(listed.buildings).toEqual({ enabled: true });
-    expect(updated.buildings).toEqual({ enabled: false });
-    expect(projects.rows[0].buildings).toEqual({ enabled: false });
+    expect(listed.buildings).toEqual({ enabled: true, mode: 'cityBlocks' });
+    expect(updated.buildings).toEqual({ enabled: false, mode: 'cityBlocks' });
+    expect(projects.rows[0].buildings).toEqual({
+      enabled: false,
+      mode: 'cityBlocks',
+    });
     expect(projects.rows[0].colors.filaments).toEqual(
       DefaultSlotFilaments('pla'),
     );
@@ -277,8 +281,11 @@ describe('ProjectsService', () => {
       bytes: 1,
     });
 
-    expect(view.buildings).toEqual({ enabled: false });
-    expect(projects.rows[0].buildings).toEqual({ enabled: false });
+    expect(view.buildings).toEqual({ enabled: false, mode: 'landmarks' });
+    expect(projects.rows[0].buildings).toEqual({
+      enabled: false,
+      mode: 'landmarks',
+    });
     expect(view.palette.water.hex).toBe('#0056b8');
     expect(view.configHash).toHaveLength(16);
   });
@@ -407,7 +414,7 @@ describe('ProjectsService', () => {
       },
     });
 
-    expect(updated.buildings).toEqual({ enabled: true });
+    expect(updated.buildings).toEqual({ enabled: true, mode: 'landmarks' });
   });
 
   it('rejects invalid changes and unknown projects', async () => {

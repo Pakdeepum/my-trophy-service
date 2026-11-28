@@ -11,6 +11,7 @@ import {
 } from '@app/common';
 import {
   buildingLimits,
+  cityBlockLimits,
   landmarkLimits,
   type BuildingFeature,
   type BuildingLayer,
@@ -19,10 +20,14 @@ import {
   type BuildingSkipReason,
   type LandmarkFameSource,
   type LonLat,
-  type OsmBuilding,
   type StoredOsmData,
 } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
+import {
+  BuildCityBlocks,
+  type CityBlock,
+  type CityBlockMember,
+} from './city-blocks.js';
 import { RingCentroid } from './footprint-enlarge.js';
 import {
   ClipRingToConvex,
@@ -43,14 +48,16 @@ import {
   type FamePlaceMm,
   type LandmarkCandidate,
 } from './landmark-score.js';
-import { BuildLandmarkObstacles } from './obstacles.js';
+import { BuildBuildingObstacles } from './obstacles.js';
 
 /**
  * Format version of a stored building layer. Bump when the output changes for
  * the same OSM data.
  * 2: building modes (landmarks, city blocks), `kind` on every feature.
+ * 3: city blocks (merged and enlarged blocks with towers, clear of the
+ *    route, roads and water).
  */
-export const buildingLayerVersion = 2;
+export const buildingLayerVersion = 3;
 
 /**
  * Attribution stored in every layer (ODbL requires it wherever the data is shown).
@@ -59,16 +66,6 @@ export const buildingAttribution =
   'Building data © OpenStreetMap contributors (ODbL)';
 
 const coordinateDecimals = 7;
-
-/**
- * A printable building in local meters, before the cap and the lon/lat output.
- */
-interface BuildingCandidate {
-  source: OsmBuilding;
-  rings: PlanePoint[][];
-  areaMm2: number;
-  vertexCount: number;
-}
 
 /**
  * What the landmarks mode needs besides the OSM data: the manifold-3d
@@ -87,8 +84,20 @@ export interface LandmarkContext {
 }
 
 /**
+ * What the city blocks mode needs besides the OSM data: the manifold-3d
+ * module and the route (mm, as the model projects it) with its printed
+ * width.
+ */
+export interface CityBlockContext {
+  wasm: ManifoldToplevel;
+  routeMm: PlanePoint[];
+  routeWidthMm: number;
+}
+
+/**
  * Input of `BuildBuildingLayer`: the area, the mode, and the OSM data or why
- * there is none. `landmarks` is required in landmarks mode with OSM data.
+ * there is none. With OSM data, `landmarks` is required in landmarks mode
+ * and `cityBlocks` in city blocks mode.
  */
 export interface BuildingLayerInput {
   layerId: string;
@@ -97,6 +106,7 @@ export interface BuildingLayerInput {
   osm: StoredOsmData | null;
   skippedReason: BuildingSkipReason | null;
   landmarks: LandmarkContext | null;
+  cityBlocks: CityBlockContext | null;
 }
 
 /**
@@ -113,6 +123,15 @@ export interface LandmarkLayerKey {
 }
 
 /**
+ * The city block inputs that change a layer: the route file and width.
+ */
+export interface CityBlockLayerKey {
+  routePath: string;
+  routePointCount: number;
+  routeWidthMm: number;
+}
+
+/**
  * Footprint size at print scale: area in mm² and hull minimum width in mm.
  */
 interface FootprintSize {
@@ -122,8 +141,8 @@ interface FootprintSize {
 
 /**
  * Deterministic layer id from the area, the mode, the OSM fetch and the
- * limits, plus the landmark inputs in landmarks mode (`landmarkKey`; null in
- * city blocks mode, which does not depend on them). The same inputs reuse
+ * limits, plus the inputs of the mode (`modeKey`: the landmark inputs, or
+ * the route of the city blocks; null when skipped). The same inputs reuse
  * the stored layer file.
  */
 export function ComputeBuildingLayerId(
@@ -131,7 +150,7 @@ export function ComputeBuildingLayerId(
   mode: BuildingMode,
   osm: Pick<StoredOsmData, 'queryId' | 'fetchedAt'> | null,
   skippedReason: BuildingSkipReason | null,
-  landmarkKey: LandmarkLayerKey | null,
+  modeKey: LandmarkLayerKey | CityBlockLayerKey | null,
 ): string {
   const canonical = JSON.stringify([
     buildingLayerVersion,
@@ -145,7 +164,9 @@ export function ComputeBuildingLayerId(
     area.shape,
     area.sizeMm,
     buildingLimits,
-    mode === 'landmarks' ? [landmarkLimits, landmarkKey] : null,
+    mode === 'landmarks'
+      ? [landmarkLimits, modeKey]
+      : [cityBlockLimits, modeKey],
   ]);
 
   return createHash('sha256').update(canonical).digest('hex').slice(0, 32);
@@ -205,86 +226,44 @@ function PrepareRing(
 }
 
 /**
- * Turn one OSM building into a printable candidate. Returns 'outside' when no
- * part is inside the outline and 'small' when it is too small to print.
- * Holes too small to print are filled.
+ * Local meters to mm at print scale.
  */
-function ToCandidate(
-  building: OsmBuilding,
-  origin: LonLat,
-  toleranceMeters: number,
-  planes: HalfPlane[],
+function LocalToMm(
+  points: readonly PlanePoint[],
   mmPerMeter: number,
-): BuildingCandidate | 'outside' | 'small' {
-  const [outerRing, ...holeRings] = building.rings;
-  const outer = PrepareRing(outerRing, origin, toleranceMeters, planes);
-
-  if (outer.length === 0) {
-    return 'outside';
-  }
-
-  const outerSize = MeasureRing(outer, mmPerMeter);
-  const holes: PlanePoint[][] = [];
-  let holeAreaMm2 = 0;
-
-  for (const holeRing of holeRings) {
-    const hole = PrepareRing(holeRing, origin, toleranceMeters, planes);
-
-    if (hole.length === 0) {
-      continue;
-    }
-
-    const holeSize = MeasureRing(hole, mmPerMeter);
-
-    if (IsPrintable(holeSize)) {
-      holes.push(OrientRing(hole, false));
-      holeAreaMm2 += holeSize.areaMm2;
-    }
-  }
-
-  const areaMm2 = outerSize.areaMm2 - holeAreaMm2;
-
-  if (!IsPrintable({ areaMm2, widthMm: outerSize.widthMm })) {
-    return 'small';
-  }
-
-  const rings = [OrientRing(outer, true), ...holes];
-
-  return {
-    source: building,
-    rings,
-    areaMm2,
-    vertexCount: rings.reduce((sum, ring) => sum + ring.length, 0),
-  };
+): PlanePoint[] {
+  return points.map(([x, y]): PlanePoint => [x * mmPerMeter, y * mmPerMeter]);
 }
 
 /**
- * Local rings back to closed, rounded [lon, lat] rings.
+ * Rings in mm at print scale (open) to closed, rounded [lon, lat] rings.
+ * Points that round to the same place are merged; a hole left with fewer
+ * than 3 points is dropped.
  */
-function ToFeature(
-  candidate: BuildingCandidate,
+function MmRingsToLonLat(
+  rings: PlanePoint[][],
   origin: LonLat,
-): BuildingFeature {
-  const coordinates = candidate.rings.map((ring) => {
-    const lonLat = ring.map((point) =>
-      RoundLonLat(LocalMetersToLonLat(point, origin)),
-    );
+  mmPerMeter: number,
+): LonLat[][] {
+  return rings
+    .map((ring) => {
+      const lonLat: LonLat[] = RemoveDuplicatePoints(
+        ring.map((point) =>
+          RoundLonLat(
+            LocalMetersToLonLat(
+              [point[0] / mmPerMeter, point[1] / mmPerMeter],
+              origin,
+            ),
+          ),
+        ),
+        0,
+      );
 
-    lonLat.push(lonLat[0]);
+      lonLat.push(lonLat[0]);
 
-    return lonLat;
-  });
-
-  return {
-    type: 'Feature',
-    geometry: { type: 'Polygon', coordinates },
-    properties: {
-      osmId: candidate.source.osmId,
-      heightM: candidate.source.heightM,
-      heightSource: candidate.source.heightSource,
-      kind: 'building',
-    },
-  };
+      return lonLat;
+    })
+    .filter((ring, index) => index === 0 || ring.length >= 4);
 }
 
 /**
@@ -312,8 +291,7 @@ export function PrepareLandmarkCandidates(
   const mmPerMeter = area.sizeMm / area.sizeMeters;
   const toleranceMeters = buildingLimits.simplifyMm / mmPerMeter;
   const planes = LocalOutlinePlanes(area);
-  const ToMm = (points: readonly PlanePoint[]) =>
-    points.map(([x, y]): PlanePoint => [x * mmPerMeter, y * mmPerMeter]);
+  const ToMm = (points: readonly PlanePoint[]) => LocalToMm(points, mmPerMeter);
   const candidates: LandmarkCandidate[] = [];
 
   for (const building of osm.buildings) {
@@ -365,7 +343,7 @@ function MainWikidataId(
  * Landmark features of an area. The candidates are tried by score
  * (`LandmarkScore`), at most `maxCandidates` of them, until `maxLandmarks`
  * are placed (`LandmarkPlacer`) clear of the route, roads (while on) and
- * water (`BuildLandmarkObstacles`). When a building that holds a fame place
+ * water (`BuildBuildingObstacles`). When a building that holds a fame place
  * cannot be placed, the next building of that place gets the fame
  * (`PassFame`) and joins the line at its new score. A cut landmark gives one
  * feature per piece. Returns the features and the counts for the meta.
@@ -398,12 +376,13 @@ function BuildLandmarkFeatures(
     a.candidate.source.osmId.localeCompare(b.candidate.source.osmId);
 
   let line = context.candidates.map(Scored).sort(Compare);
-  const obstacles = BuildLandmarkObstacles(context.wasm, {
+  const obstacles = BuildBuildingObstacles(context.wasm, {
     area,
     osm,
     outlineMm,
     routeMm: context.routeMm,
     routeWidthMm: context.routeWidthMm,
+    routeClearanceMm: landmarkLimits.routeClearanceMm,
     withRoads: context.withRoads,
   });
   const placer = new LandmarkPlacer(context.wasm, obstacles, outlineMm);
@@ -449,24 +428,12 @@ function BuildLandmarkFeatures(
       const wikidata = MainWikidataId(candidate, context.sitelinks);
 
       for (const rings of pieces) {
-        const coordinates = rings.map((ring) => {
-          const lonLat = ring.map((point) =>
-            RoundLonLat(
-              LocalMetersToLonLat(
-                [point[0] / mmPerMeter, point[1] / mmPerMeter],
-                origin,
-              ),
-            ),
-          );
-
-          lonLat.push(lonLat[0]);
-
-          return lonLat;
-        });
-
         features.push({
           type: 'Feature',
-          geometry: { type: 'Polygon', coordinates },
+          geometry: {
+            type: 'Polygon',
+            coordinates: MmRingsToLonLat(rings, origin, mmPerMeter),
+          },
           properties: {
             osmId: candidate.source.osmId,
             heightM: candidate.source.heightM,
@@ -487,6 +454,145 @@ function BuildLandmarkFeatures(
 }
 
 /**
+ * City block members of an area, in mm at print scale: every building with
+ * a part inside the outline (rings simplified at `simplifyMm`, clipped),
+ * small ones too (they can join a block). Holes too small to print are
+ * filled.
+ */
+export function PrepareCityBlockMembers(
+  area: BuildingLayerArea,
+  osm: StoredOsmData,
+): CityBlockMember[] {
+  const origin: LonLat = [area.centerLon, area.centerLat];
+  const mmPerMeter = area.sizeMm / area.sizeMeters;
+  const toleranceMeters = buildingLimits.simplifyMm / mmPerMeter;
+  const planes = LocalOutlinePlanes(area);
+  const members: CityBlockMember[] = [];
+
+  for (const building of osm.buildings) {
+    const [outerRing, ...holeRings] = building.rings;
+    const outer = PrepareRing(outerRing, origin, toleranceMeters, planes);
+
+    if (outer.length === 0) {
+      continue;
+    }
+
+    const rings = [LocalToMm(OrientRing(outer, true), mmPerMeter)];
+    let areaMm2 = MeasureRing(outer, mmPerMeter).areaMm2;
+
+    for (const holeRing of holeRings) {
+      const hole = PrepareRing(holeRing, origin, toleranceMeters, planes);
+
+      if (hole.length === 0) {
+        continue;
+      }
+
+      const holeSize = MeasureRing(hole, mmPerMeter);
+
+      if (IsPrintable(holeSize)) {
+        rings.push(LocalToMm(OrientRing(hole, false), mmPerMeter));
+        areaMm2 -= holeSize.areaMm2;
+      }
+    }
+
+    members.push({ source: building, rings, areaMm2 });
+  }
+
+  return members;
+}
+
+/**
+ * City block features of an area (`BuildCityBlocks`): the members merged
+ * into blocks clear of the route (+ `routeClearanceMm`), the roads (always,
+ * so blocks split along the streets) and the water, with towers on them.
+ * Largest first, up to `maxBuildings` features and `maxTotalVertices`.
+ * Returns the features and the counts for the meta.
+ */
+function BuildCityBlockFeatures(
+  area: BuildingLayerArea,
+  osm: StoredOsmData,
+  context: CityBlockContext,
+): {
+  features: BuildingFeature[];
+  blockCount: number;
+  towerCount: number;
+  droppedSmallCount: number;
+  droppedLimitCount: number;
+} {
+  const origin: LonLat = [area.centerLon, area.centerLat];
+  const mmPerMeter = area.sizeMm / area.sizeMeters;
+  const outlineMm = BuildFrameOutlineMm(area.shape, area.sizeMm);
+  const obstacles = BuildBuildingObstacles(context.wasm, {
+    area,
+    osm,
+    outlineMm,
+    routeMm: context.routeMm,
+    routeWidthMm: context.routeWidthMm,
+    routeClearanceMm: cityBlockLimits.routeClearanceMm,
+    withRoads: true,
+  });
+
+  try {
+    const result = BuildCityBlocks(context.wasm, {
+      members: PrepareCityBlockMembers(area, osm),
+      obstacles,
+      outlineMm,
+    });
+
+    // Largest first; the id and the kind break ties so the order is stable
+    const sorted = result.blocks
+      .slice()
+      .sort(
+        (a, b) =>
+          b.areaMm2 - a.areaMm2 ||
+          a.member.source.osmId.localeCompare(b.member.source.osmId) ||
+          a.kind.localeCompare(b.kind),
+      );
+    const kept: CityBlock[] = [];
+    let vertexCount = 0;
+
+    for (const block of sorted) {
+      const blockVertices = block.rings.reduce(
+        (sum, ring) => sum + ring.length,
+        0,
+      );
+
+      if (
+        kept.length >= buildingLimits.maxBuildings ||
+        vertexCount + blockVertices > buildingLimits.maxTotalVertices
+      ) {
+        break;
+      }
+
+      kept.push(block);
+      vertexCount += blockVertices;
+    }
+
+    return {
+      features: kept.map((block) => ({
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: MmRingsToLonLat(block.rings, origin, mmPerMeter),
+        },
+        properties: {
+          osmId: block.member.source.osmId,
+          heightM: block.heightM,
+          heightSource: block.member.source.heightSource,
+          kind: block.kind,
+        },
+      })),
+      blockCount: kept.filter((block) => block.kind === 'block').length,
+      towerCount: kept.filter((block) => block.kind === 'tower').length,
+      droppedSmallCount: result.droppedSmallCount,
+      droppedLimitCount: sorted.length - kept.length,
+    };
+  } finally {
+    obstacles?.delete();
+  }
+}
+
+/**
  * The layer meta shared by both modes.
  */
 function LayerMeta(
@@ -496,9 +602,11 @@ function LayerMeta(
     droppedSmallCount: number;
     droppedLimitCount: number;
     landmarkCount: number | null;
+    blockCount: number | null;
+    towerCount: number | null;
   },
 ): BuildingLayer['meta'] {
-  const { area, osm, landmarks } = input;
+  const { area, osm, landmarks, cityBlocks } = input;
   const isLandmarks = input.mode === 'landmarks';
 
   return {
@@ -517,22 +625,22 @@ function LayerMeta(
     droppedSmallCount: counts.droppedSmallCount,
     droppedLimitCount: counts.droppedLimitCount,
     skippedReason: input.skippedReason,
-    routeWidthMm: isLandmarks ? (landmarks?.routeWidthMm ?? null) : null,
+    routeWidthMm:
+      (isLandmarks ? landmarks?.routeWidthMm : cityBlocks?.routeWidthMm) ??
+      null,
     withRoads: isLandmarks ? (landmarks?.withRoads ?? null) : null,
     fame: isLandmarks ? (landmarks?.fame ?? null) : null,
     landmarkCount: isLandmarks ? counts.landmarkCount : null,
+    blockCount: isLandmarks ? null : counts.blockCount,
+    towerCount: isLandmarks ? null : counts.towerCount,
     attribution: buildingAttribution,
   };
 }
 
 /**
- * Build the printable building layer for an area.
- * - Landmarks mode: `BuildLandmarkFeatures` (empty without OSM data).
- * - City blocks mode (every printable building, as before D5):
- *   1. simplify each ring (`simplifyMm` at print scale) and project to local meters
- *   2. clip to the frame outline (same outline as the map and the mesh)
- *   3. drop footprints narrower than `minWidthMm` or smaller than `minAreaMm2`; fill such holes
- *   4. keep the largest first, up to `maxBuildings` and `maxTotalVertices`
+ * Build the printable building layer for an area (empty without OSM data).
+ * - Landmarks mode: `BuildLandmarkFeatures`.
+ * - City blocks mode: `BuildCityBlockFeatures`.
  */
 export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
   const { area, osm } = input;
@@ -551,62 +659,33 @@ export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
         droppedSmallCount: 0,
         droppedLimitCount: result.droppedCount,
         landmarkCount: result.landmarkCount,
+        blockCount: null,
+        towerCount: null,
       }),
     };
   }
 
-  const origin: LonLat = [area.centerLon, area.centerLat];
-  const mmPerMeter = area.sizeMm / area.sizeMeters;
-  const toleranceMeters = buildingLimits.simplifyMm / mmPerMeter;
-  const planes = LocalOutlinePlanes(area);
-  const candidates: BuildingCandidate[] = [];
-  let droppedSmallCount = 0;
-
-  for (const building of osm?.buildings ?? []) {
-    const result = ToCandidate(
-      building,
-      origin,
-      toleranceMeters,
-      planes,
-      mmPerMeter,
-    );
-
-    if (result === 'small') {
-      droppedSmallCount++;
-    } else if (result !== 'outside') {
-      candidates.push(result);
-    }
-  }
-
-  // Largest first; the id breaks ties so the order is the same every time
-  candidates.sort(
-    (a, b) =>
-      b.areaMm2 - a.areaMm2 || a.source.osmId.localeCompare(b.source.osmId),
-  );
-
-  const kept: BuildingCandidate[] = [];
-  let vertexCount = 0;
-
-  for (const candidate of candidates) {
-    if (
-      kept.length >= buildingLimits.maxBuildings ||
-      vertexCount + candidate.vertexCount > buildingLimits.maxTotalVertices
-    ) {
-      break;
-    }
-
-    kept.push(candidate);
-    vertexCount += candidate.vertexCount;
-  }
+  const result =
+    osm && input.cityBlocks
+      ? BuildCityBlockFeatures(area, osm, input.cityBlocks)
+      : {
+          features: [],
+          blockCount: 0,
+          towerCount: 0,
+          droppedSmallCount: 0,
+          droppedLimitCount: 0,
+        };
 
   return {
     type: 'FeatureCollection',
-    features: kept.map((candidate) => ToFeature(candidate, origin)),
+    features: result.features,
     meta: LayerMeta(input, {
-      keptCount: kept.length,
-      droppedSmallCount,
-      droppedLimitCount: candidates.length - kept.length,
+      keptCount: result.features.length,
+      droppedSmallCount: result.droppedSmallCount,
+      droppedLimitCount: result.droppedLimitCount,
       landmarkCount: null,
+      blockCount: result.blockCount,
+      towerCount: result.towerCount,
     }),
   };
 }

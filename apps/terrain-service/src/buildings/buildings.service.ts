@@ -29,6 +29,7 @@ import {
   ComputeBuildingLayerId,
   PrepareLandmarkCandidates,
   type BuildingLayerInput,
+  type CityBlockLayerKey,
   type LandmarkLayerKey,
 } from './building-layer.js';
 import { WikidataIdsToAsk } from './landmark-score.js';
@@ -54,8 +55,8 @@ function InRange(value: unknown, min: number, max: number): value is number {
 }
 
 /**
- * A validated buildings request: the area, the mode, and what landmarks
- * avoid (the route file and width, the roads toggle).
+ * A validated buildings request: the area, the mode, and what the buildings
+ * avoid (the route file and width; the roads toggle for landmarks).
  */
 export interface BuildingsRequest {
   area: BuildingLayerArea;
@@ -127,10 +128,10 @@ export function ValidateBuildingsPayload(
 }
 
 /**
- * A layer to build, without its id yet, and the landmark inputs of its id.
+ * A layer to build, without its id yet, and the mode inputs of its id.
  */
 type LayerRequest = Omit<BuildingLayerInput, 'layerId'> & {
-  landmarkKey: LandmarkLayerKey | null;
+  modeKey: LandmarkLayerKey | CityBlockLayerKey | null;
 };
 
 /**
@@ -154,8 +155,9 @@ export class BuildingsService {
    * Build (or reuse) the building layer of an area in the requested mode.
    * Areas wider than `maxAreaMeters` get an empty layer without asking OSM.
    * Throws BUILDINGS_UNAVAILABLE when Overpass gives no answer and nothing is
-   * cached. In landmarks mode the Wikidata counts are read first (a failure
-   * falls back to the tags, `fame: 'tagsOnly'`), so they are part of the id.
+   * cached. Both modes read the route file, which they avoid. In landmarks
+   * mode the Wikidata counts are read first (a failure falls back to the
+   * tags, `fame: 'tagsOnly'`), so they are part of the id.
    */
   async BuildBuildings(
     payload: BuildBuildingsPayload,
@@ -170,7 +172,8 @@ export class BuildingsService {
         osm: null,
         skippedReason: 'areaTooLarge',
         landmarks: null,
-        landmarkKey: null,
+        cityBlocks: null,
+        modeKey: null,
       });
     }
 
@@ -190,23 +193,6 @@ export class BuildingsService {
       throw error;
     }
 
-    if (mode === 'cityBlocks') {
-      return this.EnsureLayer({
-        area,
-        mode,
-        osm,
-        skippedReason: null,
-        landmarks: null,
-        landmarkKey: null,
-      });
-    }
-
-    const candidates = PrepareLandmarkCandidates(area, osm);
-    const ids = WikidataIdsToAsk(candidates);
-    const fame =
-      ids.length > 0
-        ? await this.wikidataClientService.GetSitelinks(ids)
-        : { counts: new Map<string, number>(), complete: true };
     const coordinates = await ReadStoredRoute(
       this.storageService,
       request.route,
@@ -216,6 +202,33 @@ export class BuildingsService {
       area,
       area.sizeMm / area.sizeMeters,
     );
+
+    if (mode === 'cityBlocks') {
+      return this.EnsureLayer({
+        area,
+        mode,
+        osm,
+        skippedReason: null,
+        landmarks: null,
+        cityBlocks: {
+          wasm: this.manifoldService.GetToplevel(),
+          routeMm,
+          routeWidthMm: request.routeWidthMm,
+        },
+        modeKey: {
+          routePath: request.route.path,
+          routePointCount: request.route.pointCount,
+          routeWidthMm: request.routeWidthMm,
+        },
+      });
+    }
+
+    const candidates = PrepareLandmarkCandidates(area, osm);
+    const ids = WikidataIdsToAsk(candidates);
+    const fame =
+      ids.length > 0
+        ? await this.wikidataClientService.GetSitelinks(ids)
+        : { counts: new Map<string, number>(), complete: true };
     const fameSource = fame.complete ? 'wikidata' : 'tagsOnly';
 
     return this.EnsureLayer({
@@ -232,7 +245,8 @@ export class BuildingsService {
         sitelinks: fame.counts,
         fame: fameSource,
       },
-      landmarkKey: {
+      cityBlocks: null,
+      modeKey: {
         routePath: request.route.path,
         routePointCount: request.route.pointCount,
         routeWidthMm: request.routeWidthMm,
@@ -253,7 +267,7 @@ export class BuildingsService {
       layer.mode,
       layer.osm,
       layer.skippedReason,
-      layer.landmarkKey,
+      layer.modeKey,
     );
     const existing = this.inFlight.get(layerId);
 
@@ -292,10 +306,11 @@ export class BuildingsService {
       osm: request.osm,
       skippedReason: request.skippedReason,
       landmarks: request.landmarks,
+      cityBlocks: request.cityBlocks,
     });
     const landmarks =
       layer.meta.landmarkCount === null
-        ? ''
+        ? `, ${layer.meta.blockCount} blocks, ${layer.meta.towerCount} towers`
         : `, ${layer.meta.landmarkCount} landmarks (fame ${layer.meta.fame})`;
 
     await this.storageService.WriteFile(path, JSON.stringify(layer));

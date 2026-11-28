@@ -140,15 +140,33 @@ describe('BuildingsService', () => {
     expect(west).toBeLessThan(payload.centerLon);
     expect(east).toBeGreaterThan(payload.centerLon);
     expect(query).toContain(`(${south},${west},${north},${east})`);
-    expect(query).toContain('(if: length() >= 20)');
+    expect(query).toContain('(if: length() >= 10)');
     expect(ref).toMatchObject({ count: 1, cached: false, skippedReason: null });
     expect(ref.path).toMatch(/^buildings\/layers\/[0-9a-f]{32}\.geojson$/);
+    expect(layer.meta).toMatchObject({
+      version: 3,
+      mode: 'cityBlocks',
+      routeWidthMm: 1.2,
+      blockCount: 1,
+      towerCount: 0,
+      landmarkCount: null,
+    });
     expect(layer.features[0].properties).toEqual({
       osmId: 'way/7',
       heightM: 24,
       heightSource: 'height',
-      kind: 'building',
+      kind: 'block',
     });
+  });
+
+  it('builds a new city-block layer when the route width changes', async () => {
+    fetchMock.mockResolvedValue(Answer(200));
+
+    const first = await service.BuildBuildings(payload);
+    const second = await service.BuildBuildings({ ...payload, routeWidthMm: 0.8 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(second.layerId).not.toBe(first.layerId);
   });
 
   it('places a landmark enlarged to 2 mm in landmarks mode', async () => {

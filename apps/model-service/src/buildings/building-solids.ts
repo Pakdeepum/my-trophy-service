@@ -1,5 +1,6 @@
 import {
   CreateRpcError,
+  DecomposeSection,
   type PlanePoint,
   WasmScope,
   RouteCleanupRadii,
@@ -7,6 +8,7 @@ import {
 import {
   apiErrorCodes,
   buildingGeometry,
+  buildingLimits,
   generationLimits,
 } from '@app/contracts';
 import type {
@@ -24,6 +26,12 @@ const maxLatticeSide = 32;
 const clearSegments = 16;
 
 /**
+ * Two tile pieces count as neighbors when one grown by this much overlaps
+ * the other (mm).
+ */
+const neighborReachMm = 0.01;
+
+/**
  * Settings of the buildings cutter.
  * - `zScale`: model mm per real meter of height (same as the terrain, exaggeration included).
  * - `cellMm`: ground sample spacing (the grid cell on the model).
@@ -39,7 +47,8 @@ export interface BuildingsCutterOptions {
 /**
  * The buildings part shape (`cutter`), the pocket the body gives up (the same
  * shape grown by `partGapMm` on the walls and the floor), and how many
- * buildings were extruded. The caller must delete `cutter` and `pocket`.
+ * buildings were extruded (a terraced block counts once). The caller must
+ * delete `cutter` and `pocket`.
  */
 export interface BuildingsCutter {
   cutter: Manifold;
@@ -119,6 +128,154 @@ export function SampleGroundRange(
 }
 
 /**
+ * Signed area of an open ring (positive when counter-clockwise).
+ */
+function RingSignedArea(ring: PlanePoint[]): number {
+  let twiceArea = 0;
+
+  for (let index = 0; index < ring.length; index++) {
+    const [ax, ay] = ring[index];
+    const [bx, by] = ring[(index + 1) % ring.length];
+
+    twiceArea += ax * by - bx * ay;
+  }
+
+  return twiceArea / 2;
+}
+
+/**
+ * Lowest and highest terrain top (mm) under a section: `SampleGroundRange`
+ * over each of its outer rings.
+ */
+function SampleSectionGround(
+  section: CrossSection,
+  sampler: SurfaceSampler,
+  stepMm: number,
+): { min: number; max: number } {
+  let min = Infinity;
+  let max = -Infinity;
+
+  for (const ring of section.toPolygons() as PlanePoint[][]) {
+    if (RingSignedArea(ring) <= 0) {
+      continue;
+    }
+
+    const ground = SampleGroundRange(ring, sampler, stepMm);
+
+    min = Math.min(min, ground.min);
+    max = Math.max(max, ground.max);
+  }
+
+  return { min, max };
+}
+
+/**
+ * True when a section is too small to print on its own: under
+ * `buildingLimits.minAreaMm2`, or nowhere `minWidthMm` wide (it vanishes
+ * when shrunk by half of it).
+ */
+function IsSmallPiece(scope: WasmScope, section: CrossSection): boolean {
+  if (section.area() < buildingLimits.minAreaMm2) {
+    return true;
+  }
+
+  const shrunk = scope.Track(
+    section.offset(-buildingLimits.minWidthMm / 2, 'Miter', 2),
+  );
+  const isSmall = shrunk.isEmpty();
+
+  scope.Free(shrunk);
+
+  return isSmall;
+}
+
+/**
+ * Terrace tiles of a block (tracked sections): the footprint cut into
+ * squares of `terraceMm` on a grid fixed to the model origin, split into
+ * connected pieces. A piece too small to print (`IsSmallPiece`) joins the
+ * neighbor it overlaps most when grown by `neighborReachMm` (its longest
+ * shared edge), largest small piece first, so no thin roof fin is left.
+ */
+export function BuildTerraceTiles(
+  wasm: ManifoldToplevel,
+  scope: WasmScope,
+  section: CrossSection,
+): CrossSection[] {
+  const step = buildingGeometry.terraceMm;
+  const bounds = section.bounds();
+  const tiles: CrossSection[] = [];
+  const small: CrossSection[] = [];
+
+  for (
+    let x = Math.floor(bounds.min[0] / step) * step;
+    x < bounds.max[0];
+    x += step
+  ) {
+    for (
+      let y = Math.floor(bounds.min[1] / step) * step;
+      y < bounds.max[1];
+      y += step
+    ) {
+      const square = scope.Track(wasm.CrossSection.square([step, step], false));
+      const placed = scope.Track(square.translate([x, y]));
+      const tile = scope.Track(section.intersect(placed));
+
+      scope.Free(placed);
+      scope.Free(square);
+
+      for (const piece of DecomposeSection(wasm, tile)) {
+        scope.Track(piece);
+
+        // A square outside the footprint gives an empty piece
+        if (piece.isEmpty()) {
+          scope.Free(piece);
+          continue;
+        }
+
+        (IsSmallPiece(scope, piece) ? small : tiles).push(piece);
+      }
+
+      scope.Free(tile);
+    }
+  }
+
+  small.sort((a, b) => b.area() - a.area());
+
+  for (const piece of small) {
+    const grown = scope.Track(piece.offset(neighborReachMm, 'Miter', 2));
+    let best = -1;
+    let bestArea = 0;
+
+    tiles.forEach((tile, index) => {
+      const overlap = scope.Track(grown.intersect(tile));
+      const area = overlap.area();
+
+      scope.Free(overlap);
+
+      if (area > bestArea) {
+        best = index;
+        bestArea = area;
+      }
+    });
+
+    scope.Free(grown);
+
+    if (best < 0) {
+      tiles.push(piece);
+      continue;
+    }
+
+    const joined = scope.Track(tiles[best].add(piece));
+
+    scope.Free(tiles[best]);
+    scope.Free(piece);
+    tiles[best] = joined;
+  }
+
+  return tiles;
+}
+
+/**
  * Region where buildings may stand: all footprints minus the obstacles.
  * Next to the obstacles, an opening (shrink then grow by the cleanup radius
  * of a minimum-feature ribbon, 0.32 mm) removes slivers left by the cut, while
@@ -157,6 +314,9 @@ function ClearObstacles(
  * - bottom: `embedMm` below the lowest ground under its footprint
  * - roof: ground + height x zScale (clamped to `maxPrintHeightMm`), and at
  *   least `minRoofClearanceMm` above the highest ground under it
+ * A block whose ground range is over `terraceGroundRangeMm` is one prism
+ * per terrace tile (`BuildTerraceTiles`), each with the ground under it, so
+ * its roof steps down the slope.
  * The prisms are unioned, then cleared from the obstacles (route, water,
  * roads), which win over buildings. The pocket is the same shape grown by `partGapMm` on the
  * walls and the floor (exact, from 2D offsets), so the body never touches the
@@ -204,6 +364,30 @@ export function BuildBuildingsCutter(
     const pocketPrisms: Manifold[] = [];
     let bottomZ = Infinity;
     let topZ = -Infinity;
+    let count = 0;
+
+    /**
+     * Add the prism and the pocket prism of one footprint section standing
+     * on the given ground range.
+     */
+    const AddPrism = (
+      section: CrossSection,
+      ground: { min: number; max: number },
+      heightMm: number,
+    ) => {
+      const baseZ = ground.min - buildingGeometry.embedMm;
+      const roofZ = Math.max(
+        ground.min + heightMm,
+        ground.max + buildingGeometry.minRoofClearanceMm,
+      );
+      const grown = scope.Track(section.offset(gap, 'Miter', 2));
+
+      prisms.push(Prism(section, baseZ, roofZ));
+      pocketPrisms.push(Prism(grown, baseZ - gap, roofZ));
+      scope.Free(grown);
+      bottomZ = Math.min(bottomZ, baseZ - gap);
+      topZ = Math.max(topZ, roofZ);
+    };
 
     for (const building of buildings) {
       const section = scope.Track(wasm.CrossSection.ofPolygons(building.rings));
@@ -217,19 +401,25 @@ export function BuildBuildingsCutter(
         building.heightM * options.zScale,
         buildingGeometry.maxPrintHeightMm,
       );
-      const baseZ = ground.min - buildingGeometry.embedMm;
-      const roofZ = Math.max(
-        ground.min + heightMm,
-        ground.max + buildingGeometry.minRoofClearanceMm,
-      );
-      const grown = scope.Track(section.offset(gap, 'Miter', 2));
+      const isTerraced =
+        building.kind === 'block' &&
+        ground.max - ground.min > buildingGeometry.terraceGroundRangeMm;
 
-      prisms.push(Prism(section, baseZ, roofZ));
-      pocketPrisms.push(Prism(grown, baseZ - gap, roofZ));
-      scope.Free(grown);
+      if (isTerraced) {
+        for (const tile of BuildTerraceTiles(wasm, scope, section)) {
+          AddPrism(
+            tile,
+            SampleSectionGround(tile, sampler, options.cellMm),
+            heightMm,
+          );
+          scope.Free(tile);
+        }
+      } else {
+        AddPrism(section, ground, heightMm);
+      }
+
       sections.push(section);
-      bottomZ = Math.min(bottomZ, baseZ - gap);
-      topZ = Math.max(topZ, roofZ);
+      count++;
     }
 
     if (prisms.length === 0) {
@@ -280,7 +470,7 @@ export function BuildBuildingsCutter(
     return {
       cutter: scope.Release(cutter),
       pocket: scope.Release(pocket),
-      count: prisms.length,
+      count,
     };
   } finally {
     scope.Dispose();

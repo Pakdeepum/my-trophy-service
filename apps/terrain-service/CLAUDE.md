@@ -8,7 +8,7 @@ TCP microservice (port 4002). Builds the height grid and the land-cover class gr
   - Returns `BuildGridResult`: `gridId`, `cols`, `rows`, `cellMeters`, `originX`, `originY`, `headerPath`, `heightPath`, `classPath`, `stats`, `cached`.
   - With `withLandCover`, the class grid is built (or reused) in parallel with the heights and `classPath` is `grids/<gridId>.lc1.u8`; otherwise `classPath` is null. The gateway always asks for it (water is always its own region).
 - `terrain.buildBuildings { centerLat, centerLon, sizeMeters, shape, sizeMm, mode, withRoads, route, routeWidthMm }`
-  - `mode`: `cityBlocks` builds every printable building (the route and roads are not used); `landmarks` places the landmarks (see below).
+  - `mode`: `cityBlocks` merges the buildings into blocks clear of the route, the roads (always) and the water; `landmarks` places the landmarks clear of the route, the roads (while `withRoads`) and the water (see below). Both read the route file.
   - Returns `BuildingLayerRef`: `layerId`, `path` (`buildings/layers/<layerId>.geojson`), `count`, `cached`, `skippedReason`.
   - Never returns the features over TCP. The gateway streams the file.
   - `sizeMeters` above 40 km: no Overpass request, an empty layer with `skippedReason: 'areaTooLarge'`.
@@ -35,20 +35,20 @@ Code in `src/buildings/`:
   - Water areas (`WaterAreaTypesFor`): `natural=water` ways and multipolygon relations with `water=moat|river|canal|lake`, up to 400 m/mm. `WaterAskFor` returns both lists (`WaterAsk`).
   - Road classes (`RoadClassesFor`): only motorway, trunk and primary above 40 km; all 7 classes at 50 m/mm or less (`IncludesMinorRoads`: 5 / 7.5 / 10 km at 100 / 150 / 200 mm); otherwise the 5 major classes. The classes are in the query id, so a small area refetches once.
   - The bbox is the outline bbox snapped outward to 0.0025° (about 275 m), so small padding changes reuse the cache.
-  - A server-side `length()` filter on building ways: pi × minimum width on the ground × 0.9, rounded down to a bucket {0, 10, 20, 40, 80, 160, 320, 640, 1280} m. A footprint whose hull is `w` wide has a perimeter of at least pi × w, so no printable building is dropped.
-  - `queryId` is a hash of the query version (4), the bbox, the bucket (null for roads-only and water-only), the road classes, the waterway classes and the water area types.
+  - A server-side `length()` filter on building ways: pi × the city-block floor width (`cityBlockLimits.floorWidthMm`, 0.4 mm) on the ground × 0.9, rounded down to a bucket {0, 10, 20, 40, 80, 160, 320, 640, 1280} m. A footprint whose hull is `w` wide has a perimeter of at least pi × w, so no building at least the floor wide is dropped. Both building modes use the same bucket, so they share one download.
+  - `queryId` is a hash of the query version (5), the bbox, the bucket (null for roads-only and water-only), the road classes, the waterway classes and the water area types.
 - `overpass-client.service.ts` (`GetOsm`): fetch with fair use.
   - One request at a time per process, at least `OVERPASS_MIN_INTERVAL_MS` between starts. Parallel calls for one query (the buildings and the roads of one area) share one download.
   - `OVERPASS_TIMEOUT_MS` (60 s) is one budget for the whole download; the retry gets what is left.
   - One retry for HTTP 429/502/503/504 and network errors. A timeout is not retried. `Retry-After` over 5 s means no retry. The public server answers 502 when its queue is full.
   - HTTP 200 with a `remark` saying runtime error, timed out or out of memory is a failure and is never cached (Overpass sends partial data then).
   - Answers over 64 MB fail. Errors throw `OverpassUnavailableError`; the buildings service maps it to `BUILDINGS_UNAVAILABLE`, the roads service to `ROADS_UNAVAILABLE`, the waterways service to `WATERWAYS_UNAVAILABLE`.
-  - The cache is `StoredOsmData` version 4 (`waterwayClasses`, `waterways`, `waterAreaTypes`, `waterAreas`); older files count as a miss (refetched once).
+  - The cache is `StoredOsmData` version 5 (`waterwayClasses`, `waterways`, `waterAreaTypes`, `waterAreas`, `famePlaces`); older files count as a miss (refetched once).
   - Disk cache at the query's `cachePath` for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
 - `osm-parser.ts`: `ParsePolygons` turns closed ways and multipolygon relations into polygons, for buildings and water areas alike. Relation rings are joined from their member ways; each outer ring is its own polygon with the inner rings that start inside it. Outer rings counter-clockwise, holes clockwise. A way that is also an outer of a parsed relation is skipped. `ParseOverpassWaterAreas` keeps `natural=water` of the asked `water` types. `ParseOverpassRoads` keeps `highway` ways of the asked classes, drops tunnels and culverts, and sets `bridge` for any `bridge` value but `no`. `ParseOverpassWaterways` keeps `waterway` ways of the asked classes (no culverts, streams only with a `name`). Each building keeps a subset of its tags (`buildingTagKeys`: name, wikidata, wikipedia, historic, tourism, amenity, building, man_made, shop, leisure) for the landmarks mode.
 - `osm-height.ts`: `height` (m, ft, feet + inches, decimal comma, first of a `;` list), else `building:levels` × 3 m, else 6 m.
 - `footprint-geometry.ts`: ring area, orientation, Sutherland–Hodgman clip to the convex outline, convex hull, hull minimum width.
-- `building-layer.ts`: the printable layer. Simplify (0.05 mm at print scale), project to local meters, clip to the outline from `frame-outline.ts`, drop footprints under 0.8 mm wide or 1 mm² (fill such holes), keep the largest 5000 / 60k vertices, back to lon/lat (7 decimals). `layerId` hashes the area, the OSM fetch and the limits.
+- `building-layer.ts`: the printable layer (version 3). Rings are simplified (0.05 mm at print scale), projected to local meters and clipped to the outline from `frame-outline.ts`, then built per mode in mm (landmarks or city blocks, below), and written back to lon/lat (7 decimals; points that round together are merged). `layerId` hashes the area, the mode, the OSM fetch, the limits and the mode inputs (the route file and width in both modes).
 - `buildings.service.ts`: validation, cache reuse, one shared build per `layerId`.
 
 Code in `src/roads/`:
@@ -80,11 +80,22 @@ Code in `src/buildings/`:
   - `AssignFame`: each fame place goes to one member (centroid inside the area's outer ring, or containing the node), first by own tag bonus, then height × area, then osmId; the holder keeps the others in line (`heldPlaces`). `PassFame` gives the place to the next untried member when the holder cannot be placed.
   - `TagBonus` (own + inherited tags, each rule once, cap 5), `UtilityFactor`, `LandmarkScore` = (1 + sitelinks) × (1 + bonus) × √(height × area) × utility. `WikidataIdsToAsk`: own and inherited ids by the score without fame, at most 1000.
 - `footprint-enlarge.ts`: `MinWidthAxis` (hull width and its axis), `StretchToMinWidth` (stretch across the short side about the centroid, at most 3×), `RingCentroid`.
-- `obstacles.ts` `BuildLandmarkObstacles`: route footprint (`BuildRouteFootprint`, the project's width) + 0.4 mm, the road footprint while roads are on (`SelectRoadPieces`, road widths), the waterway lines (`SelectWaterwayPieces`) and the OSM water areas (`SelectWaterAreas`).
+- `obstacles.ts` `BuildBuildingObstacles` (shared with city blocks): route footprint (`BuildRouteFootprint`, the project's width) + the mode's clearance (0.4 mm), the road footprint while `withRoads` (`SelectRoadPieces`, road widths), the waterway lines (`SelectWaterwayPieces`) and the OSM water areas (`SelectWaterAreas`).
 - `landmark-placement.ts` `LandmarkPlacer.TryPlace`: works in a box around each candidate; original center, nudge rings, smaller short sides (narrow buildings only), then the cut (opened 0.32 mm, pieces at least 0.8 mm wide and 1 mm²). Placed landmarks grow by 0.8 mm into the forbidden region. `PlaceLandmarks` places a fixed list.
 - `BuildLandmarkFeatures`: candidates by score, at most 150 tried, until 50 placed; a failed fame holder passes its fame and the receiver joins the line at its new score. Features have `kind: 'landmark'`, `name` and the `wikidata` id with the most sitelinks. Layer meta: `mode`, `routeWidthMm`, `withRoads`, `fame` (`wikidata` or `tagsOnly`), `landmarkCount`.
-- `buildings.service.ts`: in landmarks mode reads the route file (`ReadStoredRoute`, `ProjectRouteMm`) and the sitelinks before the layer id, so the id hashes the route file and width, the roads toggle, the fame source and the counts. Holes of landmark footprints are filled.
-- City blocks mode builds the layer as before (only `kind: 'building'` and the v2 meta are new), so older projects print the same.
+- `buildings.service.ts`: reads the route file (`ReadStoredRoute`, `ProjectRouteMm`) in both modes, and in landmarks mode the sitelinks, before the layer id, so the id hashes the route file and width, and for landmarks the roads toggle, the fame source and the counts. Holes of landmark footprints are filled.
+
+## City blocks (D6)
+
+Code in `src/buildings/`:
+- `building-layer.ts` `PrepareCityBlockMembers`: every building with a part inside the outline, in mm, small ones too (they can join a block); holes under 0.8 mm or 1 mm² are filled.
+- `city-blocks.ts` `BuildCityBlocks` (manifold-3d `CrossSection`):
+  1. Merge: union (Positive), close by `mergeMm` (0.4 mm, Miter), keep inside the outline.
+  2. Separate: subtract the obstacles (`BuildBuildingObstacles` with the route + 0.4 mm and the roads always), so blocks split along the streets.
+  3. Size each piece (`SizeClassOf`): printable (0.8 mm / 1 mm²) stays; at least the floor (0.4 mm / 0.16 mm²) is enlarged (`EnlargeToPrintable`: stretched across the short side to 0.82 mm twice, then scaled to 1.05 mm²); smaller is dropped (`droppedSmallCount`).
+  4. Finish: union, close, simplify 0.05 mm, clip, subtract the obstacles again, open 0.32 mm, keep printable pieces.
+  5. Heights: `MembersByPiece` gives each block the members with an anchor point (centroid, or a vertex moved 1 % inward) inside it, so a building cut by a street belongs to both sides; a piece with none takes the members that hold one of its own anchor points. Lookups go through a 4 mm grid of boxes. The plinth is the area-weighted median member (`MedianMember`); members at least `TowerThresholdM` tall become towers (footprints enlarged like step 3, joined, opened, inside the block), each at the median of its tower members. A block with no member is dropped.
+- `BuildCityBlockFeatures`: largest first up to 5000 features / 60k vertices. A block or tower takes the `osmId`, height and height source of its median member. Meta: `blockCount`, `towerCount`, `routeWidthMm`.
 
 ## Grid format (P2)
 

@@ -5,7 +5,6 @@ import {
   type PlanePoint,
 } from '@app/common';
 import {
-  landmarkLimits,
   roadLimits,
   routeGeometry,
   waterwayLimits,
@@ -25,15 +24,17 @@ import {
 } from './overpass-query.js';
 
 /**
- * What landmarks must stay clear of, in mm at print scale (centered on the
- * area center, like the model).
+ * What the buildings must stay clear of, in mm at print scale (centered on
+ * the area center, like the model): the route at its width plus
+ * `routeClearanceMm`, and the roads while `withRoads`.
  */
-export interface LandmarkObstacleInput {
+export interface BuildingObstacleInput {
   area: BuildingLayerArea;
   osm: StoredOsmData;
   outlineMm: PlanePoint[];
   routeMm: PlanePoint[];
   routeWidthMm: number;
+  routeClearanceMm: number;
   withRoads: boolean;
 }
 
@@ -45,9 +46,10 @@ function ToMm(points: readonly PlanePoint[], mmPerMeter: number): PlanePoint[] {
 }
 
 /**
- * The fixed region landmarks may not overlap (null when there is none):
+ * The fixed region landmarks and city blocks may not overlap (null when
+ * there is none):
  * - the route footprint (the same `BuildRouteFootprint` as the model, at
- *   the project's width) grown by `landmarkLimits.routeClearanceMm`
+ *   the project's width) grown by `routeClearanceMm`
  * - the road footprint while roads are on (the road layer's pieces and
  *   widths)
  * - the waterway lines and the OSM water areas (the waterway layer's pieces)
@@ -55,9 +57,9 @@ function ToMm(points: readonly PlanePoint[], mmPerMeter: number): PlanePoint[] {
  * the same roads and water. WorldCover water is not known here.
  * Returns a live CrossSection the caller must delete.
  */
-export function BuildLandmarkObstacles(
+export function BuildBuildingObstacles(
   wasm: ManifoldToplevel,
-  input: LandmarkObstacleInput,
+  input: BuildingObstacleInput,
 ): CrossSection | null {
   const { area, osm, outlineMm } = input;
   const mmPerMeter = area.sizeMm / area.sizeMeters;
@@ -76,9 +78,7 @@ export function BuildLandmarkObstacles(
     if (route) {
       scope.Track(route);
       parts.push(
-        scope.Track(
-          route.offset(landmarkLimits.routeClearanceMm, 'Round', 2, segments),
-        ),
+        scope.Track(route.offset(input.routeClearanceMm, 'Round', 2, segments)),
       );
     }
 

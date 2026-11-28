@@ -63,12 +63,12 @@ function Layer(): BuildingLayer {
           osmId: 'way/1',
           heightM: 12,
           heightSource: 'levels',
-          kind: 'building',
+          kind: 'block',
         },
       },
     ],
     meta: {
-      version: 2,
+      version: 3,
       layerId,
       mode: 'cityBlocks',
       fetchedAt: '2026-11-27T00:00:00.000Z',
@@ -83,10 +83,12 @@ function Layer(): BuildingLayer {
       droppedSmallCount: 0,
       droppedLimitCount: 0,
       skippedReason: null,
-      routeWidthMm: null,
+      routeWidthMm: 1.2,
       withRoads: null,
       fame: null,
       landmarkCount: null,
+      blockCount: 1,
+      towerCount: 0,
       attribution: 'Building data © OpenStreetMap contributors (ODbL)',
     },
   };
@@ -136,6 +138,42 @@ describe('ReadBuildingLayer', () => {
     const features = await ReadBuildingLayer(Storage(Layer()), ref, Settings());
 
     expect(features).toHaveLength(1);
+  });
+
+  it('checks the route width of city blocks, except on a skipped layer', async () => {
+    const skipped = Layer();
+
+    skipped.features = [];
+    skipped.meta.keptCount = 0;
+    skipped.meta.skippedReason = 'areaTooLarge';
+    skipped.meta.routeWidthMm = null;
+
+    await expect(
+      ReadBuildingLayer(Storage(Layer()), ref, { ...Settings(), route: { widthMm: 0.8 } }),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
+    await expect(
+      ReadBuildingLayer(Storage(skipped), { ...ref, count: 0 }, Settings()),
+    ).resolves.toHaveLength(0);
+  });
+
+  it('accepts blocks and towers and rejects an unknown kind', async () => {
+    const layer = Layer();
+
+    layer.features.push({
+      ...layer.features[0],
+      properties: { ...layer.features[0].properties, kind: 'tower' },
+    });
+    layer.meta.keptCount = 2;
+
+    await expect(
+      ReadBuildingLayer(Storage(layer), { ...ref, count: 2 }, Settings()),
+    ).resolves.toHaveLength(2);
+
+    layer.features[1].properties.kind = 'building' as never;
+
+    await expect(
+      ReadBuildingLayer(Storage(layer), { ...ref, count: 2 }, Settings()),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
   });
 
   it('checks the mode, and in landmarks mode the route width and roads', async () => {

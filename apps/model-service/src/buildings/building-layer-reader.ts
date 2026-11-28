@@ -10,6 +10,7 @@ import {
   buildingHeights,
   buildingLimits,
   type BuildingFeature,
+  type BuildingKind,
   type BuildingLayer,
   type BuildingLayerRef,
   type LonLat,
@@ -22,14 +23,21 @@ import {
 
 const layerIdPattern = /^[0-9a-f]{32}$/;
 const areaTolerance = 1e-9;
+const buildingKinds: readonly unknown[] = [
+  'landmark',
+  'block',
+  'tower',
+] satisfies BuildingKind[];
 
 /**
  * One building on the model: open rings in mm (outer counter-clockwise first,
- * then holes clockwise) and its real height in meters.
+ * then holes clockwise), its real height in meters and its kind (blocks get
+ * terraced roofs).
  */
 export interface BuildingMm {
   rings: PlanePoint[][];
   heightM: number;
+  kind: BuildingKind;
 }
 
 /**
@@ -67,8 +75,7 @@ function IsBuildingFeature(value: unknown): value is BuildingFeature {
     typeof heightM === 'number' &&
     heightM > 0 &&
     heightM <= buildingHeights.maxHeightM &&
-    (feature.properties.kind === 'landmark' ||
-      feature.properties.kind === 'building')
+    buildingKinds.includes(feature.properties.kind)
   );
 }
 
@@ -90,11 +97,12 @@ export function IsBuildingLayerRef(ref: unknown): ref is BuildingLayerRef {
 }
 
 /**
- * Read the building layer written by terrain-service. Checks the version (2),
- * the id, the count, that it was built for this project's area, shape, size
- * and building mode (in landmarks mode also its route width and roads
- * toggle, which the landmarks avoided), and every feature. Throws
- * INVALID_PAYLOAD for a bad reference and MODEL_FAILED for a bad file.
+ * Read the building layer written by terrain-service. Checks the version (3),
+ * the id, the count, that it was built for this project's area, shape, size,
+ * building mode and route width (both modes avoid the route; landmarks also
+ * the roads while on, so their roads toggle must match), and every feature.
+ * A layer skipped for its size has no route width. Throws INVALID_PAYLOAD
+ * for a bad reference and MODEL_FAILED for a bad file.
  */
 export async function ReadBuildingLayer(
   storageService: StorageService,
@@ -129,14 +137,18 @@ export async function ReadBuildingLayer(
 
   const { area, frame } = project;
   const meta = layer?.meta;
+  const routeMatch =
+    meta?.skippedReason !== null ||
+    meta.routeWidthMm === project.route.widthMm;
   const landmarksMatch =
     meta?.mode !== 'landmarks' ||
-    (meta.routeWidthMm === project.route.widthMm &&
-      meta.withRoads === project.roads.enabled);
+    meta.skippedReason !== null ||
+    meta.withRoads === project.roads.enabled;
   const valid =
     layer?.type === 'FeatureCollection' &&
-    meta?.version === 2 &&
+    meta?.version === 3 &&
     meta.mode === project.buildings.mode &&
+    routeMatch &&
     landmarksMatch &&
     meta.layerId === ref.layerId &&
     Array.isArray(layer.features) &&
@@ -172,6 +184,7 @@ export function ProjectBuildingsMm(
 
   return features.map((feature) => ({
     heightM: feature.properties.heightM,
+    kind: feature.properties.kind,
     rings: feature.geometry.coordinates.map((ring) =>
       ToLocalMeters(ring.slice(0, -1), origin).map(
         ([x, y]): PlanePoint => [x * scaleMmPerMeter, y * scaleMmPerMeter],

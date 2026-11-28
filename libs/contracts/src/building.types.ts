@@ -23,18 +23,19 @@ export type BuildingHeightSource = 'height' | 'levels' | 'default';
 export type BuildingSkipReason = 'areaTooLarge';
 
 /**
- * What a building feature is: a placed landmark (landmarks mode) or a
- * footprint as mapped (city blocks mode).
+ * What a building feature is: a placed landmark (landmarks mode), or a
+ * block of merged buildings and a tower standing on it (city blocks mode).
  */
-export type BuildingKind = 'landmark' | 'building';
+export type BuildingKind = 'landmark' | 'block' | 'tower';
 
 /**
  * One printable building footprint (GeoJSON Polygon Feature).
  * Outer ring counter-clockwise, holes clockwise, rings closed.
- * `osmId` is `way/<id>` or `relation/<id>`; a relation with several outer
- * rings, or a landmark cut into pieces, gives several features with the same
- * id. `name` and `wikidata` are set on landmarks when known (their own or
- * inherited from the place around them).
+ * `osmId` is `way/<id>` or `relation/<id>`; a landmark cut into pieces gives
+ * several features with the same id. A block or tower takes the id, height
+ * and height source of the member that gives its median height. `name` and
+ * `wikidata` are set on landmarks when known (their own or inherited from
+ * the place around them).
  */
 export interface BuildingFeature {
   type: 'Feature';
@@ -71,17 +72,20 @@ export interface BuildingLayerArea {
  * Facts about a building layer.
  * - `mode`: the building mode it was built for.
  * - `keptCount`: features in the layer.
- * - `droppedSmallCount`: footprints too small to print at this scale (city
- *   blocks; landmarks enlarge small buildings instead).
- * - `droppedLimitCount`: printable footprints left out by the count or vertex
- *   cap, or landmark candidates that found no place.
+ * - `droppedSmallCount`: city-block pieces below the floor (landmarks
+ *   enlarge small buildings instead).
+ * - `droppedLimitCount`: features left out by the count or vertex cap, or
+ *   landmark candidates that found no place.
  * - `fetchedAt`: when the OSM data was downloaded (null when skipped).
- * - Landmarks only (null in city blocks mode): `routeWidthMm` and
- *   `withRoads` the landmarks avoided, `fame`, and `landmarkCount` (placed
- *   buildings; a cut landmark can give several features).
+ * - `routeWidthMm`: the route width the features avoided (null when skipped).
+ * - Landmarks only (null in city blocks mode): `withRoads` the landmarks
+ *   avoided, `fame`, and `landmarkCount` (placed buildings; a cut landmark
+ *   can give several features).
+ * - City blocks only (null in landmarks mode): `blockCount` and
+ *   `towerCount`.
  */
 export interface BuildingLayerMeta {
-  version: 2;
+  version: 3;
   layerId: string;
   mode: BuildingMode;
   fetchedAt: string | null;
@@ -94,6 +98,8 @@ export interface BuildingLayerMeta {
   withRoads: boolean | null;
   fame: LandmarkFameSource | null;
   landmarkCount: number | null;
+  blockCount: number | null;
+  towerCount: number | null;
   attribution: string;
 }
 
@@ -110,8 +116,9 @@ export interface BuildingLayer {
 
 /**
  * TCP payload of `terrainPatterns.buildBuildings`: the area, the building
- * mode, and what landmarks must avoid: the route (its file and printed width)
- * and the roads while `withRoads`. City blocks ignore the route and roads.
+ * mode, and what the buildings must avoid: the route (its file and printed
+ * width) in both modes, and the roads while `withRoads` (landmarks only;
+ * city blocks are always split by the roads).
  */
 export interface BuildBuildingsPayload extends BuildingLayerArea {
   mode: BuildingMode;

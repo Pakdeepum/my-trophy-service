@@ -1,4 +1,5 @@
 import { type PlanePoint, LoadManifold } from '@app/common';
+import type { BuildingKind } from '@app/contracts';
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
 import type { BuildingMm } from './building-layer-reader.js';
@@ -28,10 +29,14 @@ function Rect(
 }
 
 /**
- * Building with the given rings and height.
+ * Building with the given rings, height and kind (one prism unless a block).
  */
-function Building(rings: PlanePoint[][], heightM: number): BuildingMm {
-  return { rings, heightM };
+function Building(
+  rings: PlanePoint[][],
+  heightM: number,
+  kind: BuildingKind = 'landmark',
+): BuildingMm {
+  return { rings, heightM, kind };
 }
 
 describe('SampleGroundRange', () => {
@@ -174,5 +179,29 @@ describe('BuildBuildingsCutter', () => {
 
     expect(Build([], flat, 1)).toBeNull();
     expect(Build([Building([Rect(-2, -2, 2, 2)], 10)], flat, 1, route)).toBeNull();
+  });
+
+  it('keeps a block on flat ground as one prism', () => {
+    const result = Build([Building([Rect(-5, -5, 5, 5)], 20, 'block')], flat, 0.5);
+
+    expect(result?.count).toBe(1);
+    expect(result?.cutter.volume()).toBeCloseTo(100 * 10.6, 3);
+  });
+
+  it('steps a block down a slope in 4 mm terrace tiles', () => {
+    const result = Build([Building([Rect(0, 0, 10, 10)], 2, 'block')], slope, 0.5);
+
+    // Columns x 0-4, 4-8, 8-10: roof 0.4 mm above the highest ground of each
+    expect(result?.count).toBe(1);
+    expect(result?.cutter.status()).toBe('NoError');
+    expect(result?.cutter.boundingBox().max[2]).toBeCloseTo(20.4, 6);
+    expect(result?.cutter.volume()).toBeCloseTo(40 * 5 + 40 * 5 + 20 * 3, 3);
+  });
+
+  it('joins a terrace sliver to its neighbor tile', () => {
+    const result = Build([Building([Rect(0, 0, 8.3, 10)], 2, 'block')], slope, 0.5);
+
+    // The 0.3 mm column at x 8-8.3 joins x 4-8 (ground 14-18.3, roof 18.7)
+    expect(result?.cutter.volume()).toBeCloseTo(40 * 5 + 43 * 5.3, 3);
   });
 });

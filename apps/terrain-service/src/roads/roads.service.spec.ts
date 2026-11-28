@@ -101,11 +101,14 @@ describe('RoadsService', () => {
     storageService = new StorageService(configService);
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
+    const manifoldService = new ManifoldService();
+
+    await manifoldService.onModuleInit();
     buildings = new BuildingsService(
       storageService,
       client,
       new WikidataClientService(storageService, configService),
-      new ManifoldService(),
+      manifoldService,
     );
     roads = new RoadsService(storageService, client);
   });
@@ -116,6 +119,20 @@ describe('RoadsService', () => {
   });
 
   it('takes the roads from the buildings query (one request for both)', async () => {
+    // City blocks avoid the route, so its file must exist
+    await storageService.WriteFile(
+      'routes/00000000-0000-4000-8000-000000000001.json',
+      JSON.stringify({
+        version: 1,
+        gpxFileId: '00000000-0000-4000-8000-000000000001',
+        pointCount: 2,
+        coordinates: [
+          LocalMetersToLonLat([-600, 300], center),
+          LocalMetersToLonLat([600, 300], center),
+        ],
+      }),
+    );
+
     fetchMock.mockImplementation(() =>
       Promise.resolve(new Response(OverpassAnswer(), { status: 200 })),
     );

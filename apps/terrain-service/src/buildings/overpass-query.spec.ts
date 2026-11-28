@@ -27,11 +27,11 @@ function Area(sizeMeters: number, sizeMm: 100 | 150 | 200): BuildingLayerArea {
 
 describe('MinPerimeterBucket', () => {
   it.each([
-    [1600, 100, 20],
-    [5000, 100, 80],
-    [10000, 150, 80],
-    [40000, 100, 640],
-    [40000, 200, 320],
+    [1600, 100, 10],
+    [5000, 100, 40],
+    [10000, 150, 40],
+    [40000, 100, 320],
+    [40000, 200, 160],
   ] as const)('%i m at %i mm gives %i m', (sizeMeters, sizeMm, bucket) => {
     expect(MinPerimeterBucket(Area(sizeMeters, sizeMm))).toBe(bucket);
   });

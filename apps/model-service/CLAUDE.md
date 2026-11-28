@@ -10,9 +10,16 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
+## Implemented (D6, city blocks)
+
+- `ReadBuildingLayer` reads layer version 3 only. It checks `meta.mode`, and `meta.routeWidthMm` in both modes (blocks avoid the route too); `meta.withRoads` only in landmarks mode. A layer skipped for its size has neither and is not checked for them. Every feature needs `kind` (`landmark`, `block` or `tower`); `BuildingMm` carries it.
+- Terraces (`BuildBuildingsCutter`): a `block` whose ground range (`SampleGroundRange`) is over `buildingGeometry.terraceGroundRangeMm` (0.4 mm) is cut into 4 mm squares on a grid fixed to the model origin (`BuildTerraceTiles`). Each piece is its own prism and pocket prism, with the ground under it (`SampleSectionGround`), so the roof steps down the slope. A piece under 1 mm² or nowhere 0.8 mm wide joins the neighbor it shares the longest edge with (largest overlap when grown by 0.01 mm), so no thin roof fin is left. Towers, landmarks and flat blocks stay one prism. `count` counts features, not tiles.
+- A tower overlaps its block; the prisms and pockets are unioned as before.
+- Cost on the Chiang Mai moat loop (200 mm, 837 features, about 9000 mm² of buildings): 29 s and 1.4 GB peak RSS in-process, against 22 s and 0.77 GB with the 1716 single buildings of the old layer. Most of it is the larger building area in the body boolean (`holesAndChecks`); terraces add about 150–230 MB.
+
 ## Implemented (D5, building modes)
 
-- `ReadBuildingLayer` reads layer version 2 only. It checks `meta.mode` against `project.buildings.mode`, and in landmarks mode `meta.routeWidthMm` and `meta.withRoads` against the project (the landmarks avoided that route and those roads). Every feature needs `kind` (`landmark` or `building`).
+- `ReadBuildingLayer` read layer version 2 (version 3 since D6). It checks `meta.mode` against `project.buildings.mode`, and in landmarks mode `meta.routeWidthMm` and `meta.withRoads` against the project (the landmarks avoided that route and those roads).
 - Landmarks are ordinary footprints for the model: the same prisms, heights and clearing (`BuildBuildingsCutter`). A cut landmark is several features, so `stats.buildingCount` counts pieces.
 
 ## Shared geometry (D4)

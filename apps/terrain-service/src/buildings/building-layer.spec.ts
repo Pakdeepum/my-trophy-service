@@ -1,14 +1,16 @@
-import { LocalMetersToLonLat } from '@app/common';
+import { LoadManifold, LocalMetersToLonLat, type PlanePoint } from '@app/common';
 import type {
   BuildingLayerArea,
   LonLat,
   OsmBuilding,
   StoredOsmData,
 } from '@app/contracts';
+import type { ManifoldToplevel } from 'manifold-3d';
 import {
   BuildBuildingLayer,
   buildingAttribution,
   ComputeBuildingLayerId,
+  type BuildingLayerInput,
 } from './building-layer.js';
 
 const center: LonLat = [98.9875, 18.7895];
@@ -90,94 +92,118 @@ function Osm(buildings: OsmBuilding[]): StoredOsmData {
   };
 }
 
-describe('BuildBuildingLayer', () => {
-  it('drops a 10 m house at 100 mm over 2 km and keeps it over 500 m', () => {
-    const osm = Osm([Building(1, 0, 0, 10)]);
-    const wide = BuildBuildingLayer({
-      layerId: 'a',
-      area: Area(2000, 100),
-      osm,
-      skippedReason: null,
-      mode: 'cityBlocks',
-      landmarks: null,
-    });
-    const narrow = BuildBuildingLayer({
-      layerId: 'b',
-      area: Area(500, 100),
-      osm,
-      skippedReason: null,
-      mode: 'cityBlocks',
-      landmarks: null,
-    });
+/**
+ * City-blocks input of an area with the given OSM data (no route unless one
+ * is given, in mm).
+ */
+function BlocksInput(
+  wasm: ManifoldToplevel,
+  area: BuildingLayerArea,
+  osm: StoredOsmData | null,
+  routeMm: PlanePoint[] = [],
+): BuildingLayerInput {
+  return {
+    layerId: 'a',
+    area,
+    mode: 'cityBlocks',
+    osm,
+    skippedReason: null,
+    landmarks: null,
+    cityBlocks: { wasm, routeMm, routeWidthMm: 0.8 },
+  };
+}
 
-    expect(wide.features).toHaveLength(0);
-    expect(wide.meta.droppedSmallCount).toBe(1);
-    expect(narrow.features).toHaveLength(1);
-    expect(narrow.features[0].properties).toEqual({
-      osmId: 'way/1',
-      heightM: 9,
-      heightSource: 'levels',
-    });
+describe('BuildBuildingLayer (city blocks)', () => {
+  let wasm: ManifoldToplevel;
+
+  beforeAll(async () => {
+    wasm = await LoadManifold();
   });
 
-  it('clips at the outline and ignores buildings outside', () => {
-    const layer = BuildBuildingLayer({
-      layerId: 'c',
-      area: Area(500, 100),
-      osm: Osm([Building(1, 250, 0, 40), Building(2, 400, 0, 40)]),
-      skippedReason: null,
-      mode: 'cityBlocks',
-      landmarks: null,
-    });
-    const lons = layer.features[0].geometry.coordinates[0].map(
-      (point) => point[0],
+  it('merges buildings less than 0.8 mm apart and keeps a far one apart', () => {
+    // 500 m at 100 mm: 1 mm is 5 m; gaps of 3 m (0.6 mm) and 20 m (4 mm)
+    const layer = BuildBuildingLayer(
+      BlocksInput(
+        wasm,
+        Area(500, 100),
+        Osm([Building(1, 0, 0, 10), Building(2, 13, 0, 10), Building(3, 43, 0, 10)]),
+      ),
     );
-    const edgeLon = LocalMetersToLonLat([250, 0], center)[0];
+
+    expect(layer.meta).toMatchObject({
+      version: 3,
+      mode: 'cityBlocks',
+      keptCount: 2,
+      blockCount: 2,
+      towerCount: 0,
+      routeWidthMm: 0.8,
+      landmarkCount: null,
+      withRoads: null,
+    });
+    expect(layer.features.every((feature) => feature.properties.kind === 'block')).toBe(true);
+  });
+
+  it('enlarges a piece above the floor and drops one below it', () => {
+    // 2 km at 100 mm: 12 m is 0.6 mm (enlarged), 4 m is 0.2 mm (dropped)
+    const area = Area(2000, 100);
+    const layer = BuildBuildingLayer(
+      BlocksInput(wasm, area, Osm([Building(1, 0, 0, 12), Building(2, 300, 0, 4)])),
+    );
+    const lons = layer.features[0].geometry.coordinates[0].map((point) => point[0]);
+    const widthM =
+      (Math.max(...lons) - Math.min(...lons)) *
+      111320 *
+      Math.cos((center[1] * Math.PI) / 180);
 
     expect(layer.features).toHaveLength(1);
-    expect(layer.meta.droppedSmallCount).toBe(0);
-    expect(Math.max(...lons)).toBeCloseTo(edgeLon, 6);
+    expect(layer.meta.droppedSmallCount).toBe(1);
+    // At least 0.82 mm (16.4 m) wide and 1 mm² (20 m x 20 m) large
+    expect(widthM).toBeGreaterThan(19);
   });
 
-  it('fills holes too small to print and keeps big ones', () => {
-    const layer = BuildBuildingLayer({
-      layerId: 'd',
-      area: Area(500, 100),
-      osm: Osm([Building(1, -100, 0, 60, 2), Building(2, 100, 0, 60, 30)]),
-      skippedReason: null,
-      mode: 'cityBlocks',
-      landmarks: null,
-    });
-    const ringCounts = Object.fromEntries(
-      layer.features.map((feature) => [
-        feature.properties.osmId,
-        feature.geometry.coordinates.length,
+  it('splits a block along the route', () => {
+    // A 60 m building (12 mm) with the route across its middle
+    const layer = BuildBuildingLayer(
+      BlocksInput(wasm, Area(500, 100), Osm([Building(1, 0, 0, 60)]), [
+        [-20, 0],
+        [20, 0],
       ]),
     );
 
-    expect(ringCounts).toEqual({ 'way/1': 1, 'way/2': 2 });
+    expect(layer.meta.blockCount).toBe(2);
+  });
+
+  it('raises a member much taller than the plinth as a tower', () => {
+    const tall = { ...Building(3, 20, 0, 10), heightM: 60 };
+    const layer = BuildBuildingLayer(
+      BlocksInput(
+        wasm,
+        Area(500, 100),
+        Osm([Building(1, 0, 0, 10), Building(2, 10, 0, 10), tall]),
+      ),
+    );
+    const block = layer.features.find((feature) => feature.properties.kind === 'block');
+    const tower = layer.features.find((feature) => feature.properties.kind === 'tower');
+
+    expect(layer.meta).toMatchObject({ blockCount: 1, towerCount: 1 });
+    expect(block?.properties.heightM).toBe(9);
+    expect(tower?.properties).toMatchObject({ osmId: 'way/3', heightM: 60 });
   });
 
   it('caps the count and keeps the largest first', () => {
     const buildings: OsmBuilding[] = [];
     let id = 1;
 
+    // 1 km at 200 mm: 6 m houses (1.2 mm) 8 m (1.6 mm) apart stay apart
     for (let row = 0; row < 71; row++) {
       for (let col = 0; col < 71; col++) {
         buildings.push(
-          Building(id++, -350 + col * 10, -350 + row * 10, row === 70 && col === 70 ? 8 : 6),
+          Building(id++, -490 + col * 14, -490 + row * 14, row === 70 && col === 70 ? 8 : 6),
         );
       }
     }
 
-    const layer = BuildBuildingLayer({
-      layerId: 'e',
-      area: Area(1000, 200),
-      osm: Osm(buildings),
-      skippedReason: null,
-      mode: 'cityBlocks',
-      landmarks: null,
-    });
+    const layer = BuildBuildingLayer(BlocksInput(wasm, Area(1000, 200), Osm(buildings)));
 
     expect(layer.features).toHaveLength(5000);
     expect(layer.meta.keptCount).toBe(5000);
@@ -193,15 +219,17 @@ describe('BuildBuildingLayer', () => {
       skippedReason: 'areaTooLarge',
       mode: 'cityBlocks',
       landmarks: null,
+      cityBlocks: null,
     });
 
     expect(layer.features).toEqual([]);
     expect(layer.meta).toMatchObject({
-      version: 2,
+      version: 3,
       mode: 'cityBlocks',
       layerId: 'f',
       fetchedAt: null,
       skippedReason: 'areaTooLarge',
+      routeWidthMm: null,
       attribution: buildingAttribution,
       area: { sizeMeters: 20000, sizeMm: 150, shape: 'square' },
     });
@@ -250,6 +278,20 @@ describe('ComputeBuildingLayerId', () => {
         ...key,
         fame: 'tagsOnly',
       }),
+    ).not.toBe(id);
+  });
+
+  it('changes with the route in city blocks mode', () => {
+    const area = Area(500, 100);
+    const osm = Osm([]);
+    const key = { routePath: 'routes/x.json', routePointCount: 10, routeWidthMm: 0.8 };
+    const id = ComputeBuildingLayerId(area, 'cityBlocks', osm, null, key);
+
+    expect(
+      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routeWidthMm: 1.2 }),
+    ).not.toBe(id);
+    expect(
+      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routePath: 'routes/y.json' }),
     ).not.toBe(id);
   });
 });

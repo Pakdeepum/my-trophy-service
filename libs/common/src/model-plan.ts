@@ -33,8 +33,10 @@ import { PrintSlots } from './print-colors.js';
  * 15: OSM water areas (moats, rivers, canals, lakes) and named streams.
  * 16: buildings stop 0.02 mm short of the route (no micron body sheets).
  * 17: building modes (landmarks, city blocks), building layer v2.
+ * 18: city blocks (merged buildings, towers, terraced roofs), building
+ *     layer v3.
  */
-export const modelPipelineVersion = 17;
+export const modelPipelineVersion = 18;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

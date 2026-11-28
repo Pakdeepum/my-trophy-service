@@ -62,7 +62,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `grids/<gridId>.lc1.u8`: land-cover class grid, one byte per height-grid node in the same layout: an index into `terrainTypes`, or 255 for no data. The `lc1` tag covers the WorldCover version, the class mapping and the resample method; change it when any of those change.
 - `routes/<gpxFileId>.json`: route points for model-service, written once by project-service (`project.exportRoute`) and reused.
 - `buildings/osm/<queryId>.json`: parsed OSM buildings, roads, waterways and water areas of one Overpass query (snapped bbox + perimeter filter + road classes + waterway classes + water area types; `StoredOsmData` version 5, with the fame places of the buildings query). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
-- `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size, mode and OSM fetch (`BuildingLayer` v2; in landmarks mode also the route, its width, the roads toggle and the Wikidata counts). Immutable. The map and model-service read this same file.
+- `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size, mode, OSM fetch, route file and route width (`BuildingLayer` v3; in landmarks mode also the roads toggle and the Wikidata counts). Immutable. The map and model-service read this same file.
 - `wikidata/sitelinks.json`: Wikidata id -> Wikipedia sitelink count and when it was fetched, shared by every building layer.
 - `roads/osm/<queryId>.json`: parsed OSM roads, waterways and water areas of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
 - `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer` v3, LineString features with `osmId`, `roadClass` and `bridge`; the meta has `minorRoads` and `minorCoverage`). Immutable. Only model-service reads it.
@@ -90,7 +90,8 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildingHeights`: default 6 m, 3 m per level, tag values over 1000 m or 200 levels are invalid.
 - `buildingLimits`: min width 0.8 mm and area 1 mm² at print scale, simplify 0.05 mm, at most 5000 buildings / 60k vertices, no buildings above 40 km.
 - `landmarkLimits`: 50 landmarks from at most 150 candidates, 2 mm short side (stretch at most 3×), shrink steps 1.6 / 1.2 / 0.82 mm, nudge rings ¼–1 × the short side (8/16/16/16 directions), 0.4 mm from the route, 0.8 mm apart, collision over 0.01 mm², bonus cap 5, utility factor 0.3, at most 1000 Wikidata ids per layer. `buildingModes` (`domain.ts`): `landmarks`, `cityBlocks`.
-- `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall, 0.02 mm short of the route footprint (`routeMarginMm`).
+- `cityBlockLimits`: buildings closer than 0.8 mm merge (closing radius 0.4 mm), floor 0.4 mm wide and 0.16 mm² (smaller pieces dropped; the Overpass perimeter filter uses it for both modes), pieces between the floor and 0.8 mm / 1 mm² enlarged to 0.82 mm and 1.05 mm², 0.4 mm from the route, towers at max(1.5 × plinth, plinth + 6 m).
+- `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall, 0.02 mm short of the route footprint (`routeMarginMm`), terrace tiles of 4 mm for blocks whose ground range is over 0.4 mm.
 - `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
 **Roads:** `roadLimits` in the same file: width per class (motorway and trunk 1.2, primary 1.0, every other class 0.8 mm), only motorway, trunk and primary above 40 km, minor classes (`unclassified`, `residential`) only at 50 m/mm or less and dropped when they would cover more than 25 % of the outline, simplify 0.2 mm, pieces under 2 mm dropped, at most 100k vertices. Roads in a tunnel or culvert are left out; bridges print flush. `minorRoadStatuses` (`domain.ts`): `included`, `tooCoarse`, `tooDense`. `libs/common/src/road-files.ts` holds the layer and cache paths and `roadLayerPathPattern`.
@@ -105,7 +106,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (17). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (18). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.

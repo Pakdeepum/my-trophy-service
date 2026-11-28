@@ -381,6 +381,7 @@ describe('AssembleParts', () => {
               ],
             ],
             heightM: 30,
+            kind: 'landmark',
           },
           {
             rings: [
@@ -392,6 +393,7 @@ describe('AssembleParts', () => {
               ],
             ],
             heightM: 30,
+            kind: 'landmark',
           },
         ],
         sampler,
@@ -503,6 +505,7 @@ describe('AssembleParts', () => {
             ],
           ],
           heightM: 1000,
+          kind: 'landmark',
         },
       ],
       sampler,

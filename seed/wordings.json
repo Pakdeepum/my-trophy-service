@@ -117,11 +117,13 @@
     "th": "แลนด์มาร์ก: ตึกเด่นสูงสุด 50 หลัง ขยายให้พิมพ์ได้ และวางหลบเส้นทาง ถนน และน้ำ",
     "en": "Landmarks: up to 50 prominent buildings, enlarged to print and placed clear of the route, roads and water"
   },
-  "buildings.mode.cityBlocks": {
-    "th": "บล็อกเมือง: ตึกทุกหลังที่พิมพ์ได้",
-    "en": "City blocks: every printable building"
+  "buildings.mode.blocks": {
+    "th": "บล็อกเมือง: รวมตึกที่อยู่ใกล้กันเป็นบล็อก แยกตามถนน",
+    "en": "City blocks: nearby buildings merged into blocks, split by the streets"
   },
   "buildings.landmarkCount": { "th": "แลนด์มาร์ก", "en": "Landmarks" },
+  "buildings.blockCount": { "th": "บล็อก", "en": "Blocks" },
+  "buildings.towerCount": { "th": "ตึกสูงบนบล็อก", "en": "Towers on blocks" },
   "buildings.fameTagsOnly": {
     "th": "เรียก Wikidata ไม่ได้ จึงจัดอันดับแลนด์มาร์กจาก tag ของ OpenStreetMap แทน",
     "en": "Wikidata could not be reached, so landmarks are ranked by their OpenStreetMap tags"

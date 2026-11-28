@@ -8,7 +8,7 @@ import {
   OsmWaterwayCachePath,
 } from '@app/common';
 import {
-  buildingLimits,
+  cityBlockLimits,
   roadClasses,
   roadLimits,
   waterAreaTypes,
@@ -107,15 +107,17 @@ export function SnapBbox(bbox: Bbox): Bbox {
 }
 
 /**
- * Server-side minimum way length (perimeter) that never drops a printable
- * building. Any shape whose convex hull is at least `w` wide has a perimeter
- * of at least pi * w, so pi * minWidth (on the ground) is safe. Rounded down
- * to a bucket.
+ * Server-side minimum way length (perimeter) that never drops a building at
+ * least the city-block floor wide (`cityBlockLimits.floorWidthMm`), so small
+ * houses can still join a block. Any shape whose convex hull is at least `w`
+ * wide has a perimeter of at least pi * w, so pi * floor width (on the
+ * ground) is safe. Rounded down to a bucket. Both building modes use it, so
+ * they share one download.
  */
 export function MinPerimeterBucket(area: BuildingLayerArea): number {
   const metersPerMm = area.sizeMeters / area.sizeMm;
   const bound =
-    Math.PI * buildingLimits.minWidthMm * metersPerMm * perimeterSafety;
+    Math.PI * cityBlockLimits.floorWidthMm * metersPerMm * perimeterSafety;
   let bucket = 0;
 
   for (const candidate of perimeterBucketsM) {

@@ -90,12 +90,19 @@ export const buildingLimits = {
  *   microns. A building pocket flush with the footprint left a micron-thin
  *   sheet of body that was cut through lower down, which made a tunnel (body
  *   genus 1). With the margin the body between keeps a positive thickness.
+ * - `terraceMm` / `terraceGroundRangeMm`: a city block whose ground range is
+ *   over this is split into square tiles of `terraceMm`, each with its own
+ *   ground, so its roof steps down a slope instead of one slab buried
+ *   uphill. Tile pieces narrower than `buildingLimits.minWidthMm` or smaller
+ *   than `minAreaMm2` join a neighbor tile.
  */
 export const buildingGeometry = {
   embedMm: 0.6,
   minRoofClearanceMm: 0.4,
   maxPrintHeightMm: 20,
   routeMarginMm: 0.02,
+  terraceMm: 4,
+  terraceGroundRangeMm: 0.4,
 } as const;
 
 /**
@@ -142,6 +149,32 @@ export const landmarkLimits = {
     'construction',
   ],
   maxWikidataIds: 1000,
+} as const;
+
+/**
+ * City blocks mode of the building layer (mm at print scale).
+ * - `mergeMm`: the footprints are closed by this radius, so buildings less
+ *   than twice it apart join into one block.
+ * - `floorWidthMm` / `floorAreaMm2`: smaller pieces are dropped. The Overpass
+ *   perimeter filter keeps every building at least `floorWidthMm` wide (both
+ *   modes share that download).
+ * - `enlargeWidthMm` / `enlargeAreaMm2`: a piece between the floor and the
+ *   printable size (`buildingLimits`) is stretched across its short side to
+ *   this width, then scaled up to this area (both a little over the
+ *   printable size, so rounding never drops the enlarged piece).
+ * - `routeClearanceMm`: blocks stay this far from the route footprint.
+ * - `towerRatio` / `towerExtraM`: a member at least max(ratio x plinth,
+ *   plinth + extra) tall stands on its block as a tower.
+ */
+export const cityBlockLimits = {
+  mergeMm: 0.4,
+  floorWidthMm: 0.4,
+  floorAreaMm2: 0.16,
+  enlargeWidthMm: 0.82,
+  enlargeAreaMm2: 1.05,
+  routeClearanceMm: 0.4,
+  towerRatio: 1.5,
+  towerExtraM: 6,
 } as const;
 
 /**
