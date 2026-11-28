@@ -61,12 +61,12 @@ describe('EncodeThreeMf', () => {
     wasm = await LoadManifold();
   });
 
-  it('writes a valid 3MF with colored parts under one parent object', () => {
+  it('writes a valid 3MF with colored parts under one parent object', async () => {
     const parts = [
       CubePart(wasm, 'Terrain', '#c9b38f', 0),
       CubePart(wasm, 'Route & "edge"', '#D32F2F', 2),
     ];
-    const entries = unzipSync(EncodeThreeMf(parts, 'MyTrophy'));
+    const entries = unzipSync(await EncodeThreeMf(parts, 'MyTrophy'));
 
     expect(Object.keys(entries).sort()).toEqual([
       '3D/3dmodel.model',
@@ -138,15 +138,15 @@ describe('EncodeThreeMf', () => {
     }
   });
 
-  it('writes the description metadata only when given', () => {
+  it('writes the description metadata only when given', async () => {
     const part = CubePart(wasm, 'Terrain', '#c9b38f', 0);
     const withText = strFromU8(
-      unzipSync(EncodeThreeMf([part], 'MyTrophy', 'Data © OSM & co'))[
+      unzipSync(await EncodeThreeMf([part], 'MyTrophy', 'Data © OSM & co'))[
         '3D/3dmodel.model'
       ],
     );
     const without = strFromU8(
-      unzipSync(EncodeThreeMf([part], 'MyTrophy'))['3D/3dmodel.model'],
+      unzipSync(await EncodeThreeMf([part], 'MyTrophy'))['3D/3dmodel.model'],
     );
 
     expect(withText).toContain(
@@ -155,7 +155,7 @@ describe('EncodeThreeMf', () => {
     expect(without).not.toContain('name="Description"');
   });
 
-  it('writes a separate object as its own uncolored build item (the base)', () => {
+  it('writes a separate object as its own uncolored build item (the base)', async () => {
     const parts = [
       CubePart(wasm, 'Terrain', '#c9b38f', 0),
       CubePart(wasm, 'Route', '#D32F2F', 2),
@@ -163,7 +163,7 @@ describe('EncodeThreeMf', () => {
     const { color: _color, ...baseMesh } = CubePart(wasm, 'Base', '#000000', 0);
     const xml = strFromU8(
       unzipSync(
-        EncodeThreeMf(parts, 'MyTrophy', undefined, [
+        await EncodeThreeMf(parts, 'MyTrophy', undefined, [
           { ...baseMesh, offset: [20.5, 0, 0] },
         ]),
       )['3D/3dmodel.model'],
@@ -202,11 +202,11 @@ describe('EncodeThreeMf', () => {
     ]);
   });
 
-  it('rejects a bad color and an empty part list', () => {
-    expect(() => EncodeThreeMf([], 'x')).toThrow();
-    expect(() =>
+  it('rejects a bad color and an empty part list', async () => {
+    await expect(EncodeThreeMf([], 'x')).rejects.toThrow();
+    await expect(
       EncodeThreeMf([CubePart(wasm, 'Terrain', 'red', 0)], 'x'),
-    ).toThrow();
+    ).rejects.toThrow();
   });
 });
 

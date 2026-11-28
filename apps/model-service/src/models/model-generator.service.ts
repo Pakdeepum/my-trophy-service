@@ -827,47 +827,56 @@ export class ModelGeneratorService {
     const terrainMaxX = Math.max(
       ...builtParts.map((part) => part.mesh.boundingBox.max[0]),
     );
-    const threeMf = EncodeThreeMf(
-      builtParts.map((part) => ({
-        name: part.name,
-        color: part.color,
-        vertProperties: part.mesh.vertProperties,
-        triVerts: part.mesh.triVerts,
-        numProp: part.mesh.numProp,
-        numVert: part.mesh.numVert,
-      })),
-      'MyTrophy',
-      attribution,
-      [
-        {
-          name: `Base (${base.info.widthMm} x ${base.info.depthMm} mm)`,
-          vertProperties: base.mesh.vertProperties,
-          triVerts: base.mesh.triVerts,
-          numProp: base.mesh.numProp,
-          numVert: base.mesh.numVert,
-          offset: [
-            terrainMaxX +
-              baseGeometry.plateGapMm -
-              base.mesh.boundingBox.min[0],
-            0,
-            0,
-          ],
-        },
-      ],
-    );
-    const zip = EncodeStlZip(
-      [
-        ...builtParts.map((part, index) => ({
-          name: ModelDownloadName(modelId, part.role, 'stl'),
-          stl: stls[index],
+
+    // The 3MF builds its XML here, then compresses in one worker thread; the
+    // STL ZIP is compressed here meanwhile (it starts in the next microtask,
+    // after the 3MF has handed its XML to the worker). One worker only: a
+    // worker per archive cost about 80 MB more RAM to save 0.1 s.
+    const [threeMf, zip] = await Promise.all([
+      EncodeThreeMf(
+        builtParts.map((part) => ({
+          name: part.name,
+          color: part.color,
+          vertProperties: part.mesh.vertProperties,
+          triVerts: part.mesh.triVerts,
+          numProp: part.mesh.numProp,
+          numVert: part.mesh.numVert,
         })),
-        {
-          name: ModelDownloadName(modelId, modelBaseRole, 'stl'),
-          stl: baseStl,
-        },
-      ],
-      { 'ATTRIBUTION.txt': `${attribution}\n` },
-    );
+        'MyTrophy',
+        attribution,
+        [
+          {
+            name: `Base (${base.info.widthMm} x ${base.info.depthMm} mm)`,
+            vertProperties: base.mesh.vertProperties,
+            triVerts: base.mesh.triVerts,
+            numProp: base.mesh.numProp,
+            numVert: base.mesh.numVert,
+            offset: [
+              terrainMaxX +
+                baseGeometry.plateGapMm -
+                base.mesh.boundingBox.min[0],
+              0,
+              0,
+            ],
+          },
+        ],
+      ),
+      Promise.resolve().then(() =>
+        EncodeStlZip(
+          [
+            ...builtParts.map((part, index) => ({
+              name: ModelDownloadName(modelId, part.role, 'stl'),
+              stl: stls[index],
+            })),
+            {
+              name: ModelDownloadName(modelId, modelBaseRole, 'stl'),
+              stl: baseStl,
+            },
+          ],
+          { 'ATTRIBUTION.txt': `${attribution}\n` },
+        ),
+      ),
+    ]);
     const outputs: Array<
       Omit<ModelFile, 'path' | 'bytes'> & { data: Uint8Array }
     > = [
