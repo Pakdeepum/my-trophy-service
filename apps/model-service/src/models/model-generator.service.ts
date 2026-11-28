@@ -6,6 +6,7 @@ import {
   FilamentLabel,
   ModelDownloadName,
   ModelFilePath,
+  StepTimer,
   StorageService,
   storageAreas,
 } from '@app/common';
@@ -228,7 +229,8 @@ export class ModelGeneratorService {
    * terrain inside the outline (after water is flattened).
    */
   async Generate(payload: GenerateModelPayload): Promise<GenerateModelResult> {
-    const startedAt = Date.now();
+    // Time and memory of each step, logged at the end
+    const timer = new StepTimer(true);
 
     this.ValidatePayload(payload);
 
@@ -254,12 +256,17 @@ export class ModelGeneratorService {
       gridResult,
       grid.cols * grid.rows,
     );
+
+    timer.Mark('read');
+
     const outlineMm = BuildFrameOutlineMm(shape, sizeMm);
     const scaleMmPerMeter = sizeMm / project.area.sizeMeters;
     const cellMm = grid.cellMeters * scaleMmPerMeter;
 
     // Before the land cover: water flattening and labels use the smoothed heights
     const smoothingMeters = SmoothHeights(grid);
+
+    timer.Mark('smooth');
 
     // Before the height range: flat water changes the heights
     const landCover = this.PrepareLandCover(
@@ -274,6 +281,9 @@ export class ModelGeneratorService {
       { ...grid, scaleMmPerMeter },
       landCover.grouping.priorities,
     );
+
+    timer.Mark('landCover');
+
     const heightRange = ComputeOutlineHeightRange(
       grid,
       outlineMm,
@@ -308,6 +318,9 @@ export class ModelGeneratorService {
       project.area,
       scaleMmPerMeter,
     );
+
+    timer.Mark('project');
+
     const wasm = this.manifoldService.GetToplevel();
     const scope = new WasmScope();
     let builtParts: BuiltPart[];
@@ -317,12 +330,18 @@ export class ModelGeneratorService {
       const body = scope.Track(
         BuildTerrainManifold(wasm, sampler, outlineMm, cellMm),
       );
+
+      timer.Mark('body');
+
       const footprint = BuildRouteFootprint(
         wasm,
         routeMm,
         outlineMm,
         project.route.widthMm,
       );
+
+      timer.Mark('routeFootprint');
+
       const claims: PartClaim[] = [];
       const membersByRole = new Map<ModelPartRole, ModelPartRole[]>([
         ['body', ['body']],
@@ -369,6 +388,8 @@ export class ModelGeneratorService {
         waterInput = scope.Track(wasm.CrossSection.union(waterParts));
       }
 
+      timer.Mark('regions');
+
       // Water and roads are recessed and bridges flush: clean their steps
       // against each other and the route
       const levels = CleanLevelStrips(
@@ -390,6 +411,9 @@ export class ModelGeneratorService {
       const waterRegion = levels.water ? scope.Track(levels.water) : null;
       const roadRegion = levels.roads ? scope.Track(levels.roads) : null;
       const bridgeRegion = levels.bridges ? scope.Track(levels.bridges) : null;
+
+      timer.Mark('levelStrips');
+
       const capFloor =
         flatRegions.some((item) => item.region) ||
         waterRegion ||
@@ -397,6 +421,8 @@ export class ModelGeneratorService {
         bridgeRegion
           ? scope.Track(BuildCapFloor(wasm, sampler, outlineMm, cellMm))
           : null;
+
+      timer.Mark('capFloor');
 
       /**
        * Claim the caps of one or more regions as one part (the regions are
@@ -447,6 +473,8 @@ export class ModelGeneratorService {
         membersByRole.set(group.types[0], [...group.types]);
       }
 
+      timer.Mark('colorCaps');
+
       // Buildings give way to the route, water, roads and bridges
       const obstacleParts = [
         footprint,
@@ -479,6 +507,8 @@ export class ModelGeneratorService {
         });
       }
 
+      timer.Mark('buildings');
+
       // Recessed caps also take the building volume above the body
       const clearanceTopZ = buildings
         ? buildings.cutter.boundingBox().max[2]
@@ -498,6 +528,8 @@ export class ModelGeneratorService {
         { region: bridgeRegion, options: { clearanceTopZ } },
       ]);
 
+      timer.Mark('waterRoadCaps');
+
       if (capFloor) {
         scope.Free(capFloor);
       }
@@ -515,12 +547,17 @@ export class ModelGeneratorService {
         });
       }
 
+      timer.Mark('routeCutter');
+
       const assembled = AssembleParts(
         wasm,
         scope.Release(body),
         claims,
         outlineMm,
       );
+
+      timer.Mark('assemble');
+
       const holeCenters = BuildBaseLayout(shape, sizeMm).holes;
 
       // Magnet holes go into the body's underside; every other part stays above their roof
@@ -550,6 +587,8 @@ export class ModelGeneratorService {
         this.CheckPart(part.role, part.solid);
       }
 
+      timer.Mark('holesAndChecks');
+
       // Checked one by one first: a merged body has more than one shell
       const merged = MergePartsByFilament(
         wasm,
@@ -561,6 +600,8 @@ export class ModelGeneratorService {
         })),
         (role) => PartFilament(role, project).id,
       );
+
+      timer.Mark('merge');
 
       builtParts = merged.map((part) => {
         const filament = PartFilament(part.role, project);
@@ -574,6 +615,8 @@ export class ModelGeneratorService {
           mesh: ToSolidMesh(part.solid),
         };
       });
+
+      timer.Mark('toMesh');
     } finally {
       scope.Dispose();
     }
@@ -612,6 +655,9 @@ export class ModelGeneratorService {
     }
 
     const base = this.baseMeshCache.Get(wasm, shape, sizeMm);
+
+    timer.Mark('base');
+
     const files = await this.WriteFiles(
       modelId,
       builtParts,
@@ -620,6 +666,9 @@ export class ModelGeneratorService {
         hasBuildings || hasRoads || waterwayCount > 0 || waterAreaCount > 0,
       ),
     );
+
+    timer.Mark('write');
+
     const bodyBox = builtParts[0].mesh.boundingBox;
     const minZ = Math.min(
       ...builtParts.map((part) => part.mesh.boundingBox.min[2]),
@@ -634,10 +683,16 @@ export class ModelGeneratorService {
       triangleCount: part.mesh.triangleCount,
       volumeMm3: Round(part.mesh.volume, 1),
     }));
-    const elapsedMs = Date.now() - startedAt;
+    const elapsedMs = Math.round(timer.ElapsedMs());
 
     this.logger.log(
       `Model ${modelId}: ${shape} ${sizeMm} mm, ${parts.length} parts, ${triangleCount} triangles, x${scale.exaggeration.toFixed(2)}, smoothing ${smoothingMeters.toFixed(1)} m, ${elapsedMs} ms`,
+    );
+
+    // Where the time and memory went, and the triangles of each part
+    this.logger.log(`Model ${modelId} steps: ${timer.Summary()}`);
+    this.logger.log(
+      `Model ${modelId} part triangles: ${parts.map((part) => `${part.role} ${part.triangleCount}`).join(', ')}; ${buildingCount} buildings`,
     );
 
     return {

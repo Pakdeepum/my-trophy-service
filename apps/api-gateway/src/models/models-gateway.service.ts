@@ -13,6 +13,7 @@ import {
   ModelDownloadName,
   ParseModelFileName,
   PlanGridResolution,
+  StepTimer,
   StorageService,
   storageAreas,
 } from '@app/common';
@@ -64,7 +65,8 @@ export class ModelsGatewayService {
 
   /**
    * Generate a model for a project. A second request for the same project while
-   * one is running gets the same result (double-click safe).
+   * one is running gets the same result (double-click safe). The time of each
+   * step is logged when the run ends, also when it fails.
    */
   Generate(projectId: string): Promise<ModelRecord> {
     const existing = this.running.get(projectId);
@@ -73,8 +75,10 @@ export class ModelsGatewayService {
       return existing;
     }
 
-    const task = this.RunGeneration(projectId).finally(() => {
+    const timer = new StepTimer();
+    const task = this.RunGeneration(projectId, timer).finally(() => {
       this.running.delete(projectId);
+      this.logger.log(`Generation of project ${projectId}: ${timer.Summary()}`);
     });
 
     this.running.set(projectId, task);
@@ -140,13 +144,20 @@ export class ModelsGatewayService {
    * the roads and waterways come from the same Overpass answer, so a
    * generation makes at most one Overpass request.
    * All steps share one 120 s deadline. Generated files are removed if saving fails.
+   * Each call is timed with `timer` (the parallel ones each on their own).
    */
-  private async RunGeneration(projectId: string): Promise<ModelRecord> {
+  private async RunGeneration(
+    projectId: string,
+    timer: StepTimer,
+  ): Promise<ModelRecord> {
     const deadline = Date.now() + rpcTimeouts.generate;
-    const project = await SendRpc<ProjectView, ProjectIdPayload>(
-      this.projectClient,
-      projectPatterns.findById,
-      { id: projectId },
+    const project = await timer.Measure(
+      'project',
+      SendRpc<ProjectView, ProjectIdPayload>(
+        this.projectClient,
+        projectPatterns.findById,
+        { id: projectId },
+      ),
     );
     const resolution = PlanGridResolution({
       sizeMm: project.frame.sizeMm,
@@ -160,78 +171,99 @@ export class ModelsGatewayService {
       project.area.sizeMeters,
     );
     const [grid, route, buildings, roads, waterways] = await Promise.all([
-      SendRpc<BuildGridResult, BuildGridPayload>(
-        this.terrainClient,
-        terrainPatterns.buildGrid,
-        {
-          centerLat: project.area.centerLat,
-          centerLon: project.area.centerLon,
-          widthMeters: extent.widthMeters,
-          heightMeters: extent.heightMeters,
-          cellMeters: resolution.cellMeters,
-          // Water is always its own recessed region, so the class grid is always needed
-          withLandCover: true,
-        },
-        this.Remaining(deadline),
+      timer.Measure(
+        'grid',
+        SendRpc<BuildGridResult, BuildGridPayload>(
+          this.terrainClient,
+          terrainPatterns.buildGrid,
+          {
+            centerLat: project.area.centerLat,
+            centerLon: project.area.centerLon,
+            widthMeters: extent.widthMeters,
+            heightMeters: extent.heightMeters,
+            cellMeters: resolution.cellMeters,
+            // Water is always its own recessed region, so the class grid is always needed
+            withLandCover: true,
+          },
+          this.Remaining(deadline),
+        ),
       ),
-      SendRpc<RouteFileRef, ProjectIdPayload>(
-        this.projectClient,
-        projectPatterns.exportRoute,
-        { id: project.id },
-        this.Remaining(deadline),
+      timer.Measure(
+        'route',
+        SendRpc<RouteFileRef, ProjectIdPayload>(
+          this.projectClient,
+          projectPatterns.exportRoute,
+          { id: project.id },
+          this.Remaining(deadline),
+        ),
       ),
       project.buildings.enabled
-        ? this.buildingsGatewayService.RequestLayer(
-            project,
-            this.Remaining(deadline),
+        ? timer.Measure(
+            'buildings',
+            this.buildingsGatewayService.RequestLayer(
+              project,
+              this.Remaining(deadline),
+            ),
           )
         : Promise.resolve(null),
       project.roads.enabled
-        ? this.RequestRoads(project, this.Remaining(deadline))
+        ? timer.Measure(
+            'roads',
+            this.RequestRoads(project, this.Remaining(deadline)),
+          )
         : Promise.resolve(null),
-      this.RequestWaterways(project, this.Remaining(deadline)),
+      timer.Measure(
+        'waterways',
+        this.RequestWaterways(project, this.Remaining(deadline)),
+      ),
     ]);
     const modelId = randomUUID();
-    const generated = await SendRpc<GenerateModelResult, GenerateModelPayload>(
-      this.modelClient,
-      modelPatterns.generate,
-      {
-        modelId,
-        project: {
-          projectId: project.id,
-          area: project.area,
-          frame: project.frame,
-          terrain: project.terrain,
-          route: project.route,
-          buildings: project.buildings,
-          roads: project.roads,
-          colors: project.colors,
-          palette: project.palette,
+    const generated = await timer.Measure(
+      'model',
+      SendRpc<GenerateModelResult, GenerateModelPayload>(
+        this.modelClient,
+        modelPatterns.generate,
+        {
+          modelId,
+          project: {
+            projectId: project.id,
+            area: project.area,
+            frame: project.frame,
+            terrain: project.terrain,
+            route: project.route,
+            buildings: project.buildings,
+            roads: project.roads,
+            colors: project.colors,
+            palette: project.palette,
+          },
+          grid,
+          route,
+          buildings,
+          roads,
+          waterways,
         },
-        grid,
-        route,
-        buildings,
-        roads,
-        waterways,
-      },
-      this.Remaining(deadline),
+        this.Remaining(deadline),
+      ),
     );
 
     try {
-      return await SendRpc<ModelRecord, SaveModelPayload>(
-        this.projectClient,
-        modelRecordPatterns.save,
-        {
-          id: modelId,
-          projectId: project.id,
-          configHash: project.configHash,
-          files: generated.files,
-          parts: generated.parts,
-          base: generated.base,
-          triangleCount: generated.triangleCount,
-          stats: generated.stats,
-        },
-        this.Remaining(deadline),
+      return await timer.Measure(
+        'save',
+        SendRpc<ModelRecord, SaveModelPayload>(
+          this.projectClient,
+          modelRecordPatterns.save,
+          {
+            id: modelId,
+            projectId: project.id,
+            configHash: project.configHash,
+            files: generated.files,
+            parts: generated.parts,
+            base: generated.base,
+            triangleCount: generated.triangleCount,
+            stats: generated.stats,
+          },
+          this.Remaining(deadline),
+        ),
       );
     } catch (error) {
       const timedOut =
