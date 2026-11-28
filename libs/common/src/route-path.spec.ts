@@ -1,4 +1,4 @@
-import type { StorageService } from '@app/common';
+import type { StorageService } from './storage.service.js';
 import type { LonLat, ProjectArea } from '@app/contracts';
 import { PathLengthMm, ProjectRouteMm, ReadStoredRoute } from './route-path.js';
 

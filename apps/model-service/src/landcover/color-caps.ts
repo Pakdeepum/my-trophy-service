@@ -1,11 +1,10 @@
-import { CreateRpcError, type PlanePoint } from '@app/common';
+import { CreateRpcError, type PlanePoint, WasmScope } from '@app/common';
 import {
   apiErrorCodes,
   generationLimits,
   landCoverGeometry,
 } from '@app/contracts';
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
 import { BuildTerrainManifold } from '../mesh/terrain-solid.js';
 

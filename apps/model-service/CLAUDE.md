@@ -10,7 +10,18 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 
-## Safe decompose (`manifold/decompose.ts`)
+## Shared geometry (D4)
+
+These moved to `libs/common` so terrain-service can build the same 2D footprints for its layers (D5). Import them from `@app/common`. The output did not change: 4 projects regenerated with byte-identical STL files.
+- `libs/common/src/geometry/manifold.service.ts`: `LoadManifold`, `ManifoldService`.
+- `libs/common/src/geometry/wasm-scope.ts`: `WasmScope`.
+- `libs/common/src/geometry/decompose.ts`: `DecomposeSection`, `DecomposeSolid`.
+- `libs/common/src/geometry/route-footprint.ts`: `CirclePoints`, `RouteCleanupRadii`, `BuildRouteFootprint`.
+- `libs/common/src/geometry/line-footprint.ts`: `CapsulePoints`, `StrokeLine`, `BuildLineFootprint`.
+- `libs/common/src/route-path.ts`: `IsRouteFileRef`, `ReadStoredRoute`, `ProjectRouteMm`, `PathLengthMm`.
+- `roads/road-footprint.ts` keeps the road parts: `BuildRoadFootprint`, `ExtendLineEnds`, `BuildBridgeFootprint`.
+
+## Safe decompose (`libs/common/src/geometry/decompose.ts`)
 
 manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once per outline and overflows the WASM stack between 4000 and 8000 pieces ("memory access out of bounds"); the 3D one aborts the module between 5000 and 8000. Either failure corrupts the WASM module, so every later request fails at once ("Internal server error", HTTP 502) until model-service restarts. Seen on the Chiang Mai moat at 200 mm (dense roads and 1716 buildings): the fill step of `CleanLevelStrips` had thousands of pieces.
 - Always use `DecomposeSection` (2D) and `DecomposeSolid` (3D), never `.decompose()`.
@@ -22,7 +33,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 - **Waterways** (`waterways/waterway-layer-reader.ts`): `ReadWaterwayLayer` checks the version (1), the id, the count, the area, shape and size, and every feature (`river` or `canal`). `ProjectWaterwaysMm` projects the pieces like the roads. `BuildWaterwayFootprint` strokes rivers 1.0 mm and canals 0.8 mm wide (`waterwayLimits.widthMm`).
 - **Water areas** (since pipeline 15): `ReadWaterwayLayer` reads layer version 2 and accepts Polygon features (closed rings, `waterType` in `waterAreaTypes`). `ProjectWaterAreasMm` projects them; `BuildWaterAreaSection` fills all rings in one Positive pass (outer counter-clockwise, holes clockwise: overlapping areas join, islands stay open) and clips to the outline. `stats.waterAreaCount` counts them (0 without a water member).
 - **Water region:** the cleaned WorldCover water region (`BuildRegionSection`) unioned with the waterway footprint and the water area region, before `CleanLevelStrips`. So the water cap exists even when WorldCover has no water, and rivers print in every model: as their own part, or as a groove in "Terrain + Water" when water shares the terrain filament. Rivers are not flattened (`FlattenWater` works on the grid labels only).
-- **Line footprint** (`roads/road-footprint.ts`): `BuildLineFootprint(lines[{ points, widthMm }], outline, cleanupWidthMm)` is the stroke, closing, clip, opening and simplify that roads used; `BuildRoadFootprint`, `BuildBridgeFootprint` and `BuildWaterwayFootprint` call it.
+- **Line footprint** (`libs/common/src/geometry/line-footprint.ts` since D4): `BuildLineFootprint(lines[{ points, widthMm }], outline, cleanupWidthMm)` is the stroke, closing, clip, opening and simplify that roads used; `BuildRoadFootprint`, `BuildBridgeFootprint` and `BuildWaterwayFootprint` call it.
 - **Bridges:** road layer version 3 has `bridge` on every feature (`ReadRoadLayer` rejects version 2). `BuildBridgeFootprint` strokes the bridge pieces, each lengthened 0.5 mm at both ends (`ExtendLineEnds`, `waterwayLimits.bridgeExtendMm`), so the deck reaches over the water edge. Bridges print flush (level 0), in the road filament.
 - **Level strips:** `CleanLevelStrips` takes `{ water, roads, bridges }`. Bridges are cut back from the route core and opened first; then water and roads are cut back from the route core and from the bridges, then opened. The bridges join the closing union of step 2, and are finished like the roads.
 - **Road claim:** the road cap (−0.1 mm) and the bridge cap (flush) are built separately and their cutters and clearances unioned into one `roads` claim (`ClaimCaps`), so they stay one part. Buildings are also cleared from the bridges.
@@ -134,11 +145,11 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 
 ## Implemented (P4)
 
-**Route path** (`route/route-path.ts`):
+**Route path** (`libs/common/src/route-path.ts` since D4):
 - `ReadStoredRoute` reads `routes/<gpxFileId>.json`. It checks the path, the version, the point count and every point.
 - `ProjectRouteMm` simplifies with Douglas–Peucker (0.2 mm on the model), projects with `ToLocalMeters` around the area center (the same frame as the outline and the grid), and drops points closer than 0.01 mm.
 
-**Route footprint** (`route/route-footprint.ts`, `BuildRouteFootprint`):
+**Route footprint** (`libs/common/src/geometry/route-footprint.ts` since D4, `BuildRouteFootprint`):
 - Stroke: `CrossSection.hull` of the two end circles of each segment, then `CrossSection.union`.
 - `RouteCleanupRadii(widthMm)` gives the radii. Closing (offset +0.4, then −0.4) fills gaps narrower than 0.8 mm at every width.
 - Clip to the outline offset by 0.1 mm.
@@ -161,7 +172,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 - `export/stl-zip.ts`: the part STLs in one ZIP, named like the downloads.
 - If a write fails, the model folder is removed.
 
-`manifold/wasm-scope.ts` (`WasmScope`) tracks WASM objects so each one is deleted once.
+`WasmScope` (`libs/common/src/geometry/wasm-scope.ts`) tracks WASM objects so each one is deleted once.
 
 ## Implemented (P2–P3)
 
@@ -172,7 +183,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
   - After building, the solid's footprint must match the outline bounds within 0.01 mm and its bottom must sit at z = 0.
 - **Height range:** `mesh/outline-heights.ts` uses only grid nodes inside the outline, plus a 1.5-cell margin, for min/max height and auto exaggeration.
 - **Stats** include `shape`, `widthMm` and `depthMm`, taken from the solid's bounding box.
-- `manifold/manifold.service.ts`: `LoadManifold()` loads the WASM once (`Module()` then `setup()`).
+- `ManifoldService` (`libs/common/src/geometry/manifold.service.ts`): `LoadManifold()` loads the WASM once (`Module()` then `setup()`).
 - `mesh/vertical-scale.ts`:
   - `scale = sizeMm / area.sizeMeters`
   - auto exaggeration = `targetReliefMm / natural relief`, capped at 10× and at the noise cap

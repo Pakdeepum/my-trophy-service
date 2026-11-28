@@ -1,6 +1,5 @@
-import type { PlanePoint } from '@app/common';
+import { type PlanePoint, LoadManifold } from '@app/common';
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
 import type { BuildingMm } from './building-layer-reader.js';
 import { BuildBuildingsCutter, SampleGroundRange } from './building-solids.js';

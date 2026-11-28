@@ -1,7 +1,10 @@
-import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
+import {
+  BuildFrameOutlineMm,
+  type PlanePoint,
+  LoadManifold,
+  BuildRouteFootprint,
+} from '@app/common';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
-import { BuildRouteFootprint } from '../route/route-footprint.js';
 import { CleanLevelStrips } from './level-strips.js';
 
 /**

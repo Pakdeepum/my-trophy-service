@@ -1,4 +1,4 @@
-import { BuildFrameOutlineMm, CreateRpcError } from '@app/common';
+import { BuildFrameOutlineMm, CreateRpcError, WasmScope } from '@app/common';
 import {
   apiErrorCodes,
   baseGeometry,
@@ -9,7 +9,6 @@ import {
 } from '@app/contracts';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import { CountBadEdges } from '../export/mesh-check.js';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import { ToSolidMesh, type SolidMesh } from '../mesh/terrain-solid.js';
 import { BuildBaseLayout } from './base-layout.js';
 import { BuildTextSection } from './base-text.js';

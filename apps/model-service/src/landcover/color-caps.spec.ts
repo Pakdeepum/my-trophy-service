@@ -1,7 +1,11 @@
-import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
+import {
+  BuildFrameOutlineMm,
+  type PlanePoint,
+  LoadManifold,
+  BuildRouteFootprint,
+} from '@app/common';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { HeightGrid } from '../grid/grid-reader.js';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import { BuildSurfaceCutter } from '../mesh/surface-cutter.js';
 import {
   CreateSurfaceSampler,
@@ -10,7 +14,6 @@ import {
 import { BuildTerrainManifold } from '../mesh/terrain-solid.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
 import { AssembleParts } from '../parts/part-assembler.js';
-import { BuildRouteFootprint } from '../route/route-footprint.js';
 import { BuildCapFloor, BuildColorCap } from './color-caps.js';
 import { BuildRegionSection } from './region-polygons.js';
 

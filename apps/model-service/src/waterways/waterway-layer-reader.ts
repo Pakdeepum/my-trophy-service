@@ -4,6 +4,7 @@ import {
   ToLocalMeters,
   waterwayLayerPathPattern,
   type PlanePoint,
+  BuildLineFootprint,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -21,7 +22,6 @@ import {
   type WaterwayLayerRef,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
-import { BuildLineFootprint } from '../roads/road-footprint.js';
 import { IsLonLat } from '../roads/road-layer-reader.js';
 
 const layerIdPattern = /^[0-9a-f]{32}$/;

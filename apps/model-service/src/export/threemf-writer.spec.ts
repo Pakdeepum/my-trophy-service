@@ -1,7 +1,7 @@
+import { LoadManifold } from '@app/common';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { strFromU8, unzipSync } from 'fflate';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import { ParseBinaryStlIndexed, EncodeBinaryStl } from './stl-writer.js';
 import { EncodeStlZip } from './stl-zip.js';
 import { EncodeThreeMf, type ThreeMfPart } from './threemf-writer.js';

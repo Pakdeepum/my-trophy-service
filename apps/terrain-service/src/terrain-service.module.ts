@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { StorageService } from '@app/common';
+import { ManifoldService, StorageService } from '@app/common';
 import { BuildingsController } from './buildings/buildings.controller.js';
 import { BuildingsService } from './buildings/buildings.service.js';
 import { OverpassClientService } from './buildings/overpass-client.service.js';
@@ -27,6 +27,8 @@ import { WaterwaysService } from './waterways/waterways.service.js';
   providers: [
     TerrainServiceService,
     StorageService,
+    // Loads manifold-3d at start, for the 2D footprints of the layers (D5)
+    ManifoldService,
     TileSourceService,
     WorldCoverSourceService,
     GridBuilderService,

@@ -1,6 +1,6 @@
+import type { WasmScope } from '@app/common';
 import { modelPartOrder, type ModelPartRole } from '@app/contracts';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import type { WasmScope } from '../manifold/wasm-scope.js';
 
 /**
  * A part with every role it prints. `role` is the first of `members` in

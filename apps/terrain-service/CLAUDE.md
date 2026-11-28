@@ -67,6 +67,8 @@ Code in `src/waterways/`:
 
 Grids are written to `storage/grids`. Never return grid data over TCP.
 
+**manifold-3d (D4):** the module registers `ManifoldService` from `@app/common`, so the WASM module loads at start. The building layer will cut its footprints with the same 2D code the model uses (`BuildRouteFootprint`, `BuildLineFootprint`, `DecomposeSection`) from D5 on.
+
 ## Grid format (P2)
 
 - `grids/<gridId>.f32`: float32 little-endian heights in meters, row-major.

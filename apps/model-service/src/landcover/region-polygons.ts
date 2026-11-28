@@ -1,8 +1,6 @@
-import type { PlanePoint } from '@app/common';
+import { type PlanePoint, DecomposeSection, WasmScope } from '@app/common';
 import { landCoverGeometry } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
-import { DecomposeSection } from '../manifold/decompose.js';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import { bodyLabel } from './color-labels.js';
 
 /**

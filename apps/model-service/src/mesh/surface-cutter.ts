@@ -1,7 +1,6 @@
-import { CreateRpcError } from '@app/common';
+import { CreateRpcError, WasmScope } from '@app/common';
 import { apiErrorCodes } from '@app/contracts';
 import type { CrossSection, Manifold } from 'manifold-3d';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import type { SurfaceSampler } from './surface-sampler.js';
 
 // Finer than the body's 0.02 mm: at 0.02 a 0.4 mm ribbon came out 0.37 mm wide

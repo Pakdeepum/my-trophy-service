@@ -4,6 +4,7 @@ import {
   WriteFileAtomic,
   modelPipelineVersion,
   storageAreas,
+  LoadManifold,
 } from '@app/common';
 import {
   baseGeometry,
@@ -12,7 +13,6 @@ import {
   magnetGeometry,
 } from '@app/contracts';
 import { EncodeBinaryStl } from '../export/stl-writer.js';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import { BuildBaseLayout } from './base-layout.js';
 import { BuildBaseMesh } from './base-solid.js';
 

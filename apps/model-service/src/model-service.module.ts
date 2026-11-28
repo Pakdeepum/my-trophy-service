@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { StorageService } from '@app/common';
-import { ManifoldService } from './manifold/manifold.service.js';
+import { ManifoldService, StorageService } from '@app/common';
 import { ModelServiceController } from './model-service.controller.js';
 import { ModelServiceService } from './model-service.service.js';
 import { ModelGeneratorService } from './models/model-generator.service.js';

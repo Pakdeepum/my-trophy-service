@@ -1,10 +1,13 @@
-import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
+import {
+  BuildFrameOutlineMm,
+  type PlanePoint,
+  LoadManifold,
+  CapsulePoints,
+} from '@app/common';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import {
   BuildBridgeFootprint,
   BuildRoadFootprint,
-  CapsulePoints,
   ExtendLineEnds,
 } from './road-footprint.js';
 

@@ -1,5 +1,12 @@
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
+import {
+  BuildFrameOutlineMm,
+  type PlanePoint,
+  LoadManifold,
+  BuildRouteFootprint,
+  RouteCleanupRadii,
+  WasmScope,
+} from '@app/common';
 import { frameShapes } from '@app/contracts';
 import { BuildBaseLayout } from '../base/base-layout.js';
 import { CheckMagnetRoof, CutMagnetHoles } from '../base/magnet-holes.js';
@@ -7,7 +14,6 @@ import { BuildBuildingsCutter } from '../buildings/building-solids.js';
 import { BuildCapFloor, BuildColorCap } from '../landcover/color-caps.js';
 import { CountBadEdges } from '../export/mesh-check.js';
 import type { HeightGrid } from '../grid/grid-reader.js';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import { BuildSurfaceCutter } from '../mesh/surface-cutter.js';
 import {
   CreateSurfaceSampler,
@@ -15,11 +21,6 @@ import {
 } from '../mesh/surface-sampler.js';
 import { BuildTerrainManifold } from '../mesh/terrain-solid.js';
 import { ComputeVerticalScale } from '../mesh/vertical-scale.js';
-import {
-  BuildRouteFootprint,
-  RouteCleanupRadii,
-} from '../route/route-footprint.js';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import {
   AssembleParts,
   DropSlivers,

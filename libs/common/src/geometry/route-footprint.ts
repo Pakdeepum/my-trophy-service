@@ -1,7 +1,7 @@
-import type { PlanePoint } from '@app/common';
+import type { PlanePoint } from '../frame-outline.js';
 import { generationLimits, routeGeometry } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
-import { WasmScope } from '../manifold/wasm-scope.js';
+import { WasmScope } from './wasm-scope.js';
 
 // Small enough that a 0.4 mm ribbon keeps its full width (0.005 narrowed it)
 const footprintSimplifyMm = 0.001;

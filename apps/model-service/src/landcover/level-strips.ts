@@ -1,13 +1,15 @@
-import type { PlanePoint } from '@app/common';
+import {
+  type PlanePoint,
+  DecomposeSection,
+  WasmScope,
+  RouteCleanupRadii,
+} from '@app/common';
 import {
   generationLimits,
   landCoverGeometry,
   routeGeometry,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel, Rect } from 'manifold-3d';
-import { DecomposeSection } from '../manifold/decompose.js';
-import { WasmScope } from '../manifold/wasm-scope.js';
-import { RouteCleanupRadii } from '../route/route-footprint.js';
 
 /**
  * The regions with their own level (2D, mm): water and roads are recessed,

@@ -11,7 +11,7 @@ NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. 
 | `apps/terrain-service` | TCP | Elevation tiles, land cover (ESA WorldCover), height and class grids, OSM building, road and waterway layers (Overpass). | 4002 |
 | `apps/model-service` | TCP | Mesh generation (body with magnet holes, color caps, roads, buildings, route, base tray), 3MF and STL export. | 4003 |
 | `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `ColorSlot`, `RoadClass`, `FrameSizeMm`). | — |
-| `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash. | — |
+| `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash, manifold-3d helpers (`ManifoldService`, `WasmScope`, safe decompose), route and line footprints, route file reading. | — |
 
 Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 

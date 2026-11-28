@@ -1,6 +1,9 @@
-import { BuildFrameOutlineMm, type PlanePoint } from '@app/common';
+import {
+  BuildFrameOutlineMm,
+  type PlanePoint,
+  LoadManifold,
+} from '@app/common';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import {
   BuildLabelPolygons,
   BuildRegionSection,

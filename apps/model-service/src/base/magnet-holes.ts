@@ -1,7 +1,6 @@
-import { CreateRpcError, type PlanePoint } from '@app/common';
+import { CreateRpcError, type PlanePoint, WasmScope } from '@app/common';
 import { apiErrorCodes, magnetGeometry } from '@app/contracts';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import { WasmScope } from '../manifold/wasm-scope.js';
 
 /**
  * How far a hole cutter reaches past the face it opens through, so the

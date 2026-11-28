@@ -1,4 +1,4 @@
-import type { PlanePoint } from '@app/common';
+import type { PlanePoint } from '../frame-outline.js';
 import type { ManifoldToplevel } from 'manifold-3d';
 import {
   DecomposeSection,

@@ -1,5 +1,5 @@
 import type { ManifoldToplevel } from 'manifold-3d';
-import { BuildFrameOutlineMm } from '@app/common';
+import { BuildFrameOutlineMm, LoadManifold } from '@app/common';
 import { frameShapes } from '@app/contracts';
 import { CountBadEdges } from '../export/mesh-check.js';
 import {
@@ -7,7 +7,6 @@ import {
   ParseBinaryStlIndexed,
 } from '../export/stl-writer.js';
 import type { HeightGrid } from '../grid/grid-reader.js';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import { BuildTerrainSolid } from './terrain-solid.js';
 import { ComputeVerticalScale } from './vertical-scale.js';
 

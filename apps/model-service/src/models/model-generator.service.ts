@@ -9,6 +9,13 @@ import {
   StepTimer,
   StorageService,
   storageAreas,
+  ManifoldService,
+  WasmScope,
+  BuildRouteFootprint,
+  IsRouteFileRef,
+  PathLengthMm,
+  ProjectRouteMm,
+  ReadStoredRoute,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -74,8 +81,6 @@ import {
 } from '../landcover/region-polygons.js';
 import { CleanLevelStrips } from '../landcover/level-strips.js';
 import { FlattenWater } from '../landcover/water-flatten.js';
-import { ManifoldService } from '../manifold/manifold.service.js';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import { ComputeOutlineHeightRange } from '../mesh/outline-heights.js';
 import { BuildSurfaceCutter } from '../mesh/surface-cutter.js';
 import { CreateSurfaceSampler } from '../mesh/surface-sampler.js';
@@ -101,13 +106,6 @@ import {
   ProjectRoadsMm,
   ReadRoadLayer,
 } from '../roads/road-layer-reader.js';
-import { BuildRouteFootprint } from '../route/route-footprint.js';
-import {
-  IsRouteFileRef,
-  PathLengthMm,
-  ProjectRouteMm,
-  ReadStoredRoute,
-} from '../route/route-path.js';
 import {
   BuildWaterAreaSection,
   BuildWaterwayFootprint,

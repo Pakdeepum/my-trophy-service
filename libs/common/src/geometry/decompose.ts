@@ -1,4 +1,4 @@
-import type { PlanePoint } from '@app/common';
+import type { PlanePoint } from '../frame-outline.js';
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 
 /**

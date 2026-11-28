@@ -1,8 +1,6 @@
-import type { PlanePoint } from '@app/common';
+import { type PlanePoint, DecomposeSolid, WasmScope } from '@app/common';
 import { generationLimits, type ModelPartRole } from '@app/contracts';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import { DecomposeSolid } from '../manifold/decompose.js';
-import { WasmScope } from '../manifold/wasm-scope.js';
 
 /**
  * A part that claims the volume of a cutter (e.g. the route ribbon).

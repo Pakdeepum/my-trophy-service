@@ -1,8 +1,6 @@
-import type { PlanePoint } from '@app/common';
+import { type PlanePoint, WasmScope, CapsulePoints } from '@app/common';
 import { generationLimits } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
-import { WasmScope } from '../manifold/wasm-scope.js';
-import { CapsulePoints } from '../roads/road-footprint.js';
 import { LayoutStrokeText } from './stroke-glyphs.js';
 
 const capsuleSegments = 16;

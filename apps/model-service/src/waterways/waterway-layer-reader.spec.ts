@@ -2,6 +2,7 @@ import {
   BuildFrameOutlineMm,
   LocalMetersToLonLat,
   type StorageService,
+  LoadManifold,
 } from '@app/common';
 import type {
   LonLat,
@@ -11,7 +12,6 @@ import type {
   WaterwayLayerRef,
 } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import {
   BuildWaterAreaSection,
   BuildWaterwayFootprint,

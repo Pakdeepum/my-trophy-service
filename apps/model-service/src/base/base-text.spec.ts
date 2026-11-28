@@ -2,6 +2,7 @@ import {
   BuildFrameOutlineMm,
   BuildOutlineHalfPlanes,
   IsInsideOutline,
+  LoadManifold,
 } from '@app/common';
 import {
   baseGeometry,
@@ -11,7 +12,6 @@ import {
   magnetGeometry,
 } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import { BuildBaseLayout } from './base-layout.js';
 import { BuildTextSection } from './base-text.js';
 import { LayoutStrokeText, strokeGlyphs } from './stroke-glyphs.js';

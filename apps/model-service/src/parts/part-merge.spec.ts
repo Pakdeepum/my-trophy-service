@@ -1,7 +1,6 @@
+import { LoadManifold, WasmScope } from '@app/common';
 import type { ModelPartRole } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import { MergePartsByFilament } from './part-merge.js';
 
 describe('MergePartsByFilament', () => {

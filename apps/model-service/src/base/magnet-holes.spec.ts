@@ -1,7 +1,6 @@
-import { BuildFrameOutlineMm } from '@app/common';
+import { BuildFrameOutlineMm, LoadManifold } from '@app/common';
 import { generationLimits, landCoverGeometry, magnetGeometry } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
-import { LoadManifold } from '../manifold/manifold.service.js';
 import { BuildBaseLayout } from './base-layout.js';
 import {
   CheckMagnetRoof,

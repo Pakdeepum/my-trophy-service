@@ -1,11 +1,8 @@
-import {
-  CreateRpcError,
-  routeFilePathPattern,
-  SimplifyDouglasPeucker,
-  StorageService,
-  ToLocalMeters,
-  type PlanePoint,
-} from '@app/common';
+import type { PlanePoint } from './frame-outline.js';
+import { SimplifyDouglasPeucker, ToLocalMeters } from './geo.js';
+import { routeFilePathPattern } from './model-files.js';
+import { CreateRpcError } from './rpc-error.js';
+import type { StorageService } from './storage.service.js';
 import {
   apiErrorCodes,
   routeGeometry,

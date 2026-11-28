@@ -1,4 +1,9 @@
-import { CreateRpcError, type PlanePoint } from '@app/common';
+import {
+  CreateRpcError,
+  type PlanePoint,
+  WasmScope,
+  RouteCleanupRadii,
+} from '@app/common';
 import {
   apiErrorCodes,
   buildingGeometry,
@@ -9,9 +14,7 @@ import type {
   Manifold,
   ManifoldToplevel,
 } from 'manifold-3d';
-import { WasmScope } from '../manifold/wasm-scope.js';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
-import { RouteCleanupRadii } from '../route/route-footprint.js';
 import type { BuildingMm } from './building-layer-reader.js';
 
 /**
