@@ -34,6 +34,8 @@ export const terrainPatterns = {
   buildBuildings: 'terrain.buildBuildings',
   buildRoads: 'terrain.buildRoads',
   buildWaterways: 'terrain.buildWaterways',
+  searchPlaces: 'terrain.searchPlaces',
+  buildingsNear: 'terrain.buildingsNear',
 } as const;
 
 /**
@@ -41,6 +43,18 @@ export const terrainPatterns = {
  */
 export const modelPatterns = {
   generate: 'model.generate',
+  inspectLandmark: 'model.inspectLandmark',
+} as const;
+
+/**
+ * TCP message patterns handled by project-service for landmark models.
+ */
+export const landmarkModelPatterns = {
+  create: 'landmarkModel.create',
+  findAll: 'landmarkModel.findAll',
+  findById: 'landmarkModel.findById',
+  update: 'landmarkModel.update',
+  delete: 'landmarkModel.delete',
 } as const;
 
 /**

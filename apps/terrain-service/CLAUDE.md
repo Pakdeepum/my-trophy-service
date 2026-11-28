@@ -22,6 +22,12 @@ TCP microservice (port 4002). Builds the height grid and the land-cover class gr
   - Query choice (`WaterwaysQueryFor`), so a generation makes one request: the buildings query (buildings on and 40 km or less), else the roads-only query (roads on), else a waterways-only query (`BuildWaterwaysOverpassQuery`, cached in `waterways/osm`).
   - No class for the area (`WaterwayClassesFor` empty, above 400 m/mm): no request, an empty layer.
   - Overpass failure: `WATERWAYS_UNAVAILABLE`.
+- `terrain.searchPlaces { query, language }` (D7.1): Wikidata items for a name (`wbsearchentities`, at most 10) or a QID, with their label and description in `language` (`th` or `en`, the other as fallback) and the coordinate location (P625 on the Earth, else null). Query 2–100 characters. Not cached. Wikidata failure: `UPSTREAM_ERROR`.
+- `terrain.buildingsNear { point }` (D7.1): the OSM buildings about 150 m around a point for the landmark model picker.
+  - Returns `NearbyBuildingsRef`: `path` (`buildings/nearby/<fileId>.geojson`), `count`. Never the features over TCP.
+  - `BuildNearbyBuildingsQuery`: the box snapped outward like the area queries, every building (perimeter filter 0) and the fame places, no roads or water. Cached in `buildings/osm`.
+  - `BuildNearbyBuildings` (`places/nearby-buildings.ts`): each building with its OSM rings, osmId, height, own `name` and `wikidata`, and `placeName` / `placeWikidata` of the named place it stands in (an area holding its center, areas with `wikidata` first, else a fame node inside it). The file id hashes the query id and the fetch time.
+  - Overpass failure: `BUILDINGS_UNAVAILABLE`.
 
 ## Buildings and roads (OSM via Overpass)
 
@@ -74,7 +80,7 @@ Grids are written to `storage/grids`. Never return grid data over TCP.
 
 Code in `src/buildings/`:
 - Fame places: the buildings query (query version 5) also asks for `node["wikidata"]`, and for closed ways and multipolygon relations that are not buildings with `wikidata`, or with a `name` and `amenity=place_of_worship`, `historic` or `tourism=attraction|museum`. `ParseFamePlaces` keeps them as `famePlaces` (`StoredOsmData` v5, tags name/wikidata/amenity/historic/tourism).
-- `wikidata-client.service.ts` (`WikidataClientService`): `wbgetentities` sitelinks, 50 ids per request, one call at a time, one `WIKIDATA_TIMEOUT_MS` budget, cache `wikidata/sitelinks.json` for `BUILDINGS_CACHE_DAYS` (stale counts used on failure, a missing entity counts 0). Fame = sitelinks ending in `wiki` except `commonswiki`. `complete` is false when an asked id has no count.
+- `wikidata-client.service.ts` (`WikidataClientService`): `wbgetentities` sitelinks, 50 ids per request, one call at a time, one `WIKIDATA_TIMEOUT_MS` budget, cache `wikidata/sitelinks.json` for `BUILDINGS_CACHE_DAYS` (stale counts used on failure, a missing entity counts 0). Fame = sitelinks ending in `wiki` except `commonswiki`. `complete` is false when an asked id has no count. `SearchPlaces` (D7.1) runs in the same queue with its own budget.
 - `building-layer.ts` `PrepareLandmarkCandidates`: every building with a part inside the outline (outer ring simplified, clipped, in mm like the model; small ones too), then `AssignFame`.
 - `landmark-score.ts`:
   - `AssignFame`: each fame place goes to one member (centroid inside the area's outer ring, or containing the node), first by own tag bonus, then height × area, then osmId; the holder keeps the others in line (`heldPlaces`). `PassFame` gives the place to the next untried member when the holder cannot be placed.

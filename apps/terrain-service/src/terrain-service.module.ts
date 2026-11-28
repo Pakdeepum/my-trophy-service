@@ -8,6 +8,8 @@ import { WikidataClientService } from './buildings/wikidata-client.service.js';
 import { GridBuilderService } from './grid/grid-builder.service.js';
 import { GridController } from './grid/grid.controller.js';
 import { WorldCoverSourceService } from './landcover/worldcover-source.service.js';
+import { PlacesController } from './places/places.controller.js';
+import { PlacesService } from './places/places.service.js';
 import { RoadsController } from './roads/roads.controller.js';
 import { RoadsService } from './roads/roads.service.js';
 import { TerrainServiceController } from './terrain-service.controller.js';
@@ -24,6 +26,7 @@ import { WaterwaysService } from './waterways/waterways.service.js';
     BuildingsController,
     RoadsController,
     WaterwaysController,
+    PlacesController,
   ],
   providers: [
     TerrainServiceService,
@@ -38,6 +41,7 @@ import { WaterwaysService } from './waterways/waterways.service.js';
     BuildingsService,
     RoadsService,
     WaterwaysService,
+    PlacesService,
   ],
 })
 export class TerrainServiceModule {}

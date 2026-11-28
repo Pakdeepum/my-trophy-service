@@ -15,6 +15,7 @@ export const storageAreas = {
   buildings: 'buildings',
   gpx: 'gpx',
   grids: 'grids',
+  landmarkModels: 'landmark-models',
   models: 'models',
   roads: 'roads',
   routes: 'routes',
@@ -49,8 +50,28 @@ export class StorageService {
    * Save an uploaded GPX file under a new random name.
    * The client file name is never used on disk.
    */
-  async SaveGpx(buffer: Buffer): Promise<SavedFile> {
-    const relativePath = `${storageAreas.gpx}/${randomUUID()}.gpx`;
+  SaveGpx(buffer: Buffer): Promise<SavedFile> {
+    return this.SaveNew(`${storageAreas.gpx}/${randomUUID()}.gpx`, buffer);
+  }
+
+  /**
+   * Save an uploaded landmark model (STL) under a new random name.
+   * The client file name is never used on disk.
+   */
+  SaveLandmarkModel(buffer: Buffer): Promise<SavedFile> {
+    return this.SaveNew(
+      `${storageAreas.landmarkModels}/${randomUUID()}.stl`,
+      buffer,
+    );
+  }
+
+  /**
+   * Write a new file; fails when the path already exists.
+   */
+  private async SaveNew(
+    relativePath: string,
+    buffer: Buffer,
+  ): Promise<SavedFile> {
     const absolutePath = this.ResolvePath(relativePath);
 
     await mkdir(path.dirname(absolutePath), { recursive: true });

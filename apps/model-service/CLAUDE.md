@@ -9,6 +9,13 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - With `project.buildings.enabled`, `buildings` must be a layer ref; with it off, null. The same for `roads`. `waterways` is always a layer ref (it may have no features).
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
+- `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
+
+## Implemented (D7.1, landmark model check)
+
+- `landmarks/landmark-model.controller.ts`: the path must match `landmarkModelPathPattern` (`INVALID_PAYLOAD`), a missing file is `NOT_FOUND`.
+- `landmarks/landmark-inspect.ts` `InspectLandmarkModel`: a binary STL over 500k triangles is rejected from its header before parsing; then `ParseStl` (binary or ASCII; corners with the same float32 position share a vertex) and `StlToManifold` (`Mesh.merge`, then manifold-3d must accept it with status `NoError` and some volume). No repair. A rejection is `INVALID_FILE` with `details.reason`: `notStl`, `empty`, `notManifold` or `tooManyTriangles`.
+- Printing the models comes in D7.2.
 
 ## Implemented (D6, city blocks)
 

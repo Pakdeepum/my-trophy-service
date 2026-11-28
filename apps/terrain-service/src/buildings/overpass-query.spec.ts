@@ -9,6 +9,7 @@ import {
   SnapBbox,
   WaterAreaTypesFor,
   WaterwayClassesFor,
+  BuildNearbyBuildingsQuery,
   BuildWaterwaysOverpassQuery,
 } from './overpass-query.js';
 
@@ -215,5 +216,22 @@ describe('BuildOverpassQuery and BuildRoadsOverpassQuery', () => {
     expect(query.text).not.toContain('building');
     expect(query.text).toContain('way["waterway"~"^(river)$"]');
     expect(query.cachePath).toBe(`waterways/osm/${query.queryId}.json`);
+  });
+});
+
+describe('BuildNearbyBuildingsQuery', () => {
+  it('asks for every building and the fame places around a point', () => {
+    const query = BuildNearbyBuildingsQuery([98.9865, 18.7869]);
+
+    expect(query.minPerimeterM).toBe(0);
+    expect(query.roadClasses).toEqual([]);
+    expect(query.waterwayClasses).toEqual([]);
+    expect(query.waterAreaTypes).toEqual([]);
+    expect(query.cachePath).toBe(`buildings/osm/${query.queryId}.json`);
+    expect(query.bbox[0]).toBeLessThan(98.9865 - 0.0014);
+    expect(query.bbox[3]).toBeGreaterThan(18.7869 + 0.0013);
+    expect(query.text).not.toContain('length()');
+    expect(query.text).toContain('node["wikidata"]');
+    expect(query.text).not.toContain('highway');
   });
 });

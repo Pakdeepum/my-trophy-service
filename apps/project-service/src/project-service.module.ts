@@ -3,6 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 import { StorageService } from '@app/common';
 import { FilamentsController } from './filaments/filaments.controller.js';
 import { FilamentsService } from './filaments/filaments.service.js';
+import { LandmarkModelsController } from './landmark-models/landmark-models.controller.js';
+import { LandmarkModelsService } from './landmark-models/landmark-models.service.js';
 import { ModelsController } from './models/models.controller.js';
 import { ModelsService } from './models/models.service.js';
 import { PersistenceModule } from './persistence/persistence.module.js';
@@ -21,6 +23,7 @@ import { WordingsService } from './wordings/wordings.service.js';
     ModelsController,
     WordingsController,
     FilamentsController,
+    LandmarkModelsController,
   ],
   providers: [
     ProjectServiceService,
@@ -28,6 +31,7 @@ import { WordingsService } from './wordings/wordings.service.js';
     ModelsService,
     WordingsService,
     FilamentsService,
+    LandmarkModelsService,
     StorageService,
   ],
 })

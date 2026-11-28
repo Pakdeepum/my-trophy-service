@@ -7,4 +7,5 @@ export const repositoryTokens = {
   model: 'modelRepository',
   wording: 'wordingRepository',
   filament: 'filamentRepository',
+  landmarkModel: 'landmarkModelRepository',
 } as const;

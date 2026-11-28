@@ -13,6 +13,9 @@ export const rpcTimeouts = {
   // Overpass download budget (60 s, retry included) plus building the layer
   // (buildings and roads)
   buildings: 75000,
+
+  // Wikidata budget (15 s) plus a wait behind a sitelink download
+  placeSearch: 30000,
 } as const;
 
 /**

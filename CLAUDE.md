@@ -11,7 +11,7 @@ NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. 
 | `apps/terrain-service` | TCP | Elevation tiles, land cover (ESA WorldCover), height and class grids, OSM building, road and waterway layers (Overpass). | 4002 |
 | `apps/model-service` | TCP | Mesh generation (body with magnet holes, color caps, roads, buildings, route, base tray), 3MF and STL export. | 4003 |
 | `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `ColorSlot`, `RoadClass`, `FrameSizeMm`). | — |
-| `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash, manifold-3d helpers (`ManifoldService`, `WasmScope`, safe decompose), route and line footprints, route file reading. | — |
+| `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash, manifold-3d helpers (`ManifoldService`, `WasmScope`, safe decompose), route and line footprints, route file reading, STL reading (`ParseStl`, `StlToManifold`). | — |
 
 Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
@@ -26,7 +26,7 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 
 **Gitignored:**
 - `db/` (`DB_DIR`): JSON collections, one file per collection.
-- `storage/` (`STORAGE_DIR`): `bases`, `buildings`, `gpx`, `grids`, `models`, `roads`, `routes`, `tile-cache`, `waterways` for uploaded and generated files.
+- `storage/` (`STORAGE_DIR`): `bases`, `buildings`, `gpx`, `grids`, `landmark-models`, `models`, `roads`, `routes`, `tile-cache`, `waterways`, `wikidata` for uploaded and generated files.
 
 **Committed:**
 - `seed/wordings.json` (`WORDINGS_SEED_PATH`): source of wording keys.
@@ -64,6 +64,8 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `buildings/osm/<queryId>.json`: parsed OSM buildings, roads, waterways and water areas of one Overpass query (snapped bbox + perimeter filter + road classes + waterway classes + water area types; `StoredOsmData` version 5, with the fame places of the buildings query). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
 - `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size, mode, OSM fetch, route file and route width (`BuildingLayer` v3; in landmarks mode also the roads toggle and the Wikidata counts). Immutable. The map and model-service read this same file.
 - `wikidata/sitelinks.json`: Wikidata id -> Wikipedia sitelink count and when it was fetched, shared by every building layer.
+- `buildings/nearby/<fileId>.geojson`: the OSM buildings near a point for the landmark model picker (`NearbyBuildings`: osmId, height, name, wikidata, and the name and wikidata of the place each stands in). The id hashes the nearby query and its fetch time. The query itself is cached in `buildings/osm` like the area queries.
+- `landmark-models/<uuid>.stl`: uploaded landmark models (`landmarkModelPathPattern`), checked by model-service before the record is saved. Never the client file name.
 - `roads/osm/<queryId>.json`: parsed OSM roads, waterways and water areas of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
 - `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer` v3, LineString features with `osmId`, `roadClass` and `bridge`; the meta has `minorRoads` and `minorCoverage`). Immutable. Only model-service reads it.
 - `waterways/osm/<queryId>.json`: parsed OSM waterways and water areas of one water-only Overpass query (buildings and roads off). Same cache rules.

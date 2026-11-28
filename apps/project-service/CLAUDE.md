@@ -10,6 +10,7 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 - Store model records.
 - Own the filament catalog.
 - Serve wordings (th/en).
+- Store landmark model records (the files are saved and checked by the gateway and model-service).
 
 ## Message patterns
 
@@ -33,6 +34,9 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - It also checks `parts`: unique part roles, a hex color, and a matching `<role>.stl` file. `members` is optional; when set it lists unique part roles and starts with the part's own role.
   - `base` (from P6 on) and a `base.stl` file come together: with neither the record is valid (older flow); with a base, every number must be finite and positive. A `base.stl` without base facts is rejected, and `base` is never a part role.
 - `filament.findAll`: the whole catalog, including filaments that are no longer sold.
+- `landmarkModel.create`, `landmarkModel.findAll` (newest first), `landmarkModel.findById`, `landmarkModel.update { id, changes, file? }`, `landmarkModel.delete { id }` (returns the deleted record)
+  - `landmark-model-validation.ts` checks every field: name 1–120 characters (trimmed), `wikidata` a QID or null, `osmId` `way/<id>` or `relation/<id>`, `point` [lon, lat], `rotationDeg` a whole number 0–359, and the file facts (path `landmark-models/<uuid>.stl`, bytes up to 30 MB, 1 to 500k triangles, three positive sizes). A bad field is `INVALID_PAYLOAD`.
+  - An update with a new file removes the old file after the record is saved; a delete removes the file after the record. A failed removal is logged only. Updates and deletes of one model run one at a time (`RunSerialized`).
 - `wording.findAll`
 
 ## Collections (`db/*.json`)
@@ -62,6 +66,9 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - New projects store `terrain.minThicknessMm` 7.4 (`generationLimits.minThicknessMm`); older rows keep 5.5 or 7.2, which model-service lifts to 7.4.
   - `parts` and the route stats exist from P4 on. Older records have only `body.stl`.
 - **`wordings.json`**: `{ "<key>": { "th": "...", "en": "..." } }`
+- **`landmark-models.json`**: `{ id, name, wikidata, osmId, point, rotationDeg, file{ storedPath, originalName, bytes, triangleCount, sizeUnits }, createdAt, updatedAt }`
+  - `point` is the center of the picked building, [lon, lat]. `rotationDeg` is clockwise seen from above; at 0 the model's +Y side faces north.
+  - `sizeUnits` is the STL's bounding box size (x, y, z) in its own units.
 
 Terrain grids are cache only (in `storage/grids`). They are not a collection.
 
@@ -80,6 +87,7 @@ Terrain grids are cache only (in `storage/grids`). They are not a collection.
 - `src/wordings/`:
   - `WordingsService` merges seed keys on start.
   - `WordingsController`.
+- `src/landmark-models/`: `LandmarkModelsService`, `LandmarkModelsController`, `landmark-model-validation.ts`.
 
 ## Rules
 

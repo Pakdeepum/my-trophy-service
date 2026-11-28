@@ -9,6 +9,7 @@ import {
 } from '@app/common';
 import {
   cityBlockLimits,
+  nearbyBuildingsHalfSizeM,
   roadClasses,
   roadLimits,
   waterAreaTypes,
@@ -391,5 +392,28 @@ export function BuildWaterwaysOverpassQuery(
     [],
     WaterAskFor(area),
     OsmWaterwayCachePath,
+  );
+}
+
+/**
+ * Build the request for the buildings near a point (landmark model picker):
+ * a box of `nearbyBuildingsHalfSizeM` to each side, snapped outward like the
+ * area queries, every building (no perimeter filter) and the fame places,
+ * no roads and no water. Cached in `buildings/osm`.
+ */
+export function BuildNearbyBuildingsQuery(point: LonLat): OverpassQuery {
+  const half = nearbyBuildingsHalfSizeM;
+
+  return MakeQuery(
+    SnapBbox(
+      ComputeBbox([
+        LocalMetersToLonLat([-half, -half], point),
+        LocalMetersToLonLat([half, half], point),
+      ]),
+    ),
+    0,
+    [],
+    { waterways: [], areas: [] },
+    OsmBuildingCachePath,
   );
 }

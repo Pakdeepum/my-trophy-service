@@ -303,6 +303,121 @@
     "th": "ข้อมูลพื้นที่ © ESA WorldCover project 2021 (CC BY 4.0)",
     "en": "Land cover © ESA WorldCover project 2021 (CC BY 4.0)"
   },
+  "nav.projects": { "th": "โปรเจกต์", "en": "Projects" },
+  "nav.landmarkModels": { "th": "โมเดลแลนด์มาร์ก", "en": "Landmark models" },
+  "landmarkModels.title": { "th": "โมเดลแลนด์มาร์ก", "en": "Landmark models" },
+  "landmarkModels.intro": {
+    "th": "อัปโหลดโมเดล 3D (STL) ของสถานที่ แล้วเลือกตึกที่โมเดลจะพิมพ์แทน",
+    "en": "Upload a 3D model (STL) of a place and pick the building it prints in place of"
+  },
+  "landmarkModels.new": { "th": "เพิ่มโมเดล", "en": "Add model" },
+  "landmarkModels.empty": { "th": "ยังไม่มีโมเดล", "en": "No models yet" },
+  "landmarkModels.notFound": { "th": "ไม่พบโมเดล", "en": "Model not found" },
+  "landmarkModels.edit": { "th": "แก้ไข", "en": "Edit" },
+  "landmarkModels.delete": { "th": "ลบ", "en": "Delete" },
+  "landmarkModels.deleteConfirm": {
+    "th": "ลบโมเดลนี้และไฟล์ของมัน?",
+    "en": "Delete this model and its file?"
+  },
+  "landmarkModels.list.building": { "th": "ตึก", "en": "Building" },
+  "landmarkModels.list.rotation": { "th": "มุมหมุน", "en": "Rotation" },
+  "landmarkModels.list.file": { "th": "ไฟล์", "en": "File" },
+  "landmarkModels.list.triangles": { "th": "สามเหลี่ยม", "en": "triangles" },
+  "landmarkModels.form.titleNew": { "th": "โมเดลใหม่", "en": "New model" },
+  "landmarkModels.form.titleEdit": { "th": "แก้ไขโมเดล", "en": "Edit model" },
+  "landmarkModels.form.name": { "th": "ชื่อ", "en": "Name" },
+  "landmarkModels.form.file": { "th": "ไฟล์ STL", "en": "STL file" },
+  "landmarkModels.form.replaceFile": {
+    "th": "เปลี่ยนไฟล์ STL (ไม่บังคับ)",
+    "en": "Replace the STL file (optional)"
+  },
+  "landmarkModels.form.fileHint": {
+    "th": "STL แบบ binary หรือ ASCII แกน Z ชี้ขึ้น ไม่เกิน 30 MB และ 500,000 สามเหลี่ยม ต้องเป็นรูปทรงปิดสนิท",
+    "en": "Binary or ASCII STL, Z up, at most 30 MB and 500,000 triangles, and a closed solid"
+  },
+  "landmarkModels.form.rotation": {
+    "th": "มุมหมุน (องศา ตามเข็มนาฬิกา)",
+    "en": "Rotation (degrees clockwise)"
+  },
+  "landmarkModels.form.rotationHint": {
+    "th": "ที่ 0° ด้าน +Y ของโมเดลหันไปทางทิศเหนือ เส้นสีน้ำเงินบนแผนที่ชี้ไปด้าน +Y ของโมเดล",
+    "en": "At 0° the model's +Y side faces north. The blue line on the map points to the model's +Y side."
+  },
+  "landmarkModels.form.wikidata": {
+    "th": "Wikidata QID (ไม่บังคับ)",
+    "en": "Wikidata QID (optional)"
+  },
+  "landmarkModels.form.save": { "th": "บันทึก", "en": "Save" },
+  "landmarkModels.form.saving": { "th": "กำลังบันทึก…", "en": "Saving…" },
+  "landmarkModels.form.cancel": { "th": "ยกเลิก", "en": "Cancel" },
+  "landmarkModels.form.needName": {
+    "th": "ใส่ชื่อก่อน",
+    "en": "Enter a name first"
+  },
+  "landmarkModels.form.needFile": {
+    "th": "เลือกไฟล์ STL ก่อน",
+    "en": "Choose an STL file first"
+  },
+  "landmarkModels.form.needBuilding": {
+    "th": "เลือกตึกบนแผนที่ก่อน",
+    "en": "Pick a building on the map first"
+  },
+  "landmarkModels.preview": { "th": "ตัวอย่างโมเดล", "en": "Model preview" },
+  "landmarkModels.search.label": {
+    "th": "ค้นหาสถานที่ (ชื่อหรือ QID)",
+    "en": "Search a place (name or QID)"
+  },
+  "landmarkModels.search.submit": { "th": "ค้นหา", "en": "Search" },
+  "landmarkModels.search.searching": {
+    "th": "กำลังค้นหา…",
+    "en": "Searching…"
+  },
+  "landmarkModels.search.none": {
+    "th": "ไม่พบสถานที่",
+    "en": "No places found"
+  },
+  "landmarkModels.search.noPoint": {
+    "th": "ไม่มีพิกัด เลื่อนแผนที่ไปหาเอง",
+    "en": "No coordinates: pan the map yourself"
+  },
+  "landmarkModels.search.failed": {
+    "th": "ค้นหาไม่ได้ (Wikidata ไม่ตอบ) ลองอีกครั้ง หรือเลื่อนแผนที่ไปหาเอง",
+    "en": "Search failed (Wikidata did not answer). Try again, or pan the map yourself."
+  },
+  "landmarkModels.map.load": {
+    "th": "โหลดตึกตรงนี้",
+    "en": "Load buildings here"
+  },
+  "landmarkModels.map.loading": {
+    "th": "กำลังโหลดตึก… (ครั้งแรกอาจใช้เวลา 30–45 วินาที)",
+    "en": "Loading buildings… (the first time can take 30–45 s)"
+  },
+  "landmarkModels.map.hint": {
+    "th": "คลิกตึกที่โมเดลจะพิมพ์แทน",
+    "en": "Click the building the model prints in place of"
+  },
+  "landmarkModels.selected": { "th": "ตึกที่เลือก", "en": "Picked building" },
+  "landmarkModels.selected.none": {
+    "th": "ยังไม่ได้เลือกตึก",
+    "en": "No building picked yet"
+  },
+  "landmarkModels.selected.place": { "th": "อยู่ใน", "en": "in" },
+  "landmarkModels.reject.notStl": {
+    "th": "ไฟล์นี้ไม่ใช่ STL",
+    "en": "This file is not an STL"
+  },
+  "landmarkModels.reject.empty": {
+    "th": "โมเดลว่าง (ไม่มีสามเหลี่ยมหรือไม่มีปริมาตร)",
+    "en": "The model is empty (no triangles or no volume)"
+  },
+  "landmarkModels.reject.notManifold": {
+    "th": "โมเดลไม่ใช่รูปทรงปิดสนิท (มีรูหรือผิวตัดกัน) ซ่อมในโปรแกรม 3D ก่อน แล้วอัปโหลดใหม่",
+    "en": "The model is not a closed solid (holes or crossing surfaces). Repair it in a 3D tool and upload it again."
+  },
+  "landmarkModels.reject.tooManyTriangles": {
+    "th": "โมเดลมีสามเหลี่ยมเกิน 500,000 ลดรายละเอียดก่อน",
+    "en": "The model has more than 500,000 triangles. Reduce it first."
+  },
   "error.generic": { "th": "เกิดข้อผิดพลาด", "en": "Something went wrong" },
   "error.network": {
     "th": "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้",

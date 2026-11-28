@@ -123,4 +123,84 @@ describe('WikidataClientService', () => {
     expect(result.complete).toBe(false);
     expect(result.counts.size).toBe(0);
   });
+
+  it('searches places by name and reads labels and coordinates', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ search: [{ id: 'Q1454288' }, { id: 'Q99' }] }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            entities: {
+              Q1454288: {
+                labels: { th: { value: 'วัดเจดีย์หลวง' } },
+                descriptions: { en: { value: 'temple in Chiang Mai' } },
+                claims: {
+                  P625: [
+                    {
+                      mainsnak: {
+                        datavalue: {
+                          value: {
+                            latitude: 18.7869,
+                            longitude: 98.9865,
+                            globe: 'http://www.wikidata.org/entity/Q2',
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+              Q99: { labels: { en: { value: 'Somewhere' } } },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const results = await client.SearchPlaces('chedi luang', 'th');
+    const searchUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    const entitiesUrl = new URL(String(fetchMock.mock.calls[1][0]));
+
+    expect(searchUrl.searchParams.get('action')).toBe('wbsearchentities');
+    expect(searchUrl.searchParams.get('language')).toBe('th');
+    expect(entitiesUrl.searchParams.get('ids')).toBe('Q1454288|Q99');
+    expect(results).toEqual([
+      {
+        wikidata: 'Q1454288',
+        label: 'วัดเจดีย์หลวง',
+        description: 'temple in Chiang Mai',
+        point: [98.9865, 18.7869],
+      },
+      {
+        wikidata: 'Q99',
+        label: 'Somewhere',
+        description: null,
+        point: null,
+      },
+    ]);
+  });
+
+  it('looks a QID up directly and fails when Wikidata is down', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ entities: { Q5: { missing: '' } } }), {
+        status: 200,
+      }),
+    );
+
+    expect(await client.SearchPlaces(' q5 ', 'en')).toEqual([]);
+    expect(
+      new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('action'),
+    ).toBe('wbgetentities');
+
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }));
+
+    await expect(client.SearchPlaces('chedi', 'en')).rejects.toThrow(
+      'HTTP 503',
+    );
+  });
 });

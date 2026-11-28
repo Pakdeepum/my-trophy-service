@@ -2,7 +2,12 @@ import path from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ResolveFromCwd } from '@app/common';
-import type { GpxFileRecord, ModelRecord, ProjectRecord } from '@app/contracts';
+import type {
+  GpxFileRecord,
+  LandmarkModelRecord,
+  ModelRecord,
+  ProjectRecord,
+} from '@app/contracts';
 import { JsonFilamentRepository } from './filament-repository.js';
 import { JsonFileRepository } from './json-file-repository.js';
 import { repositoryTokens } from './repository-tokens.js';
@@ -58,6 +63,14 @@ function DbFile(configService: ConfigService, fileName: string): string {
       useFactory: (configService: ConfigService) =>
         new JsonFilamentRepository(DbFile(configService, 'filaments.json')),
     },
+    {
+      provide: repositoryTokens.landmarkModel,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) =>
+        new JsonFileRepository<LandmarkModelRecord>(
+          DbFile(configService, 'landmark-models.json'),
+        ),
+    },
   ],
   exports: [
     repositoryTokens.project,
@@ -65,6 +78,7 @@ function DbFile(configService: ConfigService, fileName: string): string {
     repositoryTokens.model,
     repositoryTokens.wording,
     repositoryTokens.filament,
+    repositoryTokens.landmarkModel,
   ],
 })
 export class PersistenceModule {}
