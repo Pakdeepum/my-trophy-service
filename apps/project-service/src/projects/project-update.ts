@@ -9,6 +9,7 @@ import {
   filamentMaterials,
   frameShapes,
   frameSizesMm,
+  nozzleSizesMm,
   projectSettingLimits,
   type Bbox,
   type Filament,
@@ -133,13 +134,15 @@ export function ValidateProjectChanges(
       'route',
       'buildings',
       'roads',
+      'print',
       'colors',
     ])
   ) {
     return false;
   }
 
-  const { frame, area, terrain, route, buildings, roads, colors } = changes;
+  const { frame, area, terrain, route, buildings, roads, print, colors } =
+    changes;
   let leafCount = 0;
 
   if (frame !== undefined) {
@@ -256,6 +259,20 @@ export function ValidateProjectChanges(
     leafCount += Object.keys(roads).length;
   }
 
+  if (print !== undefined) {
+    const validPrint =
+      IsPlainObject(print) &&
+      HasOnlyKeys(print, ['nozzleMm']) &&
+      (print.nozzleMm === undefined ||
+        (nozzleSizesMm as readonly unknown[]).includes(print.nozzleMm));
+
+    if (!validPrint) {
+      return false;
+    }
+
+    leafCount += Object.keys(print).length;
+  }
+
   if (colors !== undefined) {
     const colorCount = CountColorChanges(colors);
 
@@ -357,8 +374,8 @@ export function WorsensColorLimit(
  * Apply changes to a project. The area is fitted again from the route bbox
  * when the shape or the padding changes; a size-only change keeps the area.
  * The route width is stored rounded to 0.1 mm so no float noise reaches the
- * config hash. The buildings and roads toggles and the colors never refit
- * the area.
+ * config hash. The buildings and roads toggles, the nozzle and the colors
+ * never refit the area.
  * Color changes are checked against the catalog (see `ApplyColorChanges`).
  */
 export function ApplyProjectChanges(
@@ -372,6 +389,7 @@ export function ApplyProjectChanges(
   const terrain = { ...project.terrain, ...changes.terrain };
   const buildings = { ...project.buildings, ...changes.buildings };
   const roads = { ...project.roads, ...changes.roads };
+  const print = { ...project.print, ...changes.print };
   const colors = ApplyColorChanges(project.colors, changes.colors, catalog);
   const route =
     changes.route?.widthMm === undefined
@@ -395,6 +413,7 @@ export function ApplyProjectChanges(
     route,
     buildings,
     roads,
+    print,
     colors,
     area,
     updatedAt: now,

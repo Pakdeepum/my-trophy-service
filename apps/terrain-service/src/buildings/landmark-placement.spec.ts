@@ -3,6 +3,7 @@ import {
   LoadManifold,
   type PlanePoint,
 } from '@app/common';
+import { nozzleProfiles } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
 import { MinWidthAxis } from './footprint-enlarge.js';
 import { NudgeDirections, PlaceLandmarks } from './landmark-placement.js';
@@ -61,6 +62,7 @@ describe('PlaceLandmarks', () => {
       rings: [Rectangle(0, 0, 3, 1)],
       obstacles: null,
       outlineMm,
+      profile: nozzleProfiles[0.4],
     });
 
     expect(result.placed).toHaveLength(1);
@@ -75,6 +77,7 @@ describe('PlaceLandmarks', () => {
         rings: [Rectangle(0, 0, 3, 1)],
         obstacles: obstacle,
         outlineMm,
+        profile: nozzleProfiles[0.4],
       });
 
       expect(result.placed).toHaveLength(1);
@@ -94,6 +97,7 @@ describe('PlaceLandmarks', () => {
         rings: [Rectangle(0, 0, 10, 3)],
         obstacles: obstacle,
         outlineMm,
+        profile: nozzleProfiles[0.4],
       });
 
       expect(result.placed).toHaveLength(1);
@@ -115,12 +119,18 @@ describe('PlaceLandmarks', () => {
       rings: [Rectangle(0, 0, 1.5, 1.5), Rectangle(2.5, 0, 1.5, 1.5)],
       obstacles: null,
       outlineMm,
+      profile: nozzleProfiles[0.4],
     });
-    const many = PlaceLandmarks(wasm, { rings, obstacles: null, outlineMm });
+    const many = PlaceLandmarks(wasm, {
+      rings,
+      obstacles: null,
+      outlineMm,
+      profile: nozzleProfiles[0.4],
+    });
 
-    // The second copy keeps the 0.8 mm spacing from the first
+    // The second copy keeps the nozzle's 0.9 mm from the first
     const first = wasm.CrossSection.ofPolygons(twice.placed[0].pieces[0]);
-    const spaced = first.offset(0.79, 'Round', 2, 16);
+    const spaced = first.offset(0.89, 'Round', 2, 16);
 
     try {
       expect(twice.placed).toHaveLength(2);

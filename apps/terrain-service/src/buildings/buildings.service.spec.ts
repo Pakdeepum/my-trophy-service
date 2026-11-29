@@ -27,6 +27,7 @@ const payload: BuildBuildingsPayload = {
   shape: 'square',
   sizeMm: 100,
   mode: 'cityBlocks',
+  nozzleMm: 0.4,
   withRoads: false,
   route: { path: routePath, pointCount: 2 },
   routeWidthMm: 1.2,
@@ -145,8 +146,9 @@ describe('BuildingsService', () => {
     expect(ref).toMatchObject({ count: 1, cached: false, skippedReason: null });
     expect(ref.path).toMatch(/^buildings\/layers\/[0-9a-f]{32}\.geojson$/);
     expect(layer.meta).toMatchObject({
-      version: 4,
+      version: 5,
       mode: 'cityBlocks',
+      nozzleMm: 0.4,
       routeWidthMm: 1.2,
       modelCount: 0,
       blockCount: 1,

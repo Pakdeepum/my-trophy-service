@@ -90,7 +90,7 @@ describe('BuildLandmarkModelsCutter', () => {
         },
       ],
       flat,
-      { sizeMm: 100, cellMm: 0.5 },
+      { sizeMm: 100, nozzleMm: 0.4, cellMm: 0.5 },
     );
     const box = result?.cutter.boundingBox();
 
@@ -124,7 +124,7 @@ describe('BuildLandmarkModelsCutter', () => {
         },
       ],
       slope,
-      { sizeMm: 100, cellMm: 0.5 },
+      { sizeMm: 100, nozzleMm: 0.4, cellMm: 0.5 },
     );
     const box = result?.cutter.boundingBox();
 
@@ -152,11 +152,15 @@ describe('BuildLandmarkModelsCutter', () => {
           },
         ],
         flat,
-        { sizeMm: 100, cellMm: 0.5 },
+        { sizeMm: 100, nozzleMm: 0.4, cellMm: 0.5 },
       ),
     ).toThrow();
     expect(
-      BuildLandmarkModelsCutter(wasm, [], flat, { sizeMm: 100, cellMm: 0.5 }),
+      BuildLandmarkModelsCutter(wasm, [], flat, {
+        sizeMm: 100,
+        nozzleMm: 0.4,
+        cellMm: 0.5,
+      }),
     ).toBeNull();
   });
 });

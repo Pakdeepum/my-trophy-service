@@ -141,6 +141,7 @@ describe('RoadsService', () => {
       buildings.BuildBuildings({
         ...payload,
         mode: 'cityBlocks',
+        nozzleMm: 0.4,
         withRoads: true,
         landmarkModels: [],
         route: {

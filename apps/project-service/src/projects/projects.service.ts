@@ -297,6 +297,7 @@ export class ProjectsService {
         route: changed.route,
         buildings: changed.buildings,
         roads: changed.roads,
+        print: changed.print,
         colors: changed.colors,
         updatedAt: changed.updatedAt,
       });

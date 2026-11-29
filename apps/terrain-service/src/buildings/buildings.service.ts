@@ -16,6 +16,7 @@ import {
   buildingModes,
   frameShapes,
   frameSizesMm,
+  nozzleSizesMm,
   projectSettingLimits,
   type BuildBuildingsPayload,
   type BuildingLayer,
@@ -23,6 +24,7 @@ import {
   type BuildingLayerRef,
   type BuildingMode,
   type LandmarkModelRef,
+  type NozzleMm,
   type RouteFileRef,
   type StoredOsmData,
 } from '@app/contracts';
@@ -68,13 +70,14 @@ function InRange(value: unknown, min: number, max: number): value is number {
 }
 
 /**
- * A validated buildings request: the area, the mode, what the buildings
- * avoid (the route file and width; the roads toggle for landmarks) and the
- * landmark models near the area.
+ * A validated buildings request: the area, the mode, the nozzle, what the
+ * buildings avoid (the route file and width; the roads toggle for
+ * landmarks) and the landmark models near the area.
  */
 export interface BuildingsRequest {
   area: BuildingLayerArea;
   mode: BuildingMode;
+  nozzleMm: NozzleMm;
   withRoads: boolean;
   route: RouteFileRef;
   routeWidthMm: number;
@@ -156,8 +159,10 @@ export function ValidateBuildingsPayload(
 ): BuildingsRequest {
   const area = ValidateLayerArea(payload);
   const modes: readonly unknown[] = buildingModes;
+  const nozzles: readonly unknown[] = nozzleSizesMm;
   const valid =
     modes.includes(payload.mode) &&
+    nozzles.includes(payload.nozzleMm) &&
     typeof payload.withRoads === 'boolean' &&
     IsRouteFileRef(payload.route) &&
     InRange(
@@ -184,6 +189,7 @@ export function ValidateBuildingsPayload(
   return {
     area,
     mode: payload.mode,
+    nozzleMm: payload.nozzleMm,
     withRoads: payload.withRoads,
     route: { path: payload.route.path, pointCount: payload.route.pointCount },
     routeWidthMm: payload.routeWidthMm,
@@ -219,7 +225,8 @@ export class BuildingsService {
   ) {}
 
   /**
-   * Build (or reuse) the building layer of an area in the requested mode.
+   * Build (or reuse) the building layer of an area in the requested mode,
+   * sized for the requested nozzle.
    * Areas wider than `maxAreaMeters` get an empty layer without asking OSM.
    * Throws BUILDINGS_UNAVAILABLE when Overpass gives no answer and nothing is
    * cached. Both modes read the route file, which they avoid. In landmarks
@@ -230,12 +237,13 @@ export class BuildingsService {
     payload: BuildBuildingsPayload,
   ): Promise<BuildingLayerRef> {
     const request = ValidateBuildingsPayload(payload);
-    const { area, mode } = request;
+    const { area, mode, nozzleMm } = request;
 
     if (area.sizeMeters > buildingLimits.maxAreaMeters) {
       return this.EnsureLayer({
         area,
         mode,
+        nozzleMm,
         osm: null,
         skippedReason: 'areaTooLarge',
         landmarks: null,
@@ -280,6 +288,7 @@ export class BuildingsService {
       return this.EnsureLayer({
         area,
         mode,
+        nozzleMm,
         osm,
         skippedReason: null,
         landmarks: null,
@@ -308,6 +317,7 @@ export class BuildingsService {
     return this.EnsureLayer({
       area,
       mode,
+      nozzleMm,
       osm,
       skippedReason: null,
       landmarks: {
@@ -340,6 +350,7 @@ export class BuildingsService {
     const layerId = ComputeBuildingLayerId(
       layer.area,
       layer.mode,
+      layer.nozzleMm,
       layer.osm,
       layer.skippedReason,
       layer.modeKey,
@@ -379,6 +390,7 @@ export class BuildingsService {
       layerId,
       area: request.area,
       mode: request.mode,
+      nozzleMm: request.nozzleMm,
       osm: request.osm,
       skippedReason: request.skippedReason,
       landmarks: request.landmarks,
@@ -392,7 +404,7 @@ export class BuildingsService {
 
     await this.storageService.WriteFile(path, JSON.stringify(layer));
     this.logger.log(
-      `Buildings ${layerId} (${layer.meta.mode}): kept ${layer.meta.keptCount}${landmarks}, ${layer.meta.modelCount} models, small ${layer.meta.droppedSmallCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
+      `Buildings ${layerId} (${layer.meta.mode}, nozzle ${layer.meta.nozzleMm} mm): kept ${layer.meta.keptCount}${landmarks}, ${layer.meta.modelCount} models, small ${layer.meta.droppedSmallCount}, over limit ${layer.meta.droppedLimitCount} in ${Date.now() - startedAt} ms`,
     );
 
     return this.ToRef(layer, path, false);

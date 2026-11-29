@@ -138,6 +138,16 @@ export const colorLimits = [4, 7] as const;
 export type ColorLimit = (typeof colorLimits)[number];
 
 /**
+ * Nozzle sizes (mm) a project can print with, per project (default 0.4).
+ * The nozzle sets the narrowest parts that stand up from the terrain
+ * (buildings and landmark models) and the landmark model size
+ * (`nozzleProfiles`).
+ */
+export const nozzleSizesMm = [0.4, 0.2] as const;
+
+export type NozzleMm = (typeof nozzleSizesMm)[number];
+
+/**
  * A color as `#rrggbb`.
  */
 export const hexColorPattern = /^#[0-9a-f]{6}$/i;

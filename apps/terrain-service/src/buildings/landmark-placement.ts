@@ -5,10 +5,9 @@ import {
   type PlanePoint,
 } from '@app/common';
 import {
-  buildingLimits,
-  generationLimits,
   landmarkLimits,
   routeGeometry,
+  type NozzleProfile,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
 import {
@@ -31,12 +30,13 @@ export interface PlacedLandmark {
 /**
  * Input of `PlaceLandmarks`: the candidate footprints in score order (open
  * counter-clockwise rings, mm), the fixed obstacles (null when there are
- * none) and the outline.
+ * none), the outline and the nozzle's limits (`nozzleProfiles`).
  */
 export interface PlacementInput {
   rings: PlanePoint[][];
   obstacles: CrossSection | null;
   outlineMm: PlanePoint[];
+  profile: NozzleProfile;
 }
 
 /**
@@ -91,20 +91,23 @@ function SectionCentroid(section: CrossSection): PlanePoint | null {
 
 /**
  * Places landmarks one at a time and remembers them, so each later one
- * keeps `spacingMm` from the placed ones. `TryPlace` for one candidate:
+ * keeps the nozzle's `minWidthMm` (`profile`) from the placed ones.
+ * `TryPlace` for one candidate:
  * 1. Stretch it to a short side of `minWidthMm` (wider buildings stay as
  *    they are and only try steps 2 and 5).
  * 2. Try the original center.
  * 3. Nudge: rings at `nudgeRings` times the short side, `nudgeDirections`
  *    per ring, the direction away from the overlap first.
- * 4. Shrink the short side to each of `shrinkWidthsMm` (never below the
- *    building's own width) and repeat 2-3.
+ * 4. Shrink the short side to each of `shrinkWidthsMm`, then the nozzle's
+ *    `enlargeWidthMm` (never below the building's own width) and repeat
+ *    2-3.
  * 5. Cut: the full-size footprint at its center minus the forbidden region,
- *    opened by the cleanup radius of a minimum feature (0.32 mm); pieces at
- *    least `buildingLimits.minWidthMm` wide and `minAreaMm2` large are kept.
+ *    opened by the cleanup radius of the nozzle's `minWidthMm` (0.36 mm for
+ *    0.9 mm); pieces at least `minWidthMm` wide and `minAreaMm2` large are
+ *    kept.
  * 6. Otherwise it does not fit (null).
  * The forbidden region is the obstacles, the outside of the outline, and
- * every placed landmark grown by `spacingMm`. A collision is an overlap over
+ * every placed landmark grown by `minWidthMm`. A collision is an overlap over
  * `collisionAreaMm2`. Work happens in a box around each candidate, so the
  * booleans stay small. Call `Dispose` when done.
  */
@@ -112,16 +115,17 @@ export class LandmarkPlacer {
   private readonly scope = new WasmScope();
   private readonly outline: CrossSection;
   private readonly placedGrown: CrossSection[] = [];
-  private readonly openRadius = RouteCleanupRadii(generationLimits.minFeatureMm)
-    .openRadius;
+  private readonly openRadius: number;
   private readonly maxRingFactor = Math.max(...landmarkLimits.nudgeRings);
 
   constructor(
     private readonly wasm: ManifoldToplevel,
     private readonly obstacles: CrossSection | null,
     outlineMm: PlanePoint[],
+    private readonly profile: NozzleProfile,
   ) {
     this.outline = this.scope.Track(wasm.CrossSection.ofPolygons([outlineMm]));
+    this.openRadius = RouteCleanupRadii(profile.minWidthMm).openRadius;
   }
 
   /**
@@ -172,9 +176,10 @@ export class LandmarkPlacer {
         ? [full.widthMm]
         : [
             full.widthMm,
-            ...landmarkLimits.shrinkWidthsMm.filter(
-              (width) => width < full.widthMm && width >= ownWidth,
-            ),
+            ...[
+              ...landmarkLimits.shrinkWidthsMm,
+              this.profile.enlargeWidthMm,
+            ].filter((width) => width < full.widthMm && width >= ownWidth),
           ];
 
       for (const width of widths) {
@@ -239,7 +244,7 @@ export class LandmarkPlacer {
     const reach =
       Math.max(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1]) +
       this.maxRingFactor * Math.max(widthMm, landmarkLimits.minWidthMm) +
-      landmarkLimits.spacingMm;
+      this.profile.minWidthMm;
     const square = scope.Track(
       wasm.CrossSection.square(
         [
@@ -328,7 +333,7 @@ export class LandmarkPlacer {
 
   /**
    * The footprint minus the forbidden region, opened, with only the pieces
-   * that print (`buildingLimits` width and area). Null when none is left.
+   * that print (the nozzle's width and area). Null when none is left.
    */
   private Cut(
     section: CrossSection,
@@ -346,8 +351,8 @@ export class LandmarkPlacer {
 
       if (
         outers.length === 1 &&
-        piece.area() >= buildingLimits.minAreaMm2 &&
-        MinWidthAxis(outers[0]).width >= buildingLimits.minWidthMm
+        piece.area() >= this.profile.minAreaMm2 &&
+        MinWidthAxis(outers[0]).width >= this.profile.minWidthMm
       ) {
         pieces.push([
           outers[0],
@@ -366,7 +371,8 @@ export class LandmarkPlacer {
   }
 
   /**
-   * Keep a placed landmark, grown by `spacingMm`, for the later ones.
+   * Keep a placed landmark, grown by the nozzle's `minWidthMm`, for the
+   * later ones.
    */
   private Remember(pieces: PlanePoint[][][]): void {
     const { scope, wasm } = this;
@@ -377,7 +383,7 @@ export class LandmarkPlacer {
     this.placedGrown.push(
       scope.Track(
         section.offset(
-          landmarkLimits.spacingMm,
+          this.profile.minWidthMm,
           'Round',
           2,
           routeGeometry.circleSegments,
@@ -396,7 +402,12 @@ export function PlaceLandmarks(
   wasm: ManifoldToplevel,
   input: PlacementInput,
 ): PlacementResult {
-  const placer = new LandmarkPlacer(wasm, input.obstacles, input.outlineMm);
+  const placer = new LandmarkPlacer(
+    wasm,
+    input.obstacles,
+    input.outlineMm,
+    input.profile,
+  );
   const placed: PlacedLandmark[] = [];
   let droppedCount = 0;
 

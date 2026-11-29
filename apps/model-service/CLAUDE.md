@@ -11,12 +11,21 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 - `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
 
+## Implemented (nozzle profiles)
+
+- `ReadBuildingLayer` reads layer version 5 only; `meta.nozzleMm` must be a known nozzle. It returns `{ features, nozzleMm }`, and the generator builds the solids with that profile (`nozzleProfiles`). Without a building layer nothing uses it.
+- `BuildBuildingsCutter` option `profile`: terrace tile pieces smaller than its `minWidthMm` / `minAreaMm2` join a neighbor; next to the obstacles the opening is `RouteCleanupRadii(minWidthMm)` (0.36 / 0.2 mm) inside a band of `minWidthMm`.
+- `BuildLandmarkModelsCutter` option `nozzleMm`: `PrepareLandmarkSolid` sizes the model (12 / 15 / 18 or 10.4 / 13 / 15.6 mm) and grows thin parts to 0.9 or 0.5 mm.
+- `InspectLandmarkModel` cleans at the largest frame size with the nozzle that prints the model largest (0.4 mm: 18 mm), the strictest floating test.
+- Inlays (color caps, water, roads, rivers), level strips and the route keep `minFeatureMm` (0.8 mm) with every nozzle.
+- Measured on Bangkok 9.6 km at 200 mm (in-process): 0.4 mm 1,397,508 triangles (body + buildings 832k, 913 building features), 66–70 s, peak RSS 2.3 GB; 0.2 mm 1,454,488 (888k, 1672 features). At 150 mm through the API: 681,200 (30 s) and 737,686 (35 s). `check:3mf`: every part NoError; the known body × roads overlap (0.0035 mm³) is unchanged.
+
 ## Implemented (pipeline 20: landmark shells, wider smoothing in flat areas, triangle limits)
 
 - **Landmark shells** (`libs/common/src/geometry/landmark-solid.ts`): `NormalizeShells` splits the model into shells (`DecomposeSolid`), turns a shell with negative volume outward (triangle order reversed) and unions all shells as separate operands. A single outward shell is copied. `CleanLandmarkModel(wasm, raw, sizeMm)` then leaves out the pieces whose lowest point is above the bottom slice (half of `layerMm` at the model's scale for that size) and specks under 1e-6 of the volume, and returns `floatingCount` and the cleaned box size. `PrepareLandmarkSolid` runs it first, so the scale comes from the cleaned model.
   - Seen on the user's uploads: Golden Mountain had an inward terrace (volume −29.8), so its chedi floated 0.24 mm over the hill; the Grand Palace's side spires were separate overlapping shells and were cut to 0.01 mm stubs. Both are one piece now.
 - `InspectLandmarkModel` cleans at the largest frame size (the strictest floating test) and rejects `floatingParts`; `sizeUnits` is the cleaned box.
-- `landmarkModelLimits`: base 12 / 15 / 18 mm, `thickenMm` 0.5 (thin parts end 0.5–0.75 mm). The Grand Palace grows 27 % in volume instead of 50 %.
+- `landmarkModelLimits`: base 12 / 15 / 18 mm, `thickenMm` 0.5 (thin parts end 0.5–0.75 mm). The Grand Palace grows 27 % in volume instead of 50 %. (Both moved to `nozzleProfiles` later, see above.)
 - **Smoothing** (`mesh/terrain-smooth.ts`): `SmoothHeightsForExaggeration(grid, ExaggerationOf)` smooths at 60 m, asks the generator for the exaggeration of those heights (outline height range + `ComputeVerticalScale`), and when `SmoothingFootprintMeters` (60 m × exaggeration / 4, at most 150 m) is wider, smooths the original heights again with it, once. `SmoothHeights` and `SmoothingSigmaMeters` take the footprint.
 - **Triangles:** over `generationLimits.warnTriangles` (1.5M) the model is made with `stats.manyTriangles: true` (false otherwise); over `maxTriangles` (2M) the generator and `BuildTerrainSolid` throw `TOO_MANY_TRIANGLES` with `details { triangleCount, limit }`.
 - Measured on "AMAZING THAILAND MARATHON BANGKOK 2026 - 21K" (hexagon 200 mm, 9.6 km, city blocks, roads with minor roads, 2 landmark models) before these changes: 51 s, 54 s CPU, peak RSS 2.6 GB, 1,631,550 triangles (body + buildings 947k, roads 491k, water 179k, route 15k); assemble 19 s, holesAndChecks 6.4 s, waterRoadCaps 6.2 s, levelStrips 5.8 s, buildings 4.7 s, toMesh 3.7 s, write 3.0 s. 3MF 19.8 MB, ZIP 35.8 MB, model folder 134 MB.

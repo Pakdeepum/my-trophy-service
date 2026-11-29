@@ -21,6 +21,7 @@ import {
   filamentMaterials,
   frameShapes,
   frameSizesMm,
+  nozzleSizesMm,
   projectSettingLimits,
   type BuildingMode,
   type ColorLimit,
@@ -28,6 +29,7 @@ import {
   type FilamentMaterial,
   type FrameShape,
   type FrameSizeMm,
+  type NozzleMm,
 } from '@app/contracts';
 
 const filamentIdMessage = '$property must be a filament id';
@@ -103,6 +105,15 @@ export class UpdateRoadsDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+}
+
+/**
+ * Printer changes: the nozzle size (0.4 or 0.2 mm).
+ */
+export class UpdatePrintDto {
+  @IsOptional()
+  @IsIn(nozzleSizesMm)
+  nozzleMm?: NozzleMm;
 }
 
 /**
@@ -220,6 +231,12 @@ export class UpdateProjectDto {
   @ValidateNested()
   @Type(() => UpdateRoadsDto)
   roads?: UpdateRoadsDto;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdatePrintDto)
+  print?: UpdatePrintDto;
 
   @IsOptional()
   @IsObject()

@@ -67,6 +67,8 @@ describe('ValidateProjectChanges', () => {
     { buildings: { mode: 'cityBlocks' } },
     { buildings: { enabled: true, mode: 'landmarks' as const } },
     { roads: { enabled: true } },
+    { print: { nozzleMm: 0.2 } },
+    { print: { nozzleMm: 0.4 } },
     { colors: { filaments: { roads: 'bambu-pla-basic-black' } } },
     { colors: { material: 'petg' } },
     { colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } } },
@@ -101,6 +103,10 @@ describe('ValidateProjectChanges', () => {
     { roads: {} },
     { roads: { enabled: 1 } },
     { roads: { enabled: true, classes: ['motorway'] } },
+    { print: {} },
+    { print: { nozzleMm: 0.6 } },
+    { print: { nozzleMm: '0.4' } },
+    { print: { nozzleMm: 0.4, layerMm: 0.2 } },
     { colors: {} },
     { colors: { filaments: {} } },
     { colors: { buildingColor: '#ffffff' } },
@@ -181,6 +187,20 @@ describe('buildings', () => {
     const changed = Apply(Project(), { buildings: { mode: 'cityBlocks' } });
 
     expect(changed.buildings).toEqual({ enabled: false, mode: 'cityBlocks' });
+  });
+});
+
+describe('print', () => {
+  it('starts new projects with the 0.4 mm nozzle', () => {
+    expect(Project().print).toEqual({ nozzleMm: 0.4 });
+  });
+
+  it('merges the nozzle and does not refit the area', () => {
+    const project = Project();
+    const changed = Apply(project, { print: { nozzleMm: 0.2 } });
+
+    expect(changed.print).toEqual({ nozzleMm: 0.2 });
+    expect(changed.area).toBe(project.area);
   });
 });
 
@@ -342,12 +362,17 @@ describe('WithProjectDefaults', () => {
    * A stored row with the given colors and no buildings or roads toggle.
    */
   function OldRow(colors: Record<string, unknown>): ProjectRecord {
-    const { buildings: _buildings, roads: _roads, ...row } = Project();
+    const {
+      buildings: _buildings,
+      roads: _roads,
+      print: _print,
+      ...row
+    } = Project();
 
     return { ...row, colors } as never;
   }
 
-  it('reads rows with hex colors as the PLA defaults, buildings on, roads off, limit 4', () => {
+  it('reads rows with hex colors as the PLA defaults, buildings on, roads off, 0.4 mm nozzle, limit 4', () => {
     const project = WithProjectDefaults(
       OldRow({
         baseColor: '#3a3a3a',
@@ -359,6 +384,7 @@ describe('WithProjectDefaults', () => {
 
     expect(project.buildings).toEqual({ enabled: true, mode: 'cityBlocks' });
     expect(project.roads).toEqual({ enabled: false });
+    expect(project.print).toEqual({ nozzleMm: 0.4 });
     expect(project.colors).toEqual({
       material: 'pla',
       filaments: DefaultSlotFilaments('pla'),
@@ -387,6 +413,18 @@ describe('WithProjectDefaults', () => {
     );
     expect(project.colors.filaments.water).toBe(defaults.water);
     expect(project.colors.filaments.route).toBe(defaults.route);
+  });
+
+  it('keeps a stored nozzle and resets an unknown one', () => {
+    const fine = { ...Project(), print: { nozzleMm: 0.2 } };
+    const unknown = { ...Project(), print: { nozzleMm: 0.6 } };
+
+    expect(WithProjectDefaults(fine as never, catalog).print).toEqual({
+      nozzleMm: 0.2,
+    });
+    expect(WithProjectDefaults(unknown as never, catalog).print).toEqual({
+      nozzleMm: 0.4,
+    });
   });
 
   it('drops the stored route height of old rows', () => {

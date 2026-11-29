@@ -27,6 +27,8 @@ describe('UpdateProjectDto', () => {
     { buildings: { enabled: true } },
     { buildings: { mode: 'landmarks' } },
     { buildings: { enabled: true, mode: 'cityBlocks' } },
+    { print: { nozzleMm: 0.2 } },
+    { print: { nozzleMm: 0.4 } },
     { colors: { material: 'petg' } },
     { colors: { filaments: { buildings: 'bambu-pla-basic-light-gray' } } },
     {
@@ -56,6 +58,8 @@ describe('UpdateProjectDto', () => {
     [{ buildings: { enabled: 'yes' } }, 'buildings.enabled'],
     [{ buildings: { mode: 'blocks' } }, 'buildings.mode'],
     [{ buildings: true }, 'buildings'],
+    [{ print: { nozzleMm: 0.6 } }, 'print.nozzleMm'],
+    [{ print: { nozzleMm: '0.4' } }, 'print.nozzleMm'],
     [{ colors: { material: 'abs' } }, 'colors.material'],
     [{ colors: { filaments: { water: 'Bad Id' } } }, 'water'],
     [{ colors: { filaments: { route: 'a'.repeat(65) } } }, 'route'],

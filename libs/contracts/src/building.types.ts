@@ -2,6 +2,7 @@ import type {
   BuildingMode,
   FrameShape,
   FrameSizeMm,
+  NozzleMm,
   RoadClass,
   WaterAreaType,
   WaterwayClass,
@@ -92,6 +93,8 @@ export interface BuildingLayerArea {
 /**
  * Facts about a building layer.
  * - `mode`: the building mode it was built for.
+ * - `nozzleMm`: the nozzle it was built for (its `nozzleProfiles` limits;
+ *   model-service builds the solids with the same limits).
  * - `keptCount`: features in the layer.
  * - `droppedSmallCount`: city-block pieces below the floor (landmarks
  *   enlarge small buildings instead).
@@ -107,9 +110,10 @@ export interface BuildingLayerArea {
  * - `modelCount`: landmark models placed (both modes).
  */
 export interface BuildingLayerMeta {
-  version: 4;
+  version: 5;
   layerId: string;
   mode: BuildingMode;
+  nozzleMm: NozzleMm;
   fetchedAt: string | null;
   area: BuildingLayerArea;
   keptCount: number;
@@ -139,14 +143,15 @@ export interface BuildingLayer {
 
 /**
  * TCP payload of `terrainPatterns.buildBuildings`: the area, the building
- * mode, and what the buildings must avoid: the route (its file and printed
- * width) in both modes, and the roads while `withRoads` (landmarks only;
- * city blocks are always split by the roads). `landmarkModels` are the
- * uploaded models near the area (those inside the outline print in place of
- * their building).
+ * mode, the nozzle (its standing-part limits), and what the buildings must
+ * avoid: the route (its file and printed width) in both modes, and the roads
+ * while `withRoads` (landmarks only; city blocks are always split by the
+ * roads). `landmarkModels` are the uploaded models near the area (those
+ * inside the outline print in place of their building).
  */
 export interface BuildBuildingsPayload extends BuildingLayerArea {
   mode: BuildingMode;
+  nozzleMm: NozzleMm;
   withRoads: boolean;
   route: RouteFileRef;
   routeWidthMm: number;

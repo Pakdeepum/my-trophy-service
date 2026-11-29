@@ -14,6 +14,7 @@ import {
   cityBlockLimits,
   landmarkLimits,
   landmarkModelLimits,
+  nozzleProfiles,
   type BuildingFeature,
   type BuildingLayer,
   type BuildingLayerArea,
@@ -22,6 +23,8 @@ import {
   type LandmarkFameSource,
   type LandmarkModelRef,
   type LonLat,
+  type NozzleMm,
+  type NozzleProfile,
   type StoredOsmData,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
@@ -65,8 +68,11 @@ import { BuildBuildingObstacles } from './obstacles.js';
  *    route, roads and water).
  * 4: landmark models (`model` features, `modelCount`), placed first; the
  *    buildings they replace are left out and the others give way.
+ * 5: per-project nozzle (`nozzleMm` in the meta): the minimum building size,
+ *    the block merge distance, the landmark spacing and the landmark model
+ *    size and thin parts follow `nozzleProfiles`.
  */
-export const buildingLayerVersion = 4;
+export const buildingLayerVersion = 5;
 
 /**
  * Attribution stored in every layer (ODbL requires it wherever the data is shown).
@@ -104,16 +110,18 @@ export interface CityBlockContext {
 }
 
 /**
- * Input of `BuildBuildingLayer`: the area, the mode, and the OSM data or why
- * there is none. With OSM data, `landmarks` is required in landmarks mode
- * and `cityBlocks` in city blocks mode. `landmarkModels` are the models
- * inside the outline with their STL bytes (`osm` already lacks the
- * buildings they replace, `WithoutReplacedBuildings`).
+ * Input of `BuildBuildingLayer`: the area, the mode, the nozzle (its
+ * `nozzleProfiles` limits), and the OSM data or why there is none. With OSM
+ * data, `landmarks` is required in landmarks mode and `cityBlocks` in city
+ * blocks mode. `landmarkModels` are the models inside the outline with their
+ * STL bytes (`osm` already lacks the buildings they replace,
+ * `WithoutReplacedBuildings`).
  */
 export interface BuildingLayerInput {
   layerId: string;
   area: BuildingLayerArea;
   mode: BuildingMode;
+  nozzleMm: NozzleMm;
   osm: StoredOsmData | null;
   skippedReason: BuildingSkipReason | null;
   landmarks: LandmarkContext | null;
@@ -152,15 +160,16 @@ interface FootprintSize {
 }
 
 /**
- * Deterministic layer id from the area, the mode, the OSM fetch and the
- * limits, plus the inputs of the mode (`modeKey`: the landmark inputs, or
- * the route of the city blocks; null when skipped) and the landmark models
- * inside the outline (their print fields, in the order they are placed).
- * The same inputs reuse the stored layer file.
+ * Deterministic layer id from the area, the mode, the nozzle, the OSM fetch
+ * and the limits (the nozzle's too), plus the inputs of the mode (`modeKey`:
+ * the landmark inputs, or the route of the city blocks; null when skipped)
+ * and the landmark models inside the outline (their print fields, in the
+ * order they are placed). The same inputs reuse the stored layer file.
  */
 export function ComputeBuildingLayerId(
   area: BuildingLayerArea,
   mode: BuildingMode,
+  nozzleMm: NozzleMm,
   osm: Pick<StoredOsmData, 'queryId' | 'fetchedAt'> | null,
   skippedReason: BuildingSkipReason | null,
   modeKey: LandmarkLayerKey | CityBlockLayerKey | null,
@@ -178,6 +187,8 @@ export function ComputeBuildingLayerId(
     area.shape,
     area.sizeMm,
     buildingLimits,
+    nozzleMm,
+    nozzleProfiles[nozzleMm],
     mode === 'landmarks'
       ? [landmarkLimits, modeKey]
       : [cityBlockLimits, modeKey],
@@ -220,12 +231,11 @@ function MeasureRing(ring: PlanePoint[], mmPerMeter: number): FootprintSize {
 }
 
 /**
- * True when a footprint (or hole) is big enough to print.
+ * True when a footprint (or hole) is big enough to print with the nozzle.
  */
-function IsPrintable(size: FootprintSize): boolean {
+function IsPrintable(size: FootprintSize, profile: NozzleProfile): boolean {
   return (
-    size.areaMm2 >= buildingLimits.minAreaMm2 &&
-    size.widthMm >= buildingLimits.minWidthMm
+    size.areaMm2 >= profile.minAreaMm2 && size.widthMm >= profile.minWidthMm
   );
 }
 
@@ -392,17 +402,18 @@ function WithModelObstacle(
  * Landmark features of an area. The candidates are tried by score
  * (`LandmarkScore`), at most `maxCandidates` of them, until `maxLandmarks`
  * are placed (`LandmarkPlacer`) clear of the route, roads (while on), water
- * (`BuildBuildingObstacles`) and the landmark models (`modelObstacle`).
- * When a building that holds a fame place cannot be placed, the next
- * building of that place gets the fame (`PassFame`) and joins the line at
- * its new score. A cut landmark gives one feature per piece. Returns the
- * features and the counts for the meta.
+ * (`BuildBuildingObstacles`) and the landmark models (`modelObstacle`),
+ * with the nozzle's limits (`profile`). When a building that holds a fame
+ * place cannot be placed, the next building of that place gets the fame
+ * (`PassFame`) and joins the line at its new score. A cut landmark gives one
+ * feature per piece. Returns the features and the counts for the meta.
  */
 function BuildLandmarkFeatures(
   area: BuildingLayerArea,
   osm: StoredOsmData,
   context: LandmarkContext,
   modelObstacle: CrossSection | null,
+  profile: NozzleProfile,
 ): { features: BuildingFeature[]; landmarkCount: number; droppedCount: number } {
   const origin: LonLat = [area.centerLon, area.centerLat];
   const mmPerMeter = area.sizeMm / area.sizeMeters;
@@ -440,7 +451,12 @@ function BuildLandmarkFeatures(
     }),
     modelObstacle,
   );
-  const placer = new LandmarkPlacer(context.wasm, obstacles, outlineMm);
+  const placer = new LandmarkPlacer(
+    context.wasm,
+    obstacles,
+    outlineMm,
+    profile,
+  );
   const tried = new Set<LandmarkCandidate>();
   const placed: Array<{ candidate: LandmarkCandidate; pieces: PlanePoint[][][] }> =
     [];
@@ -511,12 +527,13 @@ function BuildLandmarkFeatures(
 /**
  * City block members of an area, in mm at print scale: every building with
  * a part inside the outline (rings simplified at `simplifyMm`, clipped),
- * small ones too (they can join a block). Holes too small to print are
- * filled.
+ * small ones too (they can join a block). Holes too small to print with the
+ * nozzle (`profile`) are filled.
  */
 export function PrepareCityBlockMembers(
   area: BuildingLayerArea,
   osm: StoredOsmData,
+  profile: NozzleProfile,
 ): CityBlockMember[] {
   const origin: LonLat = [area.centerLon, area.centerLat];
   const mmPerMeter = area.sizeMm / area.sizeMeters;
@@ -544,7 +561,7 @@ export function PrepareCityBlockMembers(
 
       const holeSize = MeasureRing(hole, mmPerMeter);
 
-      if (IsPrintable(holeSize)) {
+      if (IsPrintable(holeSize, profile)) {
         rings.push(LocalToMm(OrientRing(hole, false), mmPerMeter));
         areaMm2 -= holeSize.areaMm2;
       }
@@ -560,15 +577,16 @@ export function PrepareCityBlockMembers(
  * City block features of an area (`BuildCityBlocks`): the members merged
  * into blocks clear of the route (+ `routeClearanceMm`), the roads (always,
  * so blocks split along the streets), the water and the landmark models
- * (`modelObstacle`), with towers on them. Largest first, up to
- * `maxBuildings` features and `maxTotalVertices`. Returns the features and
- * the counts for the meta.
+ * (`modelObstacle`), with towers on them, sized for the nozzle (`profile`).
+ * Largest first, up to `maxBuildings` features and `maxTotalVertices`.
+ * Returns the features and the counts for the meta.
  */
 function BuildCityBlockFeatures(
   area: BuildingLayerArea,
   osm: StoredOsmData,
   context: CityBlockContext,
   modelObstacle: CrossSection | null,
+  profile: NozzleProfile,
 ): {
   features: BuildingFeature[];
   blockCount: number;
@@ -595,9 +613,10 @@ function BuildCityBlockFeatures(
 
   try {
     const result = BuildCityBlocks(context.wasm, {
-      members: PrepareCityBlockMembers(area, osm),
+      members: PrepareCityBlockMembers(area, osm, profile),
       obstacles,
       outlineMm,
+      profile,
     });
 
     // Largest first; the id and the kind break ties so the order is stable
@@ -721,6 +740,7 @@ function LayerMeta(
     version: buildingLayerVersion,
     layerId: input.layerId,
     mode: input.mode,
+    nozzleMm: input.nozzleMm,
     fetchedAt: osm?.fetchedAt ?? null,
     area: {
       centerLat: area.centerLat,
@@ -758,6 +778,7 @@ function LayerMeta(
  */
 export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
   const { area, osm } = input;
+  const profile = nozzleProfiles[input.nozzleMm];
   const context = input.mode === 'landmarks' ? input.landmarks : input.cityBlocks;
   const placement =
     osm && context && input.landmarkModels.length > 0
@@ -766,6 +787,7 @@ export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
           outlineMm: BuildFrameOutlineMm(area.shape, area.sizeMm),
           routeMm: context.routeMm,
           routeWidthMm: context.routeWidthMm,
+          nozzleMm: input.nozzleMm,
         })
       : { placed: [], failedCount: 0, obstacle: null };
   const modelFeatures = BuildModelFeatures(area, placement.placed);
@@ -774,7 +796,13 @@ export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
     if (input.mode === 'landmarks') {
       const result =
         osm && input.landmarks
-          ? BuildLandmarkFeatures(area, osm, input.landmarks, placement.obstacle)
+          ? BuildLandmarkFeatures(
+              area,
+              osm,
+              input.landmarks,
+              placement.obstacle,
+              profile,
+            )
           : { features: [], landmarkCount: 0, droppedCount: 0 };
       const features = [...modelFeatures, ...result.features];
 
@@ -795,7 +823,13 @@ export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
 
     const result =
       osm && input.cityBlocks
-        ? BuildCityBlockFeatures(area, osm, input.cityBlocks, placement.obstacle)
+        ? BuildCityBlockFeatures(
+            area,
+            osm,
+            input.cityBlocks,
+            placement.obstacle,
+            profile,
+          )
         : {
             features: [],
             blockCount: 0,

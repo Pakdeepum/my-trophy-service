@@ -6,6 +6,7 @@ import {
   type ProjectBuildingSettings,
   type ProjectColors,
   type ProjectFrame,
+  type ProjectPrintSettings,
   type ProjectRoadSettings,
   type ProjectRouteSettings,
   type ProjectTerrainSettings,
@@ -40,6 +41,9 @@ import { PrintSlots } from './print-colors.js';
  *     layer v4.
  * 20: landmark model shells joined and floating pieces left out, thin parts
  *     grown to 0.5 mm, base 12 / 15 / 18 mm.
+ * The nozzle (per project, since building layer v5) is in the hash while
+ * buildings are on, so it needed no bump: models without buildings keep
+ * their hash.
  */
 export const modelPipelineVersion = 20;
 
@@ -78,7 +82,9 @@ export function PlanGridResolution(input: {
  * name are written into the 3MF), so a catalog edit marks models outdated.
  * The base filament and the color limit do not (they do not change the
  * print). The building and road filaments count only while those are on,
- * and the building mode only while buildings are on.
+ * and the building mode and the nozzle only while buildings are on (the
+ * nozzle changes only the buildings and landmark models; its key is left
+ * out otherwise, so those hashes did not change when it was added).
  * The landmark models near the area count while buildings are on (their
  * print fields, so a rename does not count).
  * The OSM data itself is not part of the hash.
@@ -90,12 +96,22 @@ export function ComputeModelConfigHash(project: {
   route: ProjectRouteSettings;
   buildings: ProjectBuildingSettings;
   roads: ProjectRoadSettings;
+  print: ProjectPrintSettings;
   colors: ProjectColors;
   palette: SlotPalette;
   landmarkModels?: readonly LandmarkModelRef[];
 }): string {
-  const { area, frame, terrain, route, buildings, roads, colors, palette } =
-    project;
+  const {
+    area,
+    frame,
+    terrain,
+    route,
+    buildings,
+    roads,
+    print,
+    colors,
+    palette,
+  } = project;
   const landmarkModels = buildings.enabled
     ? (project.landmarkModels ?? [])
         .map((ref) => [
@@ -133,6 +149,7 @@ export function ComputeModelConfigHash(project: {
       FilamentLabel(palette[slot]),
     ]),
     landmarkModels,
+    ...(buildings.enabled ? { nozzleMm: print.nozzleMm } : {}),
   });
 
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16);

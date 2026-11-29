@@ -5,11 +5,13 @@ import {
   colorSlots,
   filamentMaterials,
   generationLimits,
+  nozzleSizesMm,
   type Bbox,
   type BuildingMode,
   type ColorLimit,
   type Filament,
   type FilamentMaterial,
+  type NozzleMm,
   type ProjectColors,
   type ProjectRecord,
   type SlotFilaments,
@@ -53,6 +55,9 @@ const legacyBuildingMode: BuildingMode = 'cityBlocks';
 
 // Roads start off, also on rows stored before the toggle existed
 const defaultRoadsEnabled = false;
+
+// The common nozzle, also on rows stored before the setting existed
+const defaultNozzleMm: NozzleMm = 0.4;
 
 /**
  * Default filaments per material. A new project prints 3 filaments (land,
@@ -101,8 +106,8 @@ export function DefaultSlotFilaments(material: FilamentMaterial): SlotFilaments 
 
 /**
  * Build a new project with default settings. The area auto-fits the route
- * bbox plus padding. Buildings (landmarks mode) and roads start off; colors
- * are the PLA defaults.
+ * bbox plus padding. Buildings (landmarks mode) and roads start off; the
+ * nozzle is 0.4 mm; colors are the PLA defaults.
  */
 export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
   return {
@@ -125,6 +130,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
     route: { widthMm: defaultRouteWidthMm },
     buildings: { enabled: defaultBuildingsEnabled, mode: defaultBuildingMode },
     roads: { enabled: defaultRoadsEnabled },
+    print: { nozzleMm: defaultNozzleMm },
     colors: {
       material: defaultMaterial,
       filaments: DefaultSlotFilaments(defaultMaterial),
@@ -138,7 +144,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
 /**
  * Fill settings added after a project was stored, so old rows read like new
  * ones: the buildings toggle (on for old rows), the building mode (city
- * blocks for old rows), the roads toggle (off), the
+ * blocks for old rows), the roads toggle (off), the nozzle (0.4 mm), the
  * material (PLA), the color limit (4), and a catalog filament per slot. A slot whose stored id is not
  * in the catalog with the project's material gets that slot's default; rows
  * with hex colors from before the catalog therefore read as the defaults.
@@ -151,10 +157,11 @@ export function WithProjectDefaults(
 ): ProjectRecord {
   const stored = project as Omit<
     ProjectRecord,
-    'buildings' | 'roads' | 'colors'
+    'buildings' | 'roads' | 'print' | 'colors'
   > & {
     buildings?: { enabled?: unknown; mode?: unknown };
     roads?: { enabled?: unknown };
+    print?: { nozzleMm?: unknown };
     colors?: {
       material?: unknown;
       filaments?: Record<string, unknown>;
@@ -208,6 +215,13 @@ export function WithProjectDefaults(
         typeof stored.roads?.enabled === 'boolean'
           ? stored.roads.enabled
           : defaultRoadsEnabled,
+    },
+    print: {
+      nozzleMm: (nozzleSizesMm as readonly unknown[]).includes(
+        stored.print?.nozzleMm,
+      )
+        ? (stored.print?.nozzleMm as NozzleMm)
+        : defaultNozzleMm,
     },
     colors,
   };

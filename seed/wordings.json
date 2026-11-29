@@ -121,6 +121,19 @@
     "th": "บล็อกเมือง: รวมตึกที่อยู่ใกล้กันเป็นบล็อก แยกตามถนน",
     "en": "City blocks: nearby buildings merged into blocks, split by the streets"
   },
+  "buildings.nozzle": { "th": "หัวฉีด", "en": "Nozzle" },
+  "buildings.nozzle.04": {
+    "th": "0.4 mm: ตึกและโมเดลบางสุด 0.9 mm แข็งแรง",
+    "en": "0.4 mm: buildings and models at least 0.9 mm wide, sturdy"
+  },
+  "buildings.nozzle.02": {
+    "th": "0.2 mm: ตึกและโมเดลบางสุด 0.5 mm ละเอียดกว่า โมเดลเล็กลง",
+    "en": "0.2 mm: buildings and models at least 0.5 mm wide, finer detail, smaller models"
+  },
+  "buildings.nozzleHint": {
+    "th": "มีผลกับตึกและโมเดลแลนด์มาร์กเท่านั้น สี ถนน น้ำ และเส้นทางเหมือนเดิมทุกหัว",
+    "en": "Changes only the buildings and landmark models. Colors, roads, water and the route stay the same for every nozzle."
+  },
   "buildings.landmarkCount": { "th": "แลนด์มาร์ก", "en": "Landmarks" },
   "buildings.blockCount": { "th": "บล็อก", "en": "Blocks" },
   "buildings.modelCount": { "th": "โมเดลแลนด์มาร์ก", "en": "Landmark models" },

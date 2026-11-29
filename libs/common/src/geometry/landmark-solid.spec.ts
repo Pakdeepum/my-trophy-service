@@ -59,10 +59,21 @@ function ToStl(manifold: Manifold): Uint8Array {
 }
 
 describe('LandmarkModelScale', () => {
-  it('fits the longest base side, unless the height is too tall', () => {
-    expect(LandmarkModelScale([60, 40, 45], 100)).toBeCloseTo(12 / 60, 9);
-    expect(LandmarkModelScale([60, 40, 45], 200)).toBeCloseTo(18 / 60, 9);
-    expect(LandmarkModelScale([10, 10, 100], 100)).toBeCloseTo(20 / 100, 9);
+  it('fits the base side of the nozzle, unless the height is too tall', () => {
+    expect(LandmarkModelScale([60, 40, 45], 100, 0.4)).toBeCloseTo(12 / 60, 9);
+    expect(LandmarkModelScale([60, 40, 45], 200, 0.4)).toBeCloseTo(18 / 60, 9);
+    expect(LandmarkModelScale([60, 40, 45], 100, 0.2)).toBeCloseTo(
+      10.4 / 60,
+      9,
+    );
+    expect(LandmarkModelScale([60, 40, 45], 200, 0.2)).toBeCloseTo(
+      15.6 / 60,
+      9,
+    );
+    expect(LandmarkModelScale([10, 10, 100], 100, 0.4)).toBeCloseTo(
+      20 / 100,
+      9,
+    );
   });
 });
 
@@ -89,7 +100,7 @@ describe('CleanLandmarkModel', () => {
         ]),
       ),
     );
-    const clean = CleanLandmarkModel(wasm, raw, 200);
+    const clean = CleanLandmarkModel(wasm, raw, 200, 0.4);
     const pieces = DecomposeSolid(wasm, clean.solid);
 
     expect(clean.floatingCount).toBe(0);
@@ -107,9 +118,10 @@ describe('CleanLandmarkModel', () => {
     const cloud = wasm.Manifold.cube([2, 2, 2]).translate(4, 4, 15);
     const bytes = ShellsToStl([{ manifold: hill }, { manifold: cloud }]);
     const raw = StlToManifold(wasm, ParseStl(bytes));
-    const clean = CleanLandmarkModel(wasm, raw, 100);
+    const clean = CleanLandmarkModel(wasm, raw, 100, 0.4);
     const prepared = PrepareLandmarkSolid(wasm, bytes, {
       sizeMm: 100,
+      nozzleMm: 0.4,
       rotationDeg: 0,
     });
 
@@ -140,6 +152,7 @@ describe('PrepareLandmarkSolid', () => {
     const box = wasm.Manifold.cube([60, 40, 30]).translate(100, 200, 5);
     const prepared = PrepareLandmarkSolid(wasm, ToStl(box), {
       sizeMm: 100,
+      nozzleMm: 0.4,
       rotationDeg: 90,
     });
     const bounds = prepared.solid.boundingBox();
@@ -160,29 +173,37 @@ describe('PrepareLandmarkSolid', () => {
     prepared.footprint.delete();
   });
 
-  it('grows a thin spire to at least the print width', () => {
-    const body = wasm.Manifold.cube([60, 60, 30], true).translate(0, 0, 15);
-    const spire = wasm.Manifold.cylinder(30, 1, 1, 16).translate(0, 0, 30);
-    const model = wasm.Manifold.union([body, spire]);
-    const prepared = PrepareLandmarkSolid(wasm, ToStl(model), {
-      sizeMm: 100,
-      rotationDeg: 0,
-    });
-    const scale = 12 / 60;
-    const spireSlice = prepared.solid.slice(45 * scale);
-    const box = spireSlice.bounds();
+  it.each([
+    // 2 units = 0.4 mm at 12 mm; it ends 0.9 to 1.35 mm wide
+    { nozzleMm: 0.4 as const, baseMm: 12, min: 0.89, max: 1.36 },
+    // 2 units = 0.35 mm at 10.4 mm; it ends 0.5 to 0.75 mm wide
+    { nozzleMm: 0.2 as const, baseMm: 10.4, min: 0.49, max: 0.76 },
+  ])(
+    'grows a thin spire to the width of the $nozzleMm mm nozzle',
+    ({ nozzleMm, baseMm, min, max }) => {
+      const body = wasm.Manifold.cube([60, 60, 30], true).translate(0, 0, 15);
+      const spire = wasm.Manifold.cylinder(30, 1, 1, 16).translate(0, 0, 30);
+      const model = wasm.Manifold.union([body, spire]);
+      const prepared = PrepareLandmarkSolid(wasm, ToStl(model), {
+        sizeMm: 100,
+        nozzleMm,
+        rotationDeg: 0,
+      });
+      const scale = baseMm / 60;
+      const spireSlice = prepared.solid.slice(45 * scale);
+      const box = spireSlice.bounds();
 
-    // The spire was 2 units = 0.4 mm wide; it ends 0.5 to 0.75 mm wide
-    expect(box.max[0] - box.min[0]).toBeGreaterThanOrEqual(0.49);
-    expect(box.max[0] - box.min[0]).toBeLessThanOrEqual(0.76);
-    expect(prepared.heightMm).toBeCloseTo(60 * scale, 6);
+      expect(box.max[0] - box.min[0]).toBeGreaterThanOrEqual(min);
+      expect(box.max[0] - box.min[0]).toBeLessThanOrEqual(max);
+      expect(prepared.heightMm).toBeCloseTo(60 * scale, 6);
 
-    for (const item of [body, spire, model, spireSlice]) {
-      item.delete();
-    }
+      for (const item of [body, spire, model, spireSlice]) {
+        item.delete();
+      }
 
-    prepared.solid.delete();
-    prepared.base.delete();
-    prepared.footprint.delete();
-  });
+      prepared.solid.delete();
+      prepared.base.delete();
+      prepared.footprint.delete();
+    },
+  );
 });

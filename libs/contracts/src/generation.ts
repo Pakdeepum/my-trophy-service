@@ -1,3 +1,5 @@
+import type { FrameSizeMm, NozzleMm } from './domain.js';
+
 /**
  * Limits for terrain grids and model generation.
  */
@@ -22,6 +24,8 @@ export const generationLimits = {
 
   // Two 0.4 mm nozzle widths: gaps narrower than this are filled, and it caps
   // the size of edge pieces the route cleanup removes. Not the route width.
+  // Inlays and the route use it with every nozzle; the parts that stand up
+  // (buildings, landmark models) use `nozzleProfiles`.
   minFeatureMm: 0.8,
 
   // Hairline gap between parts. Export rounds coordinates (3MF 4 decimals,
@@ -29,6 +33,65 @@ export const generationLimits = {
   // the gap keeps parts disjoint and is far below print resolution.
   partGapMm: 0.001,
 } as const;
+
+/**
+ * Limits of the parts that stand up from the terrain (buildings and landmark
+ * models) for one nozzle size, mm at print scale. A thin part that stands up
+ * can wobble, snap or be knocked off by the nozzle, so it must be at least
+ * two lines wide. Inlays (colors, water, roads, rivers) sit in the terrain
+ * and cannot fall over; they and the route keep their own limits with every
+ * nozzle (`generationLimits.minFeatureMm`).
+ * - `minWidthMm` / `minAreaMm2`: the narrowest and smallest building
+ *   footprint, also for the pieces of a cut landmark, terrace tile pieces
+ *   and the holes kept. Buildings closer than `minWidthMm` merge into one
+ *   city block, and landmarks stay that far apart.
+ * - `enlargeWidthMm` / `enlargeAreaMm2`: a city-block piece between the
+ *   floor (`cityBlockLimits`) and the minimum is stretched across its short
+ *   side to this width, then scaled up to this area (both a little over the
+ *   minimum, so rounding never drops it). Also the last short side a
+ *   landmark tries (`landmarkLimits.shrinkWidthsMm`).
+ * - `thickenMm`: parts of a landmark model slice narrower than this are
+ *   grown; they end `thickenMm` to 1.5 × `thickenMm` wide.
+ * - `landmarkModelBaseMm`: the longest side of a landmark model's XY box per
+ *   frame size.
+ */
+export interface NozzleProfile {
+  minWidthMm: number;
+  minAreaMm2: number;
+  enlargeWidthMm: number;
+  enlargeAreaMm2: number;
+  thickenMm: number;
+  landmarkModelBaseMm: Readonly<Record<FrameSizeMm, number>>;
+}
+
+/**
+ * Standing-part limits per nozzle size (`nozzleSizesMm`):
+ * - 0.4 mm: 0.9 mm wide, two lines of 0.45 (Bambu Studio lays 0.42 mm
+ *   lines) with a margin, for strength. Landmark models 12 / 15 / 18 mm.
+ * - 0.2 mm: 0.5 mm wide, two lines of 0.25. Landmark models 10.4 / 13 /
+ *   15.6 mm (1.3 × the old 8 / 10 / 12; the finer nozzle keeps the detail).
+ * Measured on Bangkok 9.6 km at 200 mm (city blocks): 1038 building pieces
+ * at 0.8 mm, 927 at 0.9 and 1495 at 0.5 (vertices +6 %). The Grand Palace
+ * model grows 36 % in volume at 0.9 mm and 18 mm, 12 % at 0.5 mm and 15.6 mm.
+ */
+export const nozzleProfiles: Readonly<Record<NozzleMm, NozzleProfile>> = {
+  0.4: {
+    minWidthMm: 0.9,
+    minAreaMm2: 1.3,
+    enlargeWidthMm: 0.92,
+    enlargeAreaMm2: 1.35,
+    thickenMm: 0.9,
+    landmarkModelBaseMm: { 100: 12, 150: 15, 200: 18 },
+  },
+  0.2: {
+    minWidthMm: 0.5,
+    minAreaMm2: 0.4,
+    enlargeWidthMm: 0.52,
+    enlargeAreaMm2: 0.42,
+    thickenMm: 0.5,
+    landmarkModelBaseMm: { 100: 10.4, 150: 13, 200: 15.6 },
+  },
+};
 
 /**
  * Route ribbon geometry.
@@ -70,15 +133,13 @@ export const buildingHeights = {
 } as const;
 
 /**
- * Limits of the printable building layer.
- * - `minWidthMm` / `minAreaMm2`: smaller footprints (and holes) cannot print and are dropped (holes are filled).
+ * Limits of the printable building layer. The narrowest and smallest
+ * footprint depends on the nozzle (`nozzleProfiles`).
  * - `simplifyMm`: Douglas-Peucker tolerance on footprints, mm at print scale.
  * - `maxBuildings` / `maxTotalVertices`: the largest buildings are kept up to these caps.
  * - `maxAreaMeters`: above this `sizeMeters`, buildings are skipped and the layer is empty.
  */
 export const buildingLimits = {
-  minWidthMm: 0.8,
-  minAreaMm2: 1,
   simplifyMm: 0.05,
   maxBuildings: 5000,
   maxTotalVertices: 60_000,
@@ -99,8 +160,8 @@ export const buildingLimits = {
  * - `terraceMm` / `terraceGroundRangeMm`: a city block whose ground range is
  *   over this is split into square tiles of `terraceMm`, each with its own
  *   ground, so its roof steps down a slope instead of one slab buried
- *   uphill. Tile pieces narrower than `buildingLimits.minWidthMm` or smaller
- *   than `minAreaMm2` join a neighbor tile.
+ *   uphill. Tile pieces narrower than the nozzle's `minWidthMm` or smaller
+ *   than its `minAreaMm2` (`nozzleProfiles`) join a neighbor tile.
  */
 export const buildingGeometry = {
   embedMm: 0.6,
@@ -117,12 +178,13 @@ export const buildingGeometry = {
  *   prominent buildings tried, in score order.
  * - `minWidthMm` / `maxStretch`: a footprint narrower than this is stretched
  *   across its short side to it, by at most this factor.
- * - `shrinkWidthsMm`: short sides tried when the full size does not fit
- *   (never below the building's own width).
+ * - `shrinkWidthsMm`: short sides tried when the full size does not fit,
+ *   then the nozzle's `enlargeWidthMm` (never below the building's own
+ *   width).
  * - `nudgeRings` (times the short side) and `nudgeDirections`: moves tried
  *   around the original center, ring by ring.
- * - `routeClearanceMm`: landmarks stay this far from the route footprint;
- *   `spacingMm`: and this far from each other.
+ * - `routeClearanceMm`: landmarks stay this far from the route footprint.
+ *   They stay the nozzle's `minWidthMm` apart.
  * - `collisionAreaMm2`: a smaller overlap does not count as a collision.
  * - `maxBonus`: cap of the tag bonus; `utilityFactor` scales the score of
  *   `utilityBuildings` (sheds, warehouses).
@@ -133,11 +195,10 @@ export const landmarkLimits = {
   maxCandidates: 150,
   minWidthMm: 2,
   maxStretch: 3,
-  shrinkWidthsMm: [1.6, 1.2, 0.82],
+  shrinkWidthsMm: [1.6, 1.2],
   nudgeRings: [0.25, 0.5, 0.75, 1],
   nudgeDirections: [8, 16, 16, 16],
   routeClearanceMm: 0.4,
-  spacingMm: 0.8,
   collisionAreaMm2: 0.01,
   maxBonus: 5,
   utilityFactor: 0.3,
@@ -158,41 +219,35 @@ export const landmarkLimits = {
 } as const;
 
 /**
- * City blocks mode of the building layer (mm at print scale).
- * - `mergeMm`: the footprints are closed by this radius, so buildings less
- *   than twice it apart join into one block.
+ * City blocks mode of the building layer (mm at print scale). The footprints
+ * are closed by half the nozzle's `minWidthMm`, so buildings closer than it
+ * join into one block; a piece between the floor and the nozzle's minimum is
+ * enlarged (`nozzleProfiles`).
  * - `floorWidthMm` / `floorAreaMm2`: smaller pieces are dropped. The Overpass
  *   perimeter filter keeps every building at least `floorWidthMm` wide (both
- *   modes share that download).
- * - `enlargeWidthMm` / `enlargeAreaMm2`: a piece between the floor and the
- *   printable size (`buildingLimits`) is stretched across its short side to
- *   this width, then scaled up to this area (both a little over the
- *   printable size, so rounding never drops the enlarged piece).
+ *   modes and both nozzles share that download).
  * - `routeClearanceMm`: blocks stay this far from the route footprint.
  * - `towerRatio` / `towerExtraM`: a member at least max(ratio x plinth,
  *   plinth + extra) tall stands on its block as a tower.
  */
 export const cityBlockLimits = {
-  mergeMm: 0.4,
   floorWidthMm: 0.4,
   floorAreaMm2: 0.16,
-  enlargeWidthMm: 0.82,
-  enlargeAreaMm2: 1.05,
   routeClearanceMm: 0.4,
   towerRatio: 1.5,
   towerExtraM: 6,
 } as const;
 
 /**
- * Landmark models (user-uploaded STL) on the print, mm:
- * - `baseMm`: the longest side of the model's XY box per frame size. The
- *   model scales the same on every axis, so its height follows its own
- *   proportions; a model taller than `maxHeightMm` is scaled down as a whole.
- * - `thickenMm` / `layerMm`: the model is sliced every `layerMm` (one print
- *   layer); parts of a slice narrower than `thickenMm` (a bit more than one
- *   0.4 mm nozzle line) are grown to it and added back as thin layer prisms.
- *   A piece whose lowest point is above the middle of the first layer
- *   floats and is left out.
+ * Landmark models (user-uploaded STL) on the print, mm. The size (the
+ * longest side of the model's XY box per frame size) and the thin-part width
+ * depend on the nozzle (`nozzleProfiles`).
+ * - `maxHeightMm`: the model scales the same on every axis, so its height
+ *   follows its own proportions; a taller model is scaled down as a whole.
+ * - `layerMm`: the model is sliced every `layerMm` (one print layer); parts
+ *   of a slice narrower than the nozzle's `thickenMm` are grown to it and
+ *   added back as thin layer prisms. A piece whose lowest point is above the
+ *   middle of the first layer floats and is left out.
  * - `simplifyMm`: mesh simplify tolerance at print scale.
  * - `footprintSimplifyMm` / `columnGrowMm`: the footprint in the layer is
  *   simplified by this much; the printed solid is kept inside the footprint
@@ -207,9 +262,7 @@ export const cityBlockLimits = {
  * - `maxPerLayer`: models per building layer, oldest first.
  */
 export const landmarkModelLimits = {
-  baseMm: { 100: 12, 150: 15, 200: 18 },
   maxHeightMm: 20,
-  thickenMm: 0.5,
   layerMm: 0.2,
   simplifyMm: 0.01,
   footprintSimplifyMm: 0.01,

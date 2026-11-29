@@ -281,9 +281,26 @@ describe('ProjectsService', () => {
       enabled: false,
       mode: 'cityBlocks',
     });
+    expect(projects.rows[0].print).toEqual({ nozzleMm: 0.4 });
     expect(projects.rows[0].colors.filaments).toEqual(
       DefaultSlotFilaments('pla'),
     );
+  });
+
+  it('stores a nozzle change', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const updated = await service.Update({
+      id: view.id,
+      changes: { print: { nozzleMm: 0.2 } },
+    });
+
+    expect(view.print).toEqual({ nozzleMm: 0.4 });
+    expect(updated.print).toEqual({ nozzleMm: 0.2 });
+    expect(projects.rows[0].print).toEqual({ nozzleMm: 0.2 });
   });
 
   it('starts new projects with buildings off and returns the palette and config hash', async () => {

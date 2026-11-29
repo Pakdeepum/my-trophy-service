@@ -11,12 +11,14 @@ import {
   buildingHeights,
   buildingLimits,
   landmarkModelLimits,
+  nozzleSizesMm,
   type BuildingFeature,
   type BuildingKind,
   type BuildingLayer,
   type BuildingLayerRef,
   type LandmarkModelPlacement,
   type LonLat,
+  type NozzleMm,
   type ProjectArea,
   type ProjectBuildingSettings,
   type ProjectFrame,
@@ -25,6 +27,7 @@ import {
 } from '@app/contracts';
 
 const layerIdPattern = /^[0-9a-f]{32}$/;
+const nozzles: readonly unknown[] = nozzleSizesMm;
 const areaTolerance = 1e-9;
 const buildingKinds: readonly unknown[] = [
   'landmark',
@@ -146,12 +149,21 @@ export function IsBuildingLayerRef(ref: unknown): ref is BuildingLayerRef {
 }
 
 /**
- * Read the building layer written by terrain-service. Checks the version (4),
+ * The features of a building layer and the nozzle it was built for (the
+ * solids use the same `nozzleProfiles` limits).
+ */
+export interface BuildingLayerContent {
+  features: BuildingFeature[];
+  nozzleMm: NozzleMm;
+}
+
+/**
+ * Read the building layer written by terrain-service. Checks the version (5),
  * the id, the count, that it was built for this project's area, shape, size,
  * building mode and route width (both modes avoid the route; landmarks also
- * the roads while on, so their roads toggle must match), and every feature.
- * A layer skipped for its size has no route width. Throws INVALID_PAYLOAD
- * for a bad reference and MODEL_FAILED for a bad file.
+ * the roads while on, so their roads toggle must match), a known nozzle, and
+ * every feature. A layer skipped for its size has no route width. Throws
+ * INVALID_PAYLOAD for a bad reference and MODEL_FAILED for a bad file.
  */
 export async function ReadBuildingLayer(
   storageService: StorageService,
@@ -163,7 +175,7 @@ export async function ReadBuildingLayer(
     route: ProjectRouteSettings;
     roads: ProjectRoadSettings;
   },
-): Promise<BuildingFeature[]> {
+): Promise<BuildingLayerContent> {
   if (!IsBuildingLayerRef(ref)) {
     throw CreateRpcError(
       apiErrorCodes.invalidPayload,
@@ -195,8 +207,9 @@ export async function ReadBuildingLayer(
     meta.withRoads === project.roads.enabled;
   const valid =
     layer?.type === 'FeatureCollection' &&
-    meta?.version === 4 &&
+    meta?.version === 5 &&
     meta.mode === project.buildings.mode &&
+    nozzles.includes(meta.nozzleMm) &&
     routeMatch &&
     landmarksMatch &&
     meta.layerId === ref.layerId &&
@@ -216,7 +229,7 @@ export async function ReadBuildingLayer(
     );
   }
 
-  return layer.features;
+  return { features: layer.features, nozzleMm: meta.nozzleMm };
 }
 
 /**

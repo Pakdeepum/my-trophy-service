@@ -11,6 +11,7 @@ import {
   generationLimits,
   landmarkModelLimits,
   type FrameSizeMm,
+  type NozzleMm,
 } from '@app/contracts';
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
@@ -45,11 +46,13 @@ export interface LandmarkModelsCutter {
 }
 
 /**
- * Settings of the landmark models cutter: the frame size (it sets the
- * model size) and the ground sample spacing.
+ * Settings of the landmark models cutter: the frame size and the nozzle of
+ * the building layer (they set the model size and thin parts) and the
+ * ground sample spacing.
  */
 export interface LandmarkModelsCutterOptions {
   sizeMm: FrameSizeMm;
+  nozzleMm: NozzleMm;
   cellMm: number;
 }
 
@@ -92,6 +95,7 @@ export function BuildLandmarkModelsCutter(
       try {
         prepared = PrepareLandmarkSolid(wasm, bytes, {
           sizeMm: options.sizeMm,
+          nozzleMm: options.nozzleMm,
           rotationDeg: model.rotationDeg,
         });
       } catch (error) {

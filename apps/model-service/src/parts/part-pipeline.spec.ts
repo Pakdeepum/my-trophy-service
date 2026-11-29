@@ -7,7 +7,7 @@ import {
   RouteCleanupRadii,
   WasmScope,
 } from '@app/common';
-import { frameShapes } from '@app/contracts';
+import { frameShapes, nozzleProfiles } from '@app/contracts';
 import { BuildBaseLayout } from '../base/base-layout.js';
 import { CheckMagnetRoof, CutMagnetHoles } from '../base/magnet-holes.js';
 import { BuildBuildingsCutter } from '../buildings/building-solids.js';
@@ -397,7 +397,12 @@ describe('AssembleParts', () => {
           },
         ],
         sampler,
-        { zScale: 0.2, cellMm: 1, obstacles: footprint },
+        {
+          zScale: 0.2,
+          cellMm: 1,
+          obstacles: footprint,
+          profile: nozzleProfiles[0.4],
+        },
       );
 
       if (!buildings) {
@@ -509,7 +514,7 @@ describe('AssembleParts', () => {
         },
       ],
       sampler,
-      { zScale: 1, cellMm: 1, obstacles: null },
+      { zScale: 1, cellMm: 1, obstacles: null, profile: nozzleProfiles[0.4] },
     );
 
     if (!buildings) {

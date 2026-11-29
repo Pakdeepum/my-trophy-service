@@ -32,6 +32,8 @@ import {
   landCoverGeometry,
   landmarkModelLimits,
   modelBaseRole,
+  nozzleProfiles,
+  nozzleSizesMm,
   projectSettingLimits,
   routeGeometry,
   type Filament,
@@ -248,19 +250,23 @@ export class ModelGeneratorService {
     const { shape, sizeMm } = project.frame;
     const buildingsEnabled = project.buildings.enabled;
     const roadsEnabled = project.roads.enabled;
-    const [grid, routeCoordinates, buildingFeatures, roadLayer, waterwayLayer] =
+    const [grid, routeCoordinates, buildingLayer, roadLayer, waterwayLayer] =
       await Promise.all([
         ReadHeightGrid(this.storageService, gridResult),
         ReadStoredRoute(this.storageService, payload.route),
         buildingsEnabled && payload.buildings
           ? ReadBuildingLayer(this.storageService, payload.buildings, project)
-          : Promise.resolve([]),
+          : Promise.resolve(null),
         roadsEnabled && payload.roads
           ? ReadRoadLayer(this.storageService, payload.roads, project)
           : Promise.resolve(null),
         ReadWaterwayLayer(this.storageService, payload.waterways, project),
       ]);
     const roadFeatures = roadLayer?.features ?? [];
+    const buildingFeatures = buildingLayer?.features ?? [];
+
+    // The solids use the nozzle the layer was built for (unused without one)
+    const nozzleMm = buildingLayer?.nozzleMm ?? nozzleSizesMm[0];
     const classes = await ReadClassGrid(
       this.storageService,
       gridResult,
@@ -388,7 +394,7 @@ export class ModelGeneratorService {
         wasm,
         landmarkSources,
         sampler,
-        { sizeMm, cellMm },
+        { sizeMm, nozzleMm, cellMm },
       );
 
       if (landmarkModels) {
@@ -602,6 +608,7 @@ export class ModelGeneratorService {
         zScale: scale.zScale,
         cellMm,
         obstacles,
+        profile: nozzleProfiles[nozzleMm],
       });
 
       if (obstacles) {

@@ -19,7 +19,7 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 | GET | `/api/projects/:id` | Project, including the `frameOutline` GeoJSON. |
 | GET | `/api/projects/:id/route` | Route as a GeoJSON LineString. |
 | GET | `/api/projects/:id/buildings` | Printable OSM buildings of the project area (`application/geo+json`). |
-| PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings, roads and colors. |
+| PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings, roads, print (nozzle) and colors. |
 | GET | `/api/filaments` | The filament catalog, including filaments that are no longer sold. |
 | POST | `/api/projects/:id/models` | Generate synchronously. Returns the model record. |
 | GET | `/api/projects/:id/models/progress` | Checklist of the running generation (`running: false` when none runs). |
@@ -65,7 +65,8 @@ The following endpoints exist; the rest come in later phases:
 ## Implemented (D5, building modes)
 
 - PATCH accepts `buildings.mode` (`landmarks` or `cityBlocks`, `IsIn(buildingModes)`).
-- `BuildingsGatewayService.RequestLayer` (map and generation) exports the route file first (`project.exportRoute`, written once per upload), then calls `terrain.buildBuildings` with the area, `mode`, `withRoads` (the roads toggle), `route`, `routeWidthMm` and `landmarkModels` (from the project view, D7.2). Both calls share the timeout.
+- `BuildingsGatewayService.RequestLayer` (map and generation) exports the route file first (`project.exportRoute`, written once per upload), then calls `terrain.buildBuildings` with the area, `mode`, `nozzleMm` (`project.print`), `withRoads` (the roads toggle), `route`, `routeWidthMm` and `landmarkModels` (from the project view, D7.2). Both calls share the timeout.
+- PATCH accepts `print.nozzleMm` (0.4 or 0.2, `UpdatePrintDto`, `IsIn(nozzleSizesMm)`).
 
 ## Implemented (generation checklist)
 

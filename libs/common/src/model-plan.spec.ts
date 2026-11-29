@@ -2,6 +2,7 @@ import {
   colorSlots,
   type BuildingMode,
   type Filament,
+  type NozzleMm,
   type ProjectArea,
   type ProjectColors,
   type ProjectFrame,
@@ -78,6 +79,7 @@ const project = {
   route,
   buildings: { enabled: true, mode: 'landmarks' as BuildingMode },
   roads: { enabled: false },
+  print: { nozzleMm: 0.4 as NozzleMm },
   colors: ColorsOf(palette),
   palette,
 };
@@ -89,12 +91,14 @@ function HashWith(
   slots: Partial<SlotPalette>,
   enabled = true,
   mode: BuildingMode = 'landmarks',
+  nozzleMm: NozzleMm = 0.4,
 ): string {
   const changed = { ...palette, ...slots };
 
   return ComputeModelConfigHash({
     ...project,
     buildings: { enabled, mode },
+    print: { nozzleMm },
     colors: ColorsOf(changed),
     palette: changed,
   });
@@ -190,6 +194,11 @@ describe('ComputeModelConfigHash', () => {
   it('changes with the building mode only while buildings are on', () => {
     expect(HashWith({}, true, 'cityBlocks')).not.toBe(HashWith({}));
     expect(HashWith({}, false, 'cityBlocks')).toBe(HashWith({}, false));
+  });
+
+  it('changes with the nozzle only while buildings are on', () => {
+    expect(HashWith({}, true, 'landmarks', 0.2)).not.toBe(HashWith({}));
+    expect(HashWith({}, false, 'landmarks', 0.2)).toBe(HashWith({}, false));
   });
 
   it('changes with the roads toggle, and with the road filament only while on', () => {

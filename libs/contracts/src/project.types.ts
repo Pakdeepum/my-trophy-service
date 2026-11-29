@@ -6,6 +6,7 @@ import type {
   FilamentMaterial,
   FrameShape,
   FrameSizeMm,
+  NozzleMm,
 } from './domain.js';
 import type { Filament } from './filament.types.js';
 import type { Bbox, FrameOutlineFeature, LonLat } from './geo.types.js';
@@ -66,6 +67,15 @@ export interface ProjectRoadSettings {
 }
 
 /**
+ * Printer settings: the nozzle size, which sets the narrowest parts that
+ * stand up from the terrain (buildings and landmark models) and the
+ * landmark model size (`nozzleProfiles`).
+ */
+export interface ProjectPrintSettings {
+  nozzleMm: NozzleMm;
+}
+
+/**
  * Filament id per color slot. Slots with the same filament print as one part.
  */
 export type SlotFilaments = Record<ColorSlot, string>;
@@ -111,6 +121,7 @@ export interface ProjectRecord {
   route: ProjectRouteSettings;
   buildings: ProjectBuildingSettings;
   roads: ProjectRoadSettings;
+  print: ProjectPrintSettings;
   colors: ProjectColors;
   createdAt: string;
   updatedAt: string;
@@ -178,6 +189,7 @@ export interface ProjectChanges {
   route?: Partial<Pick<ProjectRouteSettings, 'widthMm'>>;
   buildings?: Partial<ProjectBuildingSettings>;
   roads?: Partial<ProjectRoadSettings>;
+  print?: Partial<ProjectPrintSettings>;
   colors?: ProjectColorChanges;
 }
 

@@ -8,8 +8,8 @@ import {
 import {
   apiErrorCodes,
   buildingGeometry,
-  buildingLimits,
   generationLimits,
+  type NozzleProfile,
 } from '@app/contracts';
 import type {
   CrossSection,
@@ -37,11 +37,15 @@ const neighborReachMm = 0.01;
  * - `cellMm`: ground sample spacing (the grid cell on the model).
  * - `obstacles`: what wins over buildings (the route ribbon, recessed water
  *   and roads); buildings are cleared from it.
+ * - `profile`: the limits of the nozzle the building layer was built for
+ *   (`nozzleProfiles`): the smallest terrace tile piece and the opening
+ *   next to the obstacles.
  */
 export interface BuildingsCutterOptions {
   zScale: number;
   cellMm: number;
   obstacles: CrossSection | null;
+  profile: NozzleProfile;
 }
 
 /**
@@ -170,17 +174,21 @@ function SampleSectionGround(
 }
 
 /**
- * True when a section is too small to print on its own: under
- * `buildingLimits.minAreaMm2`, or nowhere `minWidthMm` wide (it vanishes
- * when shrunk by half of it).
+ * True when a section is too small to print on its own with the nozzle:
+ * under its `minAreaMm2`, or nowhere `minWidthMm` wide (it vanishes when
+ * shrunk by half of it).
  */
-function IsSmallPiece(scope: WasmScope, section: CrossSection): boolean {
-  if (section.area() < buildingLimits.minAreaMm2) {
+function IsSmallPiece(
+  scope: WasmScope,
+  section: CrossSection,
+  profile: NozzleProfile,
+): boolean {
+  if (section.area() < profile.minAreaMm2) {
     return true;
   }
 
   const shrunk = scope.Track(
-    section.offset(-buildingLimits.minWidthMm / 2, 'Miter', 2),
+    section.offset(-profile.minWidthMm / 2, 'Miter', 2),
   );
   const isSmall = shrunk.isEmpty();
 
@@ -192,14 +200,16 @@ function IsSmallPiece(scope: WasmScope, section: CrossSection): boolean {
 /**
  * Terrace tiles of a block (tracked sections): the footprint cut into
  * squares of `terraceMm` on a grid fixed to the model origin, split into
- * connected pieces. A piece too small to print (`IsSmallPiece`) joins the
- * neighbor it overlaps most when grown by `neighborReachMm` (its longest
- * shared edge), largest small piece first, so no thin roof fin is left.
+ * connected pieces. A piece too small to print with the nozzle
+ * (`IsSmallPiece`) joins the neighbor it overlaps most when grown by
+ * `neighborReachMm` (its longest shared edge), largest small piece first,
+ * so no thin roof fin is left.
  */
 export function BuildTerraceTiles(
   wasm: ManifoldToplevel,
   scope: WasmScope,
   section: CrossSection,
+  profile: NozzleProfile,
 ): CrossSection[] {
   const step = buildingGeometry.terraceMm;
   const bounds = section.bounds();
@@ -232,7 +242,7 @@ export function BuildTerraceTiles(
           continue;
         }
 
-        (IsSmallPiece(scope, piece) ? small : tiles).push(piece);
+        (IsSmallPiece(scope, piece, profile) ? small : tiles).push(piece);
       }
 
       scope.Free(tile);
@@ -277,29 +287,26 @@ export function BuildTerraceTiles(
 
 /**
  * Region where buildings may stand: all footprints minus the obstacles.
- * Next to the obstacles, an opening (shrink then grow by the cleanup radius
- * of a minimum-feature ribbon, 0.32 mm) removes slivers left by the cut, while
- * 0.8 mm wide pieces survive; farther away the footprints are kept as they
- * are, so they still match the map. Null when nothing is left.
+ * Within the nozzle's `minWidthMm` of the obstacles, an opening (shrink then
+ * grow by the cleanup radius of that width, 0.36 mm for 0.9 mm) removes
+ * slivers left by the cut, while pieces of that width survive; farther away
+ * the footprints are kept as they are, so they still match the map. Null
+ * when nothing is left.
  */
 function ClearObstacles(
   wasm: ManifoldToplevel,
   scope: WasmScope,
   sections: CrossSection[],
   obstacles: CrossSection,
+  profile: NozzleProfile,
 ): CrossSection | null {
-  const { openRadius } = RouteCleanupRadii(generationLimits.minFeatureMm);
+  const { openRadius } = RouteCleanupRadii(profile.minWidthMm);
   const footprints = scope.Track(wasm.CrossSection.union(sections));
   const cut = scope.Track(footprints.subtract(obstacles));
   const shrunk = scope.Track(cut.offset(-openRadius, 'Miter', 2));
   const opened = scope.Track(shrunk.offset(openRadius, 'Miter', 2));
   const near = scope.Track(
-    obstacles.offset(
-      generationLimits.minFeatureMm,
-      'Round',
-      2,
-      clearSegments,
-    ),
+    obstacles.offset(profile.minWidthMm, 'Round', 2, clearSegments),
   );
   const far = scope.Track(cut.subtract(near));
   const nearKept = scope.Track(opened.intersect(near));
@@ -406,7 +413,12 @@ export function BuildBuildingsCutter(
         ground.max - ground.min > buildingGeometry.terraceGroundRangeMm;
 
       if (isTerraced) {
-        for (const tile of BuildTerraceTiles(wasm, scope, section)) {
+        for (const tile of BuildTerraceTiles(
+          wasm,
+          scope,
+          section,
+          options.profile,
+        )) {
           AddPrism(
             tile,
             SampleSectionGround(tile, sampler, options.cellMm),
@@ -431,7 +443,13 @@ export function BuildBuildingsCutter(
 
     // The route, water and roads win: no building over them
     if (options.obstacles) {
-      const allowed = ClearObstacles(wasm, scope, sections, options.obstacles);
+      const allowed = ClearObstacles(
+        wasm,
+        scope,
+        sections,
+        options.obstacles,
+        options.profile,
+      );
 
       if (!allowed) {
         return null;

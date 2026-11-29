@@ -62,7 +62,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `grids/<gridId>.lc1.u8`: land-cover class grid, one byte per height-grid node in the same layout: an index into `terrainTypes`, or 255 for no data. The `lc1` tag covers the WorldCover version, the class mapping and the resample method; change it when any of those change.
 - `routes/<gpxFileId>.json`: route points for model-service, written once by project-service (`project.exportRoute`) and reused.
 - `buildings/osm/<queryId>.json`: parsed OSM buildings, roads, waterways and water areas of one Overpass query (snapped bbox + perimeter filter + road classes + waterway classes + water area types; `StoredOsmData` version 5, with the fame places of the buildings query). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
-- `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size, mode, OSM fetch, route file and route width (`BuildingLayer` v4; in landmarks mode also the roads toggle and the Wikidata counts; the landmark models inside the outline). Immutable. The map and model-service read this same file.
+- `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size, mode, nozzle, OSM fetch, route file and route width (`BuildingLayer` v5; in landmarks mode also the roads toggle and the Wikidata counts; the landmark models inside the outline). Immutable. The map and model-service read this same file.
 - `wikidata/sitelinks.json`: Wikidata id -> Wikipedia sitelink count and when it was fetched, shared by every building layer.
 - `buildings/nearby/<fileId>.geojson`: the OSM buildings near a point for the landmark model picker (`NearbyBuildings`: osmId, height, name, wikidata, and the name and wikidata of the place each stands in). The id hashes the nearby query and its fetch time. The query itself is cached in `buildings/osm` like the area queries.
 - `landmark-models/<uuid>.stl`: uploaded landmark models (`landmarkModelPathPattern`), checked by model-service before the record is saved. Never the client file name.
@@ -83,17 +83,23 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - triangles: over 1.5M (`warnTriangles`) the model is made with `stats.manyTriangles`; over 2M (`maxTriangles`) it fails with `TOO_MANY_TRIANGLES`
 - auto exaggeration capped at 10×, and at the noise cap of `terrainSmoothing`
 - minimum thickness 7.4 mm under the lowest point (magnet hole 5.2 + roof 1 + deepest top cut: a 1 mm water cap recessed 0.2); stored project values below it are lifted
-- minimum feature 0.8 mm (two nozzle lines): the gap-fill size and the cap for edge-piece removal, not the route width
+- minimum feature 0.8 mm (two nozzle lines): the gap-fill size and the cap for edge-piece removal, not the route width. Inlays and the route use it with every nozzle; the parts that stand up use `nozzleProfiles`
 - part gap 0.001 mm (`partGapMm`): parts never touch exactly, so they stay disjoint after export rounding
 
 **Route geometry:** `routeGeometry` in the same file (simplify 0.2 mm, height 0.6 mm (a constant, not a project setting), embed 0.6 mm, 16 circle segments, 0.1 mm edge overshoot, opening ratio 0.8).
 
+**Nozzle profiles:** `nozzleProfiles` in the same file, per `nozzleSizesMm` (`domain.ts`: 0.4, 0.2; the project's `print.nozzleMm`, default 0.4). Only the parts that stand up from the terrain (buildings, landmark models) follow it:
+- 0.4 mm: `minWidthMm` 0.9, `minAreaMm2` 1.3, `enlargeWidthMm` 0.92, `enlargeAreaMm2` 1.35, `thickenMm` 0.9, `landmarkModelBaseMm` 12 / 15 / 18.
+- 0.2 mm: 0.5, 0.4, 0.52, 0.42, 0.5, and 10.4 / 13 / 15.6.
+- `minWidthMm` / `minAreaMm2`: the smallest footprint, landmark cut piece, terrace tile piece and kept hole. City blocks close by half `minWidthMm` (buildings closer than it merge); landmarks stay `minWidthMm` apart; the cut and block openings and the model-side opening next to the obstacles use `RouteCleanupRadii(minWidthMm)` (0.36 / 0.2 mm).
+- The building layer records `nozzleMm` in its meta (v5); model-service builds the solids and the landmark models with that profile.
+
 **Buildings:** in the same file.
 - `buildingHeights`: default 6 m, 3 m per level, tag values over 1000 m or 200 levels are invalid.
-- `buildingLimits`: min width 0.8 mm and area 1 mm² at print scale, simplify 0.05 mm, at most 5000 buildings / 60k vertices, no buildings above 40 km.
-- `landmarkLimits`: 50 landmarks from at most 150 candidates, 2 mm short side (stretch at most 3×), shrink steps 1.6 / 1.2 / 0.82 mm, nudge rings ¼–1 × the short side (8/16/16/16 directions), 0.4 mm from the route, 0.8 mm apart, collision over 0.01 mm², bonus cap 5, utility factor 0.3, at most 1000 Wikidata ids per layer. `buildingModes` (`domain.ts`): `landmarks`, `cityBlocks`.
-- `cityBlockLimits`: buildings closer than 0.8 mm merge (closing radius 0.4 mm), floor 0.4 mm wide and 0.16 mm² (smaller pieces dropped; the Overpass perimeter filter uses it for both modes), pieces between the floor and 0.8 mm / 1 mm² enlarged to 0.82 mm and 1.05 mm², 0.4 mm from the route, towers at max(1.5 × plinth, plinth + 6 m).
-- `landmarkModelLimits`: base 12 / 15 / 18 mm at 100 / 150 / 200 mm, at most 20 mm tall, thin parts grown to 0.5 mm per 0.2 mm slice (pieces whose lowest point is above the first half layer float and are left out), simplify 0.01 mm, footprint simplify 0.01 mm and solid kept inside the footprint + 0.02 mm, 0.4 mm from the route, from each other and from other buildings, nudge rings ¼–1 × the model's longest side (8/16/16/16 directions), collision over 0.01 mm², at most 20 per layer. `libs/common/src/geometry/landmark-solid.ts` (`PrepareLandmarkSolid`, `CleanLandmarkModel`, `NormalizeShells`, `LandmarkModelScale`, `ThickenThinParts`) is shared by terrain-service (footprint) and model-service (solid and upload check).
+- `buildingLimits`: simplify 0.05 mm, at most 5000 buildings / 60k vertices, no buildings above 40 km (the minimum size is the nozzle's).
+- `landmarkLimits`: 50 landmarks from at most 150 candidates, 2 mm short side (stretch at most 3×), shrink steps 1.6 / 1.2 mm then the nozzle's `enlargeWidthMm`, nudge rings ¼–1 × the short side (8/16/16/16 directions), 0.4 mm from the route, the nozzle's `minWidthMm` apart, collision over 0.01 mm², bonus cap 5, utility factor 0.3, at most 1000 Wikidata ids per layer. `buildingModes` (`domain.ts`): `landmarks`, `cityBlocks`.
+- `cityBlockLimits`: floor 0.4 mm wide and 0.16 mm² (smaller pieces dropped; the Overpass perimeter filter uses it for both modes and nozzles), 0.4 mm from the route, towers at max(1.5 × plinth, plinth + 6 m). Merge distance and enlarged size come from the nozzle.
+- `landmarkModelLimits`: at most 20 mm tall, sliced every 0.2 mm (size and thin-part width from the nozzle; pieces whose lowest point is above the first half layer float and are left out), simplify 0.01 mm, footprint simplify 0.01 mm and solid kept inside the footprint + 0.02 mm, 0.4 mm from the route, from each other and from other buildings, nudge rings ¼–1 × the model's longest side (8/16/16/16 directions), collision over 0.01 mm², at most 20 per layer. `libs/common/src/geometry/landmark-solid.ts` (`PrepareLandmarkSolid`, `CleanLandmarkModel`, `NormalizeShells`, `LandmarkModelScale`, `ThickenThinParts`) is shared by terrain-service (footprint) and model-service (solid and upload check).
 - `buildingGeometry`: embed 0.6 mm, roof at least 0.4 mm above the highest ground, at most 20 mm tall, 0.02 mm short of the route footprint (`routeMarginMm`), terrace tiles of 4 mm for blocks whose ground range is over 0.4 mm.
 - `libs/common/src/building-files.ts` holds the layer and cache paths and `buildingLayerPathPattern`.
 
@@ -109,7 +115,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (20). The hash also counts the landmark models near the area (their print fields) while buildings are on. Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (20). The hash also counts the landmark models near the area (their print fields) and the nozzle while buildings are on (the nozzle key is left out otherwise, so models without buildings kept their hash). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.
@@ -150,7 +156,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 ## Validation
 
 - Use `class-validator` DTOs with `ValidationPipe` at the gateway.
-- Rules: size in {100, 150, 200}, shape in the 5 allowed shapes, route width 0.4–2.0 mm in 0.1 mm steps, material `pla` or `petg`, color limit 4 or 7, filament ids shaped like `<brand>-<group>-<color>`.
+- Rules: size in {100, 150, 200}, shape in the 5 allowed shapes, route width 0.4–2.0 mm in 0.1 mm steps, nozzle 0.4 or 0.2 mm, material `pla` or `petg`, color limit 4 or 7, filament ids shaped like `<brand>-<group>-<color>`.
 - project-service checks the rest against the catalog and the project: a filament must exist, match the material and still be sold (or already be the slot's filament), and a change must not put the project further over its color limit (`TOO_MANY_COLORS`).
 
 ## Toolchain notes

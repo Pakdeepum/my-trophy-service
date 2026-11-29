@@ -1,4 +1,9 @@
-import { landmarkModelLimits, type FrameSizeMm } from '@app/contracts';
+import {
+  landmarkModelLimits,
+  nozzleProfiles,
+  type FrameSizeMm,
+  type NozzleMm,
+} from '@app/contracts';
 import type {
   Box,
   CrossSection,
@@ -115,25 +120,26 @@ export function NormalizeShells(
 }
 
 /**
- * Clean an uploaded model for a frame size (`NormalizeShells`), then leave
- * out the pieces that would float on the print: their lowest point is above
- * the bottom slice (half of `layerMm` above the model's bottom, at the
- * model's scale for `sizeMm`), so nothing under them holds them up. Specks
- * under `minPieceVolumeShare` of the volume are left out too, without
- * counting. The upload check asks at the largest frame size, where this
- * test is strictest.
+ * Clean an uploaded model for a frame size and nozzle (`NormalizeShells`),
+ * then leave out the pieces that would float on the print: their lowest
+ * point is above the bottom slice (half of `layerMm` above the model's
+ * bottom, at the model's scale for `sizeMm` and `nozzleMm`), so nothing
+ * under them holds them up. Specks under `minPieceVolumeShare` of the volume
+ * are left out too, without counting. The upload check asks where the model
+ * prints largest, where this test is strictest.
  */
 export function CleanLandmarkModel(
   wasm: ManifoldToplevel,
   raw: Manifold,
   sizeMm: FrameSizeMm,
+  nozzleMm: NozzleMm,
 ): CleanLandmark {
   const scope = new WasmScope();
 
   try {
     const united = scope.Track(NormalizeShells(wasm, raw));
     const box = united.boundingBox();
-    const scale = LandmarkModelScale(BoxSize(box), sizeMm);
+    const scale = LandmarkModelScale(BoxSize(box), sizeMm, nozzleMm);
     const bottomSliceTop = box.min[2] + landmarkModelLimits.layerMm / 2 / scale;
     const minVolume = united.volume() * minPieceVolumeShare;
     const pieces = DecomposeSolid(wasm, united)
@@ -159,17 +165,19 @@ export function CleanLandmarkModel(
 
 /**
  * Scale of a model (mm per model unit) from the size of its bounding box:
- * the longest side of its XY box becomes `baseMm` of the frame size, unless
- * that makes it taller than `maxHeightMm` (then the height decides).
+ * the longest side of its XY box becomes the nozzle's `landmarkModelBaseMm`
+ * of the frame size, unless that makes it taller than `maxHeightMm` (then
+ * the height decides).
  */
 export function LandmarkModelScale(
   sizeUnits: readonly [number, number, number],
   sizeMm: FrameSizeMm,
+  nozzleMm: NozzleMm,
 ): number {
   const [x, y, z] = sizeUnits;
 
   return Math.min(
-    landmarkModelLimits.baseMm[sizeMm] / Math.max(x, y),
+    nozzleProfiles[nozzleMm].landmarkModelBaseMm[sizeMm] / Math.max(x, y),
     landmarkModelLimits.maxHeightMm / z,
   );
 }
@@ -184,8 +192,9 @@ function ThinParts(
   wasm: ManifoldToplevel,
   scope: WasmScope,
   section: CrossSection,
+  thickenMm: number,
 ): { thin: CrossSection; thick: CrossSection } | null {
-  const radius = landmarkModelLimits.thickenMm / 2;
+  const radius = thickenMm / 2;
   const shrunk = scope.Track(section.offset(-radius, 'Miter', 2));
   const thick = scope.Track(shrunk.offset(radius, 'Miter', 2));
   const thin = scope.Track(section.subtract(thick));
@@ -209,17 +218,18 @@ function ThinParts(
 /**
  * Grow the thin parts of one slice to at least `thickenMm`: two passes, each
  * growing the parts still thinner than that by a quarter of `thickenMm` per
- * side. A part w wide ends 0.8 to 1.2 mm wide instead of w + 0.8 mm. Returns
- * the region to add (the grown thin parts, without the slice's thick part),
- * or null when nothing is thin.
+ * side. A part ends `thickenMm` to 1.5 x `thickenMm` wide instead of its
+ * width + `thickenMm`. Returns the region to add (the grown thin parts,
+ * without the slice's thick part), or null when nothing is thin.
  */
 function ThickenSlice(
   wasm: ManifoldToplevel,
   scope: WasmScope,
   section: CrossSection,
+  thickenMm: number,
 ): CrossSection | null {
-  const grow = landmarkModelLimits.thickenMm / 4;
-  const first = ThinParts(wasm, scope, section);
+  const grow = thickenMm / 4;
+  const first = ThinParts(wasm, scope, section, thickenMm);
 
   if (!first) {
     return null;
@@ -228,7 +238,7 @@ function ThickenSlice(
   let current = scope.Track(
     section.add(first.thin.offset(grow, 'Round', 2, roundSegments)),
   );
-  const second = ThinParts(wasm, scope, current);
+  const second = ThinParts(wasm, scope, current, thickenMm);
 
   if (second) {
     current = scope.Track(
@@ -242,15 +252,16 @@ function ThickenSlice(
 }
 
 /**
- * Grow the parts of a model thinner than `thickenMm`, so they print. The
- * model is sliced in the middle of every `layerMm` layer; each slice's
- * grown thin parts become a prism over that layer, unioned with the model.
- * Thick parts keep the model's own surface. Returns a new manifold.
+ * Grow the parts of a model thinner than `thickenMm` (the nozzle's), so they
+ * print. The model is sliced in the middle of every `layerMm` layer; each
+ * slice's grown thin parts become a prism over that layer, unioned with the
+ * model. Thick parts keep the model's own surface. Returns a new manifold.
  */
 export function ThickenThinParts(
   wasm: ManifoldToplevel,
   solid: Manifold,
   heightMm: number,
+  thickenMm: number,
 ): Manifold {
   const scope = new WasmScope();
   const layer = landmarkModelLimits.layerMm;
@@ -268,7 +279,7 @@ export function ThickenThinParts(
         continue;
       }
 
-      const extra = ThickenSlice(wasm, scope, section);
+      const extra = ThickenSlice(wasm, scope, section, thickenMm);
 
       if (extra) {
         const extruded = scope.Track(extra.extrude(top - bottom));
@@ -286,10 +297,11 @@ export function ThickenThinParts(
 }
 
 /**
- * Read an uploaded landmark model (STL) and prepare it for a frame size and
- * rotation (see `LandmarkSolid`): cleaned by `CleanLandmarkModel` (shells
- * joined, floating pieces left out), scaled by `LandmarkModelScale`, turned
- * clockwise seen from above, simplified at `simplifyMm`, thin parts grown.
+ * Read an uploaded landmark model (STL) and prepare it for a frame size,
+ * nozzle and rotation (see `LandmarkSolid`): cleaned by `CleanLandmarkModel`
+ * (shells joined, floating pieces left out), scaled by `LandmarkModelScale`,
+ * turned clockwise seen from above, simplified at `simplifyMm`, thin parts
+ * grown to the nozzle's `thickenMm`.
  * terrain-service takes the footprint for the layer and model-service the
  * solid, from this same function. Throws `StlParseError` for a file that is
  * not a closed solid.
@@ -297,18 +309,18 @@ export function ThickenThinParts(
 export function PrepareLandmarkSolid(
   wasm: ManifoldToplevel,
   bytes: Uint8Array,
-  options: { sizeMm: FrameSizeMm; rotationDeg: number },
+  options: { sizeMm: FrameSizeMm; nozzleMm: NozzleMm; rotationDeg: number },
 ): LandmarkSolid {
   const scope = new WasmScope();
 
   try {
     const raw = scope.Track(StlToManifold(wasm, ParseStl(bytes)));
     const model = scope.Track(
-      CleanLandmarkModel(wasm, raw, options.sizeMm).solid,
+      CleanLandmarkModel(wasm, raw, options.sizeMm, options.nozzleMm).solid,
     );
     const box = model.boundingBox();
     const size = BoxSize(box);
-    const scale = LandmarkModelScale(size, options.sizeMm);
+    const scale = LandmarkModelScale(size, options.sizeMm, options.nozzleMm);
     const centered = scope.Track(
       model.translate(
         -(box.min[0] + box.max[0]) / 2,
@@ -324,7 +336,14 @@ export function PrepareLandmarkSolid(
       turned.simplify(landmarkModelLimits.simplifyMm),
     );
     const heightMm = size[2] * scale;
-    const solid = scope.Track(ThickenThinParts(wasm, simplified, heightMm));
+    const solid = scope.Track(
+      ThickenThinParts(
+        wasm,
+        simplified,
+        heightMm,
+        nozzleProfiles[options.nozzleMm].thickenMm,
+      ),
+    );
     const footprint = scope.Track(solid.project());
     const bottomSlice = scope.Track(
       solid.slice(Math.min(landmarkModelLimits.layerMm, heightMm) / 2),

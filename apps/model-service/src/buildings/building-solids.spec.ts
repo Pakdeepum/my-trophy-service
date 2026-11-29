@@ -1,4 +1,5 @@
 import { type PlanePoint, LoadManifold } from '@app/common';
+import { nozzleProfiles } from '@app/contracts';
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
 import type { BuildingMm } from './building-layer-reader.js';
@@ -76,6 +77,7 @@ describe('BuildBuildingsCutter', () => {
       zScale,
       cellMm: 0.5,
       obstacles,
+      profile: nozzleProfiles[0.4],
     });
 
     if (result) {

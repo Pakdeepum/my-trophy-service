@@ -37,10 +37,10 @@ export class BuildingsGatewayService {
 
   /**
    * Ask terrain-service for the building layer of a project's area, in the
-   * project's building mode, with the landmark models near it (from the
-   * project view). Landmarks avoid the route and (while on) the roads, so
-   * the route file is exported first (written once per upload). Both calls
-   * share `timeoutMs`.
+   * project's building mode and for its nozzle, with the landmark models
+   * near it (from the project view). Landmarks avoid the route and (while
+   * on) the roads, so the route file is exported first (written once per
+   * upload). Both calls share `timeoutMs`.
    */
   async RequestLayer(
     project: Pick<
@@ -51,6 +51,7 @@ export class BuildingsGatewayService {
       | 'route'
       | 'buildings'
       | 'roads'
+      | 'print'
       | 'landmarkModels'
     >,
     timeoutMs: number = rpcTimeouts.buildings,
@@ -73,6 +74,7 @@ export class BuildingsGatewayService {
         shape: project.frame.shape,
         sizeMm: project.frame.sizeMm,
         mode: project.buildings.mode,
+        nozzleMm: project.print.nozzleMm,
         withRoads: project.roads.enabled,
         route,
         routeWidthMm: project.route.widthMm,

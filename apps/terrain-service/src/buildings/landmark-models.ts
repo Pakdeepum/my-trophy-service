@@ -15,6 +15,7 @@ import {
   type BuildingLayerArea,
   type LandmarkModelRef,
   type LonLat,
+  type NozzleMm,
   type StoredOsmData,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
@@ -59,14 +60,16 @@ export interface LandmarkModelPlacement {
 }
 
 /**
- * What the placement needs besides the models: the area, its outline (mm)
- * and the route (mm, with its printed width).
+ * What the placement needs besides the models: the area, its outline (mm),
+ * the route (mm, with its printed width) and the nozzle (the model size and
+ * thin parts, `nozzleProfiles`).
  */
 export interface LandmarkModelContext {
   area: BuildingLayerArea;
   outlineMm: PlanePoint[];
   routeMm: PlanePoint[];
   routeWidthMm: number;
+  nozzleMm: NozzleMm;
 }
 
 /**
@@ -250,6 +253,7 @@ export function PlaceLandmarkModels(
       try {
         prepared = PrepareLandmarkSolid(wasm, bytes, {
           sizeMm: context.area.sizeMm,
+          nozzleMm: context.nozzleMm,
           rotationDeg: ref.rotationDeg,
         });
       } catch (error) {

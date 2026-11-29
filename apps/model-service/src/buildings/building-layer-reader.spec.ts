@@ -105,9 +105,10 @@ function Layer(): BuildingLayer {
       },
     ],
     meta: {
-      version: 4,
+      version: 5,
       layerId,
       mode: 'cityBlocks',
+      nozzleMm: 0.4,
       fetchedAt: '2026-11-27T00:00:00.000Z',
       area: {
         centerLat: area.centerLat,
@@ -172,10 +173,30 @@ describe('IsBuildingLayerRef', () => {
 });
 
 describe('ReadBuildingLayer', () => {
-  it('reads a layer built for this project', async () => {
-    const features = await ReadBuildingLayer(Storage(Layer()), ref, Settings());
+  it('reads a layer built for this project, with its nozzle', async () => {
+    const { features, nozzleMm } = await ReadBuildingLayer(
+      Storage(Layer()),
+      ref,
+      Settings(),
+    );
 
     expect(features).toHaveLength(1);
+    expect(nozzleMm).toBe(0.4);
+  });
+
+  it('rejects a layer of an older version or an unknown nozzle', async () => {
+    const older = Layer();
+    const unknown = Layer();
+
+    (older.meta as { version: number }).version = 4;
+    (unknown.meta as { nozzleMm: number }).nozzleMm = 0.6;
+
+    await expect(
+      ReadBuildingLayer(Storage(older), ref, Settings()),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
+    await expect(
+      ReadBuildingLayer(Storage(unknown), ref, Settings()),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
   });
 
   it('checks the route width of city blocks, except on a skipped layer', async () => {
@@ -191,7 +212,7 @@ describe('ReadBuildingLayer', () => {
     ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
     await expect(
       ReadBuildingLayer(Storage(skipped), { ...ref, count: 0 }, Settings()),
-    ).resolves.toHaveLength(0);
+    ).resolves.toHaveProperty('features.length', 0);
   });
 
   it('accepts blocks and towers and rejects an unknown kind', async () => {
@@ -205,7 +226,7 @@ describe('ReadBuildingLayer', () => {
 
     await expect(
       ReadBuildingLayer(Storage(layer), { ...ref, count: 2 }, Settings()),
-    ).resolves.toHaveLength(2);
+    ).resolves.toHaveProperty('features.length', 2);
 
     layer.features[1].properties.kind = 'building' as never;
 
@@ -228,7 +249,7 @@ describe('ReadBuildingLayer', () => {
 
     await expect(
       ReadBuildingLayer(Storage(landmarks), ref, settings),
-    ).resolves.toHaveLength(1);
+    ).resolves.toHaveProperty('features.length', 1);
     await expect(
       ReadBuildingLayer(Storage(landmarks), ref, {
         ...settings,
@@ -278,7 +299,7 @@ describe('Landmark model features', () => {
 
     await expect(
       ReadBuildingLayer(Storage(layer), { ...ref, count: 3 }, Settings()),
-    ).resolves.toHaveLength(3);
+    ).resolves.toHaveProperty('features.length', 3);
 
     const model = layer.features[1].properties.model;
 

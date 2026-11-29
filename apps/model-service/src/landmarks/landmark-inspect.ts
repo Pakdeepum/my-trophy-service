@@ -10,12 +10,22 @@ import {
   apiErrorCodes,
   frameSizesMm,
   landmarkModelUpload,
+  nozzleProfiles,
+  nozzleSizesMm,
   type LandmarkModelInspection,
   type LandmarkModelRejectReason,
 } from '@app/contracts';
 import type { ManifoldToplevel } from 'manifold-3d';
 
+// The floating test is strictest where the model prints largest: the largest
+// frame size with the nozzle that has the largest landmark model size
 const largestFrameSizeMm = frameSizesMm[frameSizesMm.length - 1];
+const largestModelNozzleMm = nozzleSizesMm.reduce((best, nozzle) =>
+  nozzleProfiles[nozzle].landmarkModelBaseMm[largestFrameSizeMm] >
+  nozzleProfiles[best].landmarkModelBaseMm[largestFrameSizeMm]
+    ? nozzle
+    : best,
+);
 
 /**
  * The INVALID_FILE error of a rejected landmark model, with the reason the
@@ -61,8 +71,12 @@ export function InspectLandmarkModel(
 
     const manifold = StlToManifold(wasm, parsed);
 
-    // The largest frame size has the strictest floating test
-    const clean = CleanLandmarkModel(wasm, manifold, largestFrameSizeMm);
+    const clean = CleanLandmarkModel(
+      wasm,
+      manifold,
+      largestFrameSizeMm,
+      largestModelNozzleMm,
+    );
 
     manifold.delete();
     clean.solid.delete();

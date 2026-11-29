@@ -161,6 +161,7 @@ function BlocksInput(
     layerId: 'a',
     area,
     mode: 'cityBlocks',
+    nozzleMm: 0.4,
     osm,
     skippedReason: null,
     landmarks: null,
@@ -176,18 +177,25 @@ describe('BuildBuildingLayer (city blocks)', () => {
     wasm = await LoadManifold();
   });
 
-  it('merges buildings less than 0.8 mm apart and keeps a far one apart', () => {
+  it('merges buildings closer than the nozzle minimum and keeps a far one apart', () => {
     // 500 m at 100 mm: 1 mm is 5 m; gaps of 3 m (0.6 mm) and 20 m (4 mm)
-    const layer = BuildBuildingLayer(
-      BlocksInput(
-        wasm,
-        Area(500, 100),
-        Osm([Building(1, 0, 0, 10), Building(2, 13, 0, 10), Building(3, 43, 0, 10)]),
-      ),
-    );
+    const osm = Osm([
+      Building(1, 0, 0, 10),
+      Building(2, 13, 0, 10),
+      Building(3, 43, 0, 10),
+    ]);
+    const layer = BuildBuildingLayer(BlocksInput(wasm, Area(500, 100), osm));
 
+    // The 0.2 mm nozzle merges only gaps under 0.5 mm, so all three stay apart
+    const fine = BuildBuildingLayer({
+      ...BlocksInput(wasm, Area(500, 100), osm),
+      nozzleMm: 0.2,
+    });
+
+    expect(fine.meta).toMatchObject({ nozzleMm: 0.2, blockCount: 3 });
     expect(layer.meta).toMatchObject({
-      version: 4,
+      version: 5,
+      nozzleMm: 0.4,
       mode: 'cityBlocks',
       keptCount: 2,
       modelCount: 0,
@@ -315,6 +323,7 @@ describe('BuildBuildingLayer (city blocks)', () => {
       osm: null,
       skippedReason: 'areaTooLarge',
       mode: 'cityBlocks',
+      nozzleMm: 0.2,
       landmarks: null,
       cityBlocks: null,
       landmarkModels: [],
@@ -322,9 +331,10 @@ describe('BuildBuildingLayer (city blocks)', () => {
 
     expect(layer.features).toEqual([]);
     expect(layer.meta).toMatchObject({
-      version: 4,
+      version: 5,
       modelCount: 0,
       mode: 'cityBlocks',
+      nozzleMm: 0.2,
       layerId: 'f',
       fetchedAt: null,
       skippedReason: 'areaTooLarge',
@@ -336,14 +346,24 @@ describe('BuildBuildingLayer (city blocks)', () => {
 });
 
 describe('ComputeBuildingLayerId', () => {
-  it('is stable and changes with the OSM fetch, the area and the mode', () => {
+  it('is stable and changes with the OSM fetch, the area, the mode and the nozzle', () => {
     const area = Area(500, 100);
     const osm = Osm([]);
     const Id = (
       changedArea = area,
       changedOsm = osm,
       mode: 'landmarks' | 'cityBlocks' = 'cityBlocks',
-    ) => ComputeBuildingLayerId(changedArea, mode, changedOsm, null, null, []);
+      nozzleMm: 0.4 | 0.2 = 0.4,
+    ) =>
+      ComputeBuildingLayerId(
+        changedArea,
+        mode,
+        nozzleMm,
+        changedOsm,
+        null,
+        null,
+        [],
+      );
     const id = Id();
 
     expect(id).toMatch(/^[0-9a-f]{32}$/);
@@ -351,15 +371,16 @@ describe('ComputeBuildingLayerId', () => {
     expect(Id(area, { ...osm, fetchedAt: 'later' })).not.toBe(id);
     expect(Id(Area(500, 150))).not.toBe(id);
     expect(Id(area, osm, 'landmarks')).not.toBe(id);
+    expect(Id(area, osm, 'cityBlocks', 0.2)).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, null, [modelRef]),
+      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [modelRef]),
     ).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, null, [
+      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [
         { ...modelRef, rotationDeg: 90 },
       ]),
     ).not.toBe(
-      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, null, [modelRef]),
+      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [modelRef]),
     );
   });
 
@@ -374,16 +395,16 @@ describe('ComputeBuildingLayerId', () => {
       fame: 'wikidata' as const,
       sitelinks: [['Q1', 3]] as Array<[string, number]>,
     };
-    const id = ComputeBuildingLayerId(area, 'landmarks', osm, null, key, []);
+    const id = ComputeBuildingLayerId(area, 'landmarks', 0.4, osm, null, key, []);
 
     expect(
-      ComputeBuildingLayerId(area, 'landmarks', osm, null, {
+      ComputeBuildingLayerId(area, 'landmarks', 0.4, osm, null, {
         ...key,
         routeWidthMm: 1.2,
       }, []),
     ).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'landmarks', osm, null, {
+      ComputeBuildingLayerId(area, 'landmarks', 0.4, osm, null, {
         ...key,
         fame: 'tagsOnly',
       }, []),
@@ -394,13 +415,13 @@ describe('ComputeBuildingLayerId', () => {
     const area = Area(500, 100);
     const osm = Osm([]);
     const key = { routePath: 'routes/x.json', routePointCount: 10, routeWidthMm: 0.8 };
-    const id = ComputeBuildingLayerId(area, 'cityBlocks', osm, null, key, []);
+    const id = ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, key, []);
 
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routeWidthMm: 1.2 }, []),
+      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, { ...key, routeWidthMm: 1.2 }, []),
     ).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', osm, null, { ...key, routePath: 'routes/y.json' }, []),
+      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, { ...key, routePath: 'routes/y.json' }, []),
     ).not.toBe(id);
   });
 });

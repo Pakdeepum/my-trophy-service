@@ -7,7 +7,7 @@ import {
 import {
   buildingLimits,
   cityBlockLimits,
-  generationLimits,
+  type NozzleProfile,
   type OsmBuilding,
 } from '@app/contracts';
 import type { CrossSection, ManifoldToplevel } from 'manifold-3d';
@@ -43,12 +43,14 @@ export interface CityBlock {
 
 /**
  * Input of `BuildCityBlocks`: the members, what the blocks must stay clear
- * of (the route, roads and water; null when there is none) and the outline.
+ * of (the route, roads and water; null when there is none), the outline and
+ * the nozzle's limits (`nozzleProfiles`).
  */
 export interface CityBlockInput {
   members: CityBlockMember[];
   obstacles: CrossSection | null;
   outlineMm: PlanePoint[];
+  profile: NozzleProfile;
 }
 
 /**
@@ -77,13 +79,14 @@ type SizeClass = 'printable' | 'enlarge' | 'drop';
 
 /**
  * Size class of a footprint from its area and hull minimum width: printable
- * (`buildingLimits`), at least the floor (`cityBlockLimits`), or smaller.
+ * (the nozzle's minimum), at least the floor (`cityBlockLimits`), or smaller.
  */
-export function SizeClassOf(areaMm2: number, widthMm: number): SizeClass {
-  if (
-    areaMm2 >= buildingLimits.minAreaMm2 &&
-    widthMm >= buildingLimits.minWidthMm
-  ) {
+export function SizeClassOf(
+  areaMm2: number,
+  widthMm: number,
+  profile: NozzleProfile,
+): SizeClass {
+  if (areaMm2 >= profile.minAreaMm2 && widthMm >= profile.minWidthMm) {
     return 'printable';
   }
 
@@ -95,28 +98,28 @@ export function SizeClassOf(areaMm2: number, widthMm: number): SizeClass {
 
 /**
  * Enlarge a small footprint (open counter-clockwise ring) to the printable
- * size: stretch it across its short side to `enlargeWidthMm` (twice, since
- * the other side can be the narrow one after the first stretch), then
- * scale it about its centroid up to `enlargeAreaMm2` when still smaller.
+ * size of the nozzle: stretch it across its short side to `enlargeWidthMm`
+ * (twice, since the other side can be the narrow one after the first
+ * stretch), then scale it about its centroid up to `enlargeAreaMm2` when
+ * still smaller.
  */
-export function EnlargeToPrintable(ring: readonly PlanePoint[]): PlanePoint[] {
-  const once = StretchToMinWidth(
-    ring,
-    cityBlockLimits.enlargeWidthMm,
-    Infinity,
-  );
+export function EnlargeToPrintable(
+  ring: readonly PlanePoint[],
+  profile: NozzleProfile,
+): PlanePoint[] {
+  const once = StretchToMinWidth(ring, profile.enlargeWidthMm, Infinity);
   const stretched = StretchToMinWidth(
     once.ring,
-    cityBlockLimits.enlargeWidthMm,
+    profile.enlargeWidthMm,
     Infinity,
   ).ring;
   const areaMm2 = RingArea(stretched);
 
-  if (areaMm2 <= 0 || areaMm2 >= cityBlockLimits.enlargeAreaMm2) {
+  if (areaMm2 <= 0 || areaMm2 >= profile.enlargeAreaMm2) {
     return stretched;
   }
 
-  const factor = Math.sqrt(cityBlockLimits.enlargeAreaMm2 / areaMm2);
+  const factor = Math.sqrt(profile.enlargeAreaMm2 / areaMm2);
   const [cx, cy] = RingCentroid(stretched);
 
   return stretched.map(([x, y]): PlanePoint => [
@@ -316,15 +319,22 @@ function MembersByPiece(
 }
 
 /**
- * Builds the blocks with tracked manifold-3d objects. Call `Dispose` when
- * done.
+ * Builds the blocks with tracked manifold-3d objects, sized for the nozzle
+ * (`profile`): closed by half its `minWidthMm`, opened at the cleanup
+ * radius of that width. Call `Dispose` when done.
  */
 class BlockBuilder {
   private readonly scope = new WasmScope();
-  private readonly openRadius = RouteCleanupRadii(generationLimits.minFeatureMm)
-    .openRadius;
+  private readonly openRadius: number;
+  private readonly mergeMm: number;
 
-  constructor(private readonly wasm: ManifoldToplevel) {}
+  constructor(
+    private readonly wasm: ManifoldToplevel,
+    readonly profile: NozzleProfile,
+  ) {
+    this.openRadius = RouteCleanupRadii(profile.minWidthMm).openRadius;
+    this.mergeMm = profile.minWidthMm / 2;
+  }
 
   /**
    * Section of rings (Positive fill: overlapping footprints join, holes
@@ -337,15 +347,12 @@ class BlockBuilder {
   }
 
   /**
-   * Close a section by `mergeMm` (fills gaps under twice it). Tracked.
+   * Close a section by half the nozzle's `minWidthMm` (fills gaps narrower
+   * than that width). Tracked.
    */
   Close(section: CrossSection): CrossSection {
-    const grown = this.scope.Track(
-      section.offset(cityBlockLimits.mergeMm, 'Miter', 2),
-    );
-    const closed = this.scope.Track(
-      grown.offset(-cityBlockLimits.mergeMm, 'Miter', 2),
-    );
+    const grown = this.scope.Track(section.offset(this.mergeMm, 'Miter', 2));
+    const closed = this.scope.Track(grown.offset(-this.mergeMm, 'Miter', 2));
 
     this.scope.Free(grown);
 
@@ -413,7 +420,8 @@ class BlockBuilder {
     const opened = scope.Track(shrunk.offset(this.openRadius, 'Miter', 2));
 
     return this.Pieces(opened).filter(
-      (piece) => SizeClassOf(piece.areaMm2, piece.widthMm) === 'printable',
+      (piece) =>
+        SizeClassOf(piece.areaMm2, piece.widthMm, this.profile) === 'printable',
     );
   }
 
@@ -439,11 +447,16 @@ function BuildTowers(
   plinthM: number,
 ): CityBlock[] {
   const threshold = TowerThresholdM(plinthM);
+  const { profile } = builder;
+
+  /**
+   * Size class of a member footprint.
+   */
+  const ClassOf = (member: CityBlockMember) =>
+    SizeClassOf(member.areaMm2, MinWidthAxis(member.rings[0]).width, profile);
   const towerMembers = members.filter(
     (member) =>
-      member.source.heightM >= threshold &&
-      SizeClassOf(member.areaMm2, MinWidthAxis(member.rings[0]).width) !==
-        'drop',
+      member.source.heightM >= threshold && ClassOf(member) !== 'drop',
   );
 
   if (towerMembers.length === 0) {
@@ -451,10 +464,9 @@ function BuildTowers(
   }
 
   const rings = towerMembers.map((member) =>
-    SizeClassOf(member.areaMm2, MinWidthAxis(member.rings[0]).width) ===
-    'printable'
+    ClassOf(member) === 'printable'
       ? member.rings[0]
-      : EnlargeToPrintable(member.rings[0]),
+      : EnlargeToPrintable(member.rings[0], profile),
   );
   const pieces = builder.Finish(rings, builder.Section(block.rings), null);
   const membersByPiece = MembersByPiece(towerMembers, pieces);
@@ -482,9 +494,10 @@ function BuildTowers(
 }
 
 /**
- * City blocks from building footprints (mm at print scale):
- * 1. Merge: union, then close by `mergeMm`, so buildings less than twice
- *    it apart join; keep inside the outline.
+ * City blocks from building footprints (mm at print scale), sized for the
+ * nozzle (`input.profile`):
+ * 1. Merge: union, then close by half the nozzle's `minWidthMm`, so
+ *    buildings closer than that width join; keep inside the outline.
  * 2. Separate: subtract the obstacles (route + clearance, roads, water), so
  *    blocks split along the streets.
  * 3. Size each piece: printable pieces stay, pieces at least the floor are
@@ -500,7 +513,7 @@ export function BuildCityBlocks(
   wasm: ManifoldToplevel,
   input: CityBlockInput,
 ): CityBlockResult {
-  const builder = new BlockBuilder(wasm);
+  const builder = new BlockBuilder(wasm, input.profile);
 
   try {
     if (input.members.length === 0) {
@@ -517,12 +530,16 @@ export function BuildCityBlocks(
     let droppedSmallCount = 0;
 
     for (const piece of builder.Pieces(separated)) {
-      const sizeClass = SizeClassOf(piece.areaMm2, piece.widthMm);
+      const sizeClass = SizeClassOf(
+        piece.areaMm2,
+        piece.widthMm,
+        input.profile,
+      );
 
       if (sizeClass === 'printable') {
         sized.push(...piece.rings);
       } else if (sizeClass === 'enlarge') {
-        sized.push(EnlargeToPrintable(piece.rings[0]));
+        sized.push(EnlargeToPrintable(piece.rings[0], input.profile));
       } else {
         droppedSmallCount++;
       }

@@ -219,7 +219,7 @@ describe('PlaceLandmarkModels', () => {
     const free = PlaceLandmarkModels(
       wasm,
       [{ ref: Ref(1, 0, 0), bytes: BoxStl(wasm, 60, 40, 30) }],
-      { area, outlineMm, routeMm: [], routeWidthMm: 0.8 },
+      { area, outlineMm, routeMm: [], routeWidthMm: 0.8, nozzleMm: 0.4 },
     );
     const nudged = PlaceLandmarkModels(
       wasm,
@@ -232,6 +232,7 @@ describe('PlaceLandmarkModels', () => {
           [40, 0],
         ],
         routeWidthMm: 0.8,
+        nozzleMm: 0.4,
       },
     );
 
@@ -250,6 +251,23 @@ describe('PlaceLandmarkModels', () => {
 
     free.obstacle?.delete();
     nudged.obstacle?.delete();
+  });
+
+  it('sizes a model for the 0.2 mm nozzle', () => {
+    const outlineMm = BuildFrameOutlineMm(area.shape, area.sizeMm);
+    const fine = PlaceLandmarkModels(
+      wasm,
+      [{ ref: Ref(1, 0, 0), bytes: BoxStl(wasm, 60, 40, 30) }],
+      { area, outlineMm, routeMm: [], routeWidthMm: 0.8, nozzleMm: 0.2 },
+    );
+
+    expect(fine.placed[0].scale).toBeCloseTo(10.4 / 60, 9);
+    expect(PiecesArea(fine.placed[0].pieces)).toBeCloseTo(
+      10.4 * ((40 * 10.4) / 60),
+      2,
+    );
+
+    fine.obstacle?.delete();
   });
 
   it('cuts a model that finds no free spot, and skips a bad file', () => {
@@ -271,7 +289,7 @@ describe('PlaceLandmarkModels', () => {
         { ref: Ref(1, 0, 0), bytes: BoxStl(wasm, 60, 40, 30) },
         { ref: Ref(2, 50, 50), bytes: new Uint8Array([1, 2, 3]) },
       ],
-      { area, outlineMm, routeMm, routeWidthMm: 0.8 },
+      { area, outlineMm, routeMm, routeWidthMm: 0.8, nozzleMm: 0.4 },
     );
     const [model] = result.placed;
 
