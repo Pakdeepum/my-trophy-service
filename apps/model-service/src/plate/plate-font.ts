@@ -131,23 +131,14 @@ export const plateGlyphs: Readonly<Record<string, PlateGlyph>> = {
       [2.2, capMidY],
     ],
   ],
+  // A plain bar; l has a tail and 1 a flag, so the three read apart
   I: [
     [
       [1.1, 0],
       [1.1, capY],
     ],
-    [
-      [0.4, capY],
-      [1.8, capY],
-    ],
-    [
-      [0.4, 0],
-      [1.8, 0],
-    ],
   ],
-  J: [
-    [[0.9, capY], [1.8, capY], [1.8, 0.9], ...Arc(0.9, 0.9, 0.9, 0.9, 0, -180)],
-  ],
+  J: [[[1.8, capY], [1.8, 0.9], ...Arc(0.9, 0.9, 0.9, 0.9, 0, -180)]],
   K: [
     [
       [0, 0],
@@ -275,10 +266,14 @@ export const plateGlyphs: Readonly<Record<string, PlateGlyph>> = {
       [2.2, 0],
     ],
   ],
+  // Double-story a: a flat-ended hook over a bowl whose top is 1.3 mm under
+  // the hook (the 0.5 mm gap)
   a: [
-    bowl,
+    [[0.3, xY], [1.15, xY], ...Arc(1.15, 1.95, 0.65, 0.65, 90, 0), [1.8, 0]],
     [
-      [1.8, xY],
+      [1.8, xMidY],
+      [0.65, xMidY],
+      ...Arc(0.65, 0.65, 0.65, 0.65, 90, 270),
       [1.8, 0],
     ],
   ],
@@ -330,18 +325,13 @@ export const plateGlyphs: Readonly<Record<string, PlateGlyph>> = {
   ],
   i: [
     [
-      [0.3, xY],
-      [0.9, xY],
       [0.9, 0],
-    ],
-    [
-      [0.2, 0],
-      [1.6, 0],
+      [0.9, xY],
     ],
     [[0.9, capY]],
   ],
   j: [
-    [[0.5, xY], [1.2, xY], [1.2, -0.6], ...Arc(0.5, -0.6, 0.7, 0.7, 0, -180)],
+    [[1.2, xY], [1.2, -0.6], ...Arc(0.5, -0.6, 0.7, 0.7, 0, -180)],
     [[1.2, capY]],
   ],
   k: [
@@ -358,16 +348,9 @@ export const plateGlyphs: Readonly<Record<string, PlateGlyph>> = {
       [1.8, 0],
     ],
   ],
+  // A bar with a tail to the right, unlike I (plain bar)
   l: [
-    [
-      [0.3, capY],
-      [0.9, capY],
-      [0.9, 0],
-    ],
-    [
-      [0.2, 0],
-      [1.6, 0],
-    ],
+    [[0.6, capY], [0.6, 0.6], ...Arc(1.2, 0.6, 0.6, 0.6, 180, 270), [1.5, 0]],
   ],
   m: [
     [
@@ -479,10 +462,6 @@ export const plateGlyphs: Readonly<Record<string, PlateGlyph>> = {
       [-0.2, 3],
       [1.1, capY],
       [1.1, 0],
-    ],
-    [
-      [0.2, 0],
-      [2, 0],
     ],
   ],
   '2': [[...Arc(1, 2.9, 1, 1, 150, -20), [0, 0], [2, 0]]],
