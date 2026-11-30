@@ -41,11 +41,12 @@ import { PrintSlots } from './print-colors.js';
  *     layer v4.
  * 20: landmark model shells joined and floating pieces left out, thin parts
  *     grown to 0.5 mm, base 12 / 15 / 18 mm.
+ * 21: base rim 8 / 14.5 / 14.5 mm (was 6 / 8 / 10), room for the nameplate.
  * The nozzle (per project, since building layer v5) is in the hash while
  * buildings are on, so it needed no bump: models without buildings keep
  * their hash.
  */
-export const modelPipelineVersion = 20;
+export const modelPipelineVersion = 21;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.

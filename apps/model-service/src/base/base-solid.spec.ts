@@ -42,21 +42,29 @@ describe('BuildBaseManifold', () => {
         expect(info.heightMm).toBeCloseTo(baseHeightMm, 2);
         expect(info.pocketFloorMm).toBeCloseTo(basePocketFloorMm, 2);
 
-        // Width: the outline grown on both sides (miter corners may add a little)
+        // Width: the outline grown on both sides. Miter corners add more: at
+        // most 1.18 x the grow per side (the pentagon's side corners)
         expect(info.widthMm).toBeGreaterThanOrEqual(
           Math.max(...xs) - Math.min(...xs) + 2 * grow - 0.01,
         );
-        expect(info.widthMm).toBeLessThan(sizeMm + 2 * grow + 4);
+        expect(info.widthMm).toBeLessThan(sizeMm + 2 * grow * 1.18 + 0.01);
       }
     },
     60_000,
   );
 
-  it('gives a 112.6 mm square base at 100 mm', () => {
+  it('gives a 116.6 mm square base at 100 mm', () => {
     const { info } = BuildBaseMesh(wasm, 'square', 100);
 
-    expect(info.widthMm).toBeCloseTo(112.6, 2);
-    expect(info.depthMm).toBeCloseTo(112.6, 2);
+    expect(info.widthMm).toBeCloseTo(116.6, 2);
+    expect(info.depthMm).toBeCloseTo(116.6, 2);
+  });
+
+  it('gives a 229.6 mm square base at 200 mm', () => {
+    const { info } = BuildBaseMesh(wasm, 'square', 200);
+
+    expect(info.widthMm).toBeCloseTo(229.6, 2);
+    expect(info.depthMm).toBeCloseTo(229.6, 2);
   });
 
   it('is deterministic, so the per-model STL matches the standalone file', () => {

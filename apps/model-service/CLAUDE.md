@@ -11,6 +11,11 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 - `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
 
+## Implemented (pipeline 21: wider base rim, nameplate N1)
+
+- `baseGeometry.rimWidthMm` 8 / 14.5 / 14.5 mm (was 6 / 8 / 10), so the nameplate fits the flat top of the rim (rim minus the 0.6 mm chamfer: 7.4 / 13.9 / 13.9 mm). Pocket, floor, height, holes and engraving are unchanged. Plan: `../../docs/plan-nameplate.md`.
+- Square trays: 116.6 / 179.6 / 229.6 mm. The miter corners make the pentagon the widest: 119.5 / 184.8 / 234.8 mm (side corners add 1.18 × the grow per side). All 15 standalone bases rebuilt: `check:stl` NoError, genus 0.
+
 ## Implemented (nozzle profiles)
 
 - `ReadBuildingLayer` reads layer version 5 only; `meta.nozzleMm` must be a known nozzle. It returns `{ features, nozzleMm }`, and the generator builds the solids with that profile (`nozzleProfiles`). Without a building layer nothing uses it.

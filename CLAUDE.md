@@ -111,11 +111,11 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Terrain smoothing:** `terrainSmoothing` in the same file: heights smoothed over a 60 m footprint (added sigma √(60² − cell²), skipped under 0.5 cell), wider above 4× exaggeration (60 m × exaggeration / 4, at most 150 m), and auto exaggeration keeps 3 m of noise at or below 0.8 mm on the print (never below 1×).
 
-**Magnets and base:** `magnetGeometry` (holes Ø5.2 × 5.2 mm for Ø5 × 5 mm magnets, 48 segments drawn outside the circle, 1 mm roof, rays at 90/210/330°, 0.65 of the way to the outline) and `baseGeometry` (clearance 0.3 mm, chamfer 0.6 mm, rim 6/8/10 mm per size, pocket 4 mm, 1.2 mm under the holes, engrave 1 mm, text "My Trophy" at 6 % of the size with a stroke of 15 % of the cap height, 10 mm plate gap in the 3MF) in the same file.
+**Magnets and base:** `magnetGeometry` (holes Ø5.2 × 5.2 mm for Ø5 × 5 mm magnets, 48 segments drawn outside the circle, 1 mm roof, rays at 90/210/330°, 0.65 of the way to the outline) and `baseGeometry` (clearance 0.3 mm, chamfer 0.6 mm, rim 8/14.5/14.5 mm per size (room for the nameplate, `docs/plan-nameplate.md`), pocket 4 mm, 1.2 mm under the holes, engrave 1 mm, text "My Trophy" at 6 % of the size with a stroke of 15 % of the cap height, 10 mm plate gap in the 3MF) in the same file.
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
-**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (20). The hash also counts the landmark models near the area (their print fields) and the nozzle while buildings are on (the nozzle key is left out otherwise, so models without buildings kept their hash). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
+**Config hash** (`libs/common/src/model-plan.ts`): `ComputeModelConfigHash` and `modelPipelineVersion` (21). The hash also counts the landmark models near the area (their print fields) and the nozzle while buildings are on (the nozzle key is left out otherwise, so models without buildings kept their hash). Bump the version when the mesh pipeline changes output for the same settings; every older model then shows as outdated.
 
 **Storage rules:**
 - Stored paths are POSIX paths relative to the storage root (`gpx/<uuid>.gpx`). Resolve them only through `StorageService` (`@app/common`), which blocks path traversal.

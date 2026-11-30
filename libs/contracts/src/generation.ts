@@ -472,7 +472,9 @@ export const magnetGeometry = {
  * Base tray the terrain piece sits in. The rim acts as the frame.
  * - `pocketClearanceMm`: the pocket is the cut outline grown by this much.
  * - `chamferMm`: 45 degree lead-in at the top of the pocket wall.
- * - `rimWidthMm`: rim width outside the pocket, per terrain size.
+ * - `rimWidthMm`: rim width outside the pocket, per terrain size. Wide
+ *   enough for the nameplate glued on its flat top (the rim minus the
+ *   chamfer): 1 line of text at 100 mm, 2 lines at 150 and 200 mm.
  * - `pocketDepthMm`: how deep the terrain piece sits in the tray.
  * - `holeFloorMm`: solid base under a magnet hole. The pocket floor is
  *   `magnetGeometry.holeDepthMm + holeFloorMm` above the bottom.
@@ -485,7 +487,7 @@ export const magnetGeometry = {
 export const baseGeometry = {
   pocketClearanceMm: 0.3,
   chamferMm: 0.6,
-  rimWidthMm: { 100: 6, 150: 8, 200: 10 },
+  rimWidthMm: { 100: 8, 150: 14.5, 200: 14.5 },
   pocketDepthMm: 4,
   holeFloorMm: 1.2,
   engraveDepthMm: 1,
