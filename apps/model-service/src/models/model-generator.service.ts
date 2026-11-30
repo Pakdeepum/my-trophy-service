@@ -4,6 +4,7 @@ import {
   CountPrintColors,
   CreateRpcError,
   FilamentLabel,
+  IdDownloadStem,
   ModelDownloadName,
   ModelFilePath,
   StepTimer,
@@ -1007,11 +1008,19 @@ export class ModelGeneratorService {
         EncodeStlZip(
           [
             ...builtParts.map((part, index) => ({
-              name: ModelDownloadName(modelId, part.role, 'stl'),
+              name: ModelDownloadName(
+                IdDownloadStem(modelId),
+                part.role,
+                'stl',
+              ),
               stl: stls[index],
             })),
             {
-              name: ModelDownloadName(modelId, modelBaseRole, 'stl'),
+              name: ModelDownloadName(
+                IdDownloadStem(modelId),
+                modelBaseRole,
+                'stl',
+              ),
               stl: baseStl,
             },
           ],

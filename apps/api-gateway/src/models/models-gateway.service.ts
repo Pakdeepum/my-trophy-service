@@ -9,7 +9,10 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  AttachmentDisposition,
+  DownloadStem,
   FrameExtentMeters,
+  IdDownloadStem,
   ModelDownloadName,
   ParseModelFileName,
   PlanGridResolution,
@@ -33,12 +36,10 @@ import {
   type GenerateModelPayload,
   type GenerateModelResult,
   type GenerationProgress,
-  type ModelBase,
   type ModelBundleKind,
   type ModelBundlePayload,
   type ModelBundleResult,
   type ModelFileFormat,
-  type ModelPart,
   type ModelIdPayload,
   type ModelRecord,
   type ProjectIdPayload,
@@ -71,15 +72,15 @@ interface RunningGeneration {
 }
 
 /**
- * Payload of `model.bundle` for a model: its parts (named like the 3MF
- * parts; records without names use the member roles), the base facts with
- * the project's current base filament, and the nameplate.
+ * Payload of `model.bundle` for a model: the download stem, its parts (named
+ * like the 3MF parts; records without names use the member roles), the base
+ * facts with the project's current base filament (null for models without a
+ * base), and the nameplate.
  */
 function BundlePayload(
   model: ModelRecord,
-  parts: ModelPart[],
-  base: ModelBase,
   project: ProjectView,
+  downloadStem: string,
   kind: ModelBundleKind,
   plate: PlateSpec | null,
 ): ModelBundlePayload {
@@ -87,16 +88,19 @@ function BundlePayload(
     modelId: model.id,
     projectId: model.projectId,
     kind,
-    parts: parts.map((part) => ({
+    downloadStem,
+    parts: (model.parts ?? []).map((part) => ({
       role: part.role,
       name: part.name ?? (part.members ?? [part.role]).join(' + '),
       color: part.color,
     })),
-    base: {
-      pocketFloorMm: base.pocketFloorMm,
-      heightMm: base.heightMm,
-      filament: project.palette.base,
-    },
+    base: model.base
+      ? {
+          pocketFloorMm: model.base.pocketFloorMm,
+          heightMm: model.base.heightMm,
+          filament: project.palette.base,
+        }
+      : null,
     plate,
   };
 }
@@ -166,12 +170,15 @@ export class ModelsGatewayService {
    * Open a model file for download (`body.stl`, `model.3mf`, `parts.zip`,
    * `base.3mf`, `piece.stl`, `scene.glb`). Unknown names, files not in the
    * model record, or missing files give 404.
-   * - Models with a `base.3mf` (nameplate N5 on) get the project's current
-   *   nameplate in the STL ZIP, when it fits the model's shape and size;
-   *   model-service appends its STLs to the stored ZIP once per text.
-   * - `scene.glb` is built at download (never in the record), for those
-   *   models only: the base and the nameplate take the project's current
-   *   filaments.
+   * - The download is named after the project: `mytrophy-<project name>`
+   *   (`DownloadStem`), with `mytrophy-<model id8>` as the ASCII fallback.
+   * - `parts.zip` is built by model-service once per name and nameplate: its
+   *   entries take the project name, and models with a `base.3mf`
+   *   (nameplate N5 on) get the project's nameplate STLs when the text fits
+   *   the model's shape and size.
+   * - `scene.glb` is built at download (never in the record), for models
+   *   with a `base.3mf` only: the base and the nameplate take the project's
+   *   current filaments.
    */
   async OpenFile(modelId: string, fileName: string): Promise<StreamableFile> {
     const parsed = ParseModelFileName(fileName);
@@ -186,29 +193,29 @@ export class ModelsGatewayService {
       modelRecordPatterns.findById,
       { id: modelId },
     );
-    const downloadName = ModelDownloadName(modelId, role, format);
+    const project = await this.FindProject(model.projectId);
+    const stem = DownloadStem(project.name, modelId);
+    const disposition = AttachmentDisposition(
+      ModelDownloadName(stem, role, format),
+      ModelDownloadName(IdDownloadStem(modelId), role, format),
+    );
     const hasNameplateFiles = model.files.some(
       (item) => item.role === modelBaseRole && item.format === '3mf',
     );
+    const plate = hasNameplateFiles
+      ? PlateSpecOf(project, model.stats.shape, model.stats.sizeMm)
+      : null;
 
     if (role === 'scene') {
       if (!hasNameplateFiles || !model.base || !model.parts) {
         throw this.FileNotFound(fileName);
       }
 
-      const project = await this.FindProject(model.projectId);
       const built = await this.Bundle(
-        BundlePayload(
-          model,
-          model.parts,
-          model.base,
-          project,
-          'glb',
-          PlateSpecOf(project, model.stats.shape, model.stats.sizeMm),
-        ),
+        BundlePayload(model, project, stem, 'glb', plate),
       );
 
-      return this.StreamStored(modelId, built.path, format, downloadName);
+      return this.StreamStored(modelId, built.path, format, disposition);
     }
 
     const file = model.files.find(
@@ -219,21 +226,16 @@ export class ModelsGatewayService {
       throw this.FileNotFound(fileName);
     }
 
-    // The STL ZIP with the nameplate (the stored ZIP has none)
-    if (role === 'parts' && hasNameplateFiles && model.base && model.parts) {
-      const project = await this.FindProject(model.projectId);
-      const plate = PlateSpecOf(project, model.stats.shape, model.stats.sizeMm);
+    // The STL ZIP with entries named after the project (and the nameplate)
+    if (role === 'parts') {
+      const built = await this.Bundle(
+        BundlePayload(model, project, stem, 'zip', plate),
+      );
 
-      if (plate) {
-        const built = await this.Bundle(
-          BundlePayload(model, model.parts, model.base, project, 'zip', plate),
-        );
-
-        return this.StreamStored(modelId, built.path, format, downloadName);
-      }
+      return this.StreamStored(modelId, built.path, format, disposition);
     }
 
-    return this.StreamStored(modelId, file.path, format, downloadName);
+    return this.StreamStored(modelId, file.path, format, disposition);
   }
 
   /**
@@ -268,21 +270,21 @@ export class ModelsGatewayService {
     modelId: string,
     path: string,
     format: ModelFileFormat,
-    downloadName: string,
+    disposition: string,
   ): Promise<StreamableFile> {
     if (!path.startsWith(`${storageAreas.models}/${modelId}/`)) {
-      throw this.FileNotFound(downloadName);
+      throw this.FileNotFound(path);
     }
 
     const info = await this.storageService.Stat(path);
 
     if (!info) {
-      throw this.FileNotFound(downloadName);
+      throw this.FileNotFound(path);
     }
 
     return new StreamableFile(this.storageService.CreateReadStream(path), {
       type: modelFileContentTypes[format],
-      disposition: `attachment; filename="${downloadName}"`,
+      disposition,
       length: info.bytes,
     });
   }

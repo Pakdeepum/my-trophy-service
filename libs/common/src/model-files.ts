@@ -90,27 +90,75 @@ export function ParseModelFileName(
   };
 }
 
+// Characters no file name may hold (Windows is the strictest)
+const unsafeFileNameCharacters = '\\/:*?"<>|';
+
+// Longest project part of a download name in UTF-8 bytes: file systems allow
+// 255 bytes, a Thai character takes 3, and the suffix needs room
+const maxProjectNameBytes = 150;
+
 /**
- * File name a user downloads: `mytrophy-<id8>.3mf` (the model), `.glb` (the
- * scene), `mytrophy-<id8>-stl.zip`, or `mytrophy-<id8>-<role>.<format>`
- * (`-base.3mf`, `-piece.stl`, `-route.stl`). ZIP entries use the STL names.
+ * ASCII file name stem from an id: `mytrophy-<id8>`. Used when a project
+ * name leaves nothing, and as the plain-ASCII fallback name for browsers.
+ */
+export function IdDownloadStem(id: string): string {
+  return `mytrophy-${id.slice(0, 8)}`;
+}
+
+/**
+ * File name stem of a download: `mytrophy-<project name>`. The name loses
+ * every character a file name cannot hold (`\ / : * ? " < > |` and control
+ * characters) and every space; Thai and other letters stay. A suffix
+ * always follows, so a dot at its end is safe. It is cut to 150 UTF-8 bytes
+ * (whole characters).
+ * When nothing is left the id stem is used.
+ */
+export function DownloadStem(projectName: string, fallbackId: string): string {
+  const encoder = new TextEncoder();
+  let kept = '';
+
+  for (const character of Array.from(projectName)) {
+    const code = character.codePointAt(0) ?? 0;
+    const unsafe =
+      code < 0x20 ||
+      code === 0x7f ||
+      unsafeFileNameCharacters.includes(character) ||
+      /\s/u.test(character);
+
+    if (unsafe) {
+      continue;
+    }
+
+    if (encoder.encode(kept + character).byteLength > maxProjectNameBytes) {
+      break;
+    }
+
+    kept += character;
+  }
+
+  return kept ? `mytrophy-${kept}` : IdDownloadStem(fallbackId);
+}
+
+/**
+ * File name a user downloads, from a stem (`DownloadStem` or
+ * `IdDownloadStem`): `<stem>.3mf` (the model), `<stem>.glb` (the scene),
+ * `<stem>-stl.zip`, or `<stem>-<role>.<format>` (`-base.3mf`, `-piece.stl`,
+ * `-route.stl`). ZIP entries use the STL names.
  */
 export function ModelDownloadName(
-  modelId: string,
+  stem: string,
   role: ModelFileRole,
   format: ModelFileFormat,
 ): string {
-  const prefix = `mytrophy-${modelId.slice(0, 8)}`;
-
   if (role === modelBundleRoles[0] || role === modelBundleRoles[3]) {
-    return `${prefix}.${format}`;
+    return `${stem}.${format}`;
   }
 
   if (format === 'zip') {
-    return `${prefix}-stl.zip`;
+    return `${stem}-stl.zip`;
   }
 
-  return `${prefix}-${role}.${format}`;
+  return `${stem}-${role}.${format}`;
 }
 
 /**
@@ -123,12 +171,30 @@ export function ParsePlateFileName(fileName: string): PlateFileName | null {
 }
 
 /**
- * File name of a nameplate download: `mytrophy-<project id8>-plate.3mf`,
- * `-plate.stl`, `-plate-board.stl` or `-plate-text.stl`.
+ * File name of a nameplate download: `<stem>-plate.3mf`, `-plate.stl`,
+ * `-plate-board.stl` or `-plate-text.stl`.
  */
 export function PlateDownloadName(
-  projectId: string,
+  stem: string,
   fileName: PlateFileName,
 ): string {
-  return `mytrophy-${projectId.slice(0, 8)}-${fileName}`;
+  return `${stem}-${fileName}`;
+}
+
+/**
+ * `Content-Disposition` of a download: `filename*` carries the UTF-8 name
+ * (RFC 6266, percent-encoded), `filename` an ASCII fallback for old clients.
+ * The header stays plain ASCII.
+ */
+export function AttachmentDisposition(
+  fileName: string,
+  asciiFallback: string,
+): string {
+  const encoded = encodeURIComponent(fileName).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  const fallback = asciiFallback.replace(/[^\x20-\x7e]|["\\]/g, '_');
+
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }

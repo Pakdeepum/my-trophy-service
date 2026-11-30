@@ -62,9 +62,10 @@ The following endpoints exist; the rest come in later phases:
 
 ## Implemented (nameplate N5, downloads)
 
-- `GET /api/models/:id/files/:fileName` also takes `base.3mf`, `piece.stl` and `scene.glb` (`model/gltf-binary`). Download names: `mytrophy-<id8>-base.3mf`, `-piece.stl`, `mytrophy-<id8>.glb`.
+- `GET /api/models/:id/files/:fileName` also takes `base.3mf`, `piece.stl` and `scene.glb` (`model/gltf-binary`).
+- Download names (model and nameplate files): `mytrophy-<project name>` (`DownloadStem`: no spaces, no `\ / : * ? " < > |` or control characters, at most 150 UTF-8 bytes, Thai kept; `mytrophy-<id8>` when nothing is left) plus the suffix (`.3mf`, `-stl.zip`, `-base.3mf`, `-piece.stl`, `.glb`, `-plate.3mf`, …). `AttachmentDisposition` writes `filename*=UTF-8''…` and an ASCII `filename` with the id stem. Every model file download reads the project for its name.
 - A model whose record lists `base.3mf` (generated from N5 on):
-  - `parts.zip`: when the project's text fits the model's shape and size (`PlateSpecOf`, `plates/plate-spec.ts`), `model.bundle` (`kind: 'zip'`) returns the ZIP with the nameplate STLs and that file is streamed; otherwise the stored ZIP.
+  - `parts.zip`: `model.bundle` (`kind: 'zip'`) for every model: the entries take the project name, and the nameplate STLs are added when the project's text fits the model's shape and size (`PlateSpecOf`, `plates/plate-spec.ts`, models with `base.3mf` only).
   - `scene.glb`: `model.bundle` (`kind: 'glb'`) with the parts (name from the record, else the member roles), the base facts and the project's current base filament, and the nameplate when it fits. Not in the record. 404 for older models.
 - `GET /api/projects/:id/plate/:fileName` (`plates/plates.controller.ts`, `PlatesGatewayService`): `ParsePlateFileName`, then the project, then `model.buildPlate` with the project's frame, text and plate filaments. 404 for an unknown name, no text, or text that no longer fits. The returned path must be under `plates/<projectId>/` (else 502). Download names `mytrophy-<project id8>-plate.3mf` and so on.
 - Both RPCs use `rpcTimeouts.bundle` (120 s). Streamed paths must stay inside `models/<id>/` (`StreamStored`).

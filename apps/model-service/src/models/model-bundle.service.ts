@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   CreateRpcError,
   FilamentLabel,
+  IdDownloadStem,
   IsErrnoCode,
   ModelDownloadName,
   ModelFilePath,
@@ -18,11 +19,10 @@ import {
   type Filament,
   type ModelBundlePayload,
   type ModelBundleResult,
-  type PlateSpec,
 } from '@app/contracts';
 import { EncodeGlb, type GlbMesh } from '../export/glb-writer.js';
 import { ParseBinaryStlIndexed } from '../export/stl-writer.js';
-import { AppendZipEntries } from '../export/zip-append.js';
+import { AppendZipEntries, RenameZipEntries } from '../export/zip-append.js';
 import {
   IsPlateSpec,
   IsUuidV4,
@@ -40,12 +40,15 @@ const bundleVersion = 1;
 const hexColorPattern = /^#[0-9a-f]{6}$/i;
 const maxPartNameChars = 300;
 
+// `mytrophy-` plus at most 150 bytes of project name
+const maxDownloadStemBytes = 159;
+
 /**
  * True for the parts list of a bundle: known, unique part roles, each with a
- * name and a hex color.
+ * name and a hex color. It may be empty (a ZIP does not use it).
  */
 function IsBundleParts(value: unknown): value is BundlePart[] {
-  if (!Array.isArray(value) || value.length === 0) {
+  if (!Array.isArray(value)) {
     return false;
   }
 
@@ -62,6 +65,26 @@ function IsBundleParts(value: unknown): value is BundlePart[] {
         part.name.length <= maxPartNameChars &&
         typeof part.color === 'string' &&
         hexColorPattern.test(part.color),
+    )
+  );
+}
+
+/**
+ * True for a download stem as `DownloadStem` makes it: `mytrophy-` and at
+ * most 150 bytes of name, nothing a file name cannot hold, no space.
+ */
+function IsDownloadStem(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.startsWith('mytrophy-') &&
+    value.length > 'mytrophy-'.length &&
+    new TextEncoder().encode(value).byteLength <= maxDownloadStemBytes &&
+    !Array.from(value).some(
+      (character) =>
+        (character.codePointAt(0) ?? 0) < 0x20 ||
+        character === '\u007f' ||
+        '\\/:*?"<>|'.includes(character) ||
+        /\s/u.test(character),
     )
   );
 }
@@ -86,9 +109,10 @@ function ShortHash(value: unknown): string {
 /**
  * Builds the model files made at download (`model.bundle`) and keeps the
  * latest variant of each per model:
- * - `models/<id>/parts-<key>.zip`: the stored STL ZIP plus the nameplate
- *   STLs (`…-plate.stl`, `…-plate-text.stl`), appended without
- *   recompressing the stored entries.
+ * - `models/<id>/parts-<key>.zip`: the stored STL ZIP with its entries
+ *   named after the project (`<stem>-body.stl`), plus the nameplate STLs
+ *   (`<stem>-plate.stl`, `<stem>-plate-text.stl`) when there is one. The
+ *   stored entries are not recompressed.
  * - `models/<id>/scene-<key>.glb`: the assembled scene for Blender: the base
  *   at the origin, the terrain parts on its pocket floor, the nameplate on
  *   its rim, each in its filament color.
@@ -106,27 +130,33 @@ export class ModelBundleService {
 
   /**
    * `model.bundle`: build or reuse the file. Throws INVALID_PAYLOAD for a
-   * bad payload (a ZIP without a nameplate included), INVALID_PLATE_TEXT
-   * when the text does not fit, NOT_FOUND when a stored model file is gone.
+   * bad payload (a GLB without the base facts or parts included),
+   * INVALID_PLATE_TEXT when the text does not fit, NOT_FOUND when a stored
+   * model file is gone.
    */
   Bundle(payload: ModelBundlePayload): Promise<ModelBundleResult> {
     const base = payload?.base;
+    const baseValid =
+      base === null ||
+      (typeof base === 'object' &&
+        IsPositive(base.pocketFloorMm) &&
+        IsPositive(base.heightMm) &&
+        typeof base.filament?.hex === 'string' &&
+        hexColorPattern.test(base.filament.hex));
     const valid =
       IsUuidV4(payload?.modelId) &&
       IsUuidV4(payload.projectId) &&
       (modelBundleKinds as readonly unknown[]).includes(payload.kind) &&
+      IsDownloadStem(payload.downloadStem) &&
       IsBundleParts(payload.parts) &&
-      typeof base === 'object' &&
-      base !== null &&
-      IsPositive(base.pocketFloorMm) &&
-      IsPositive(base.heightMm) &&
-      typeof base.filament?.hex === 'string' &&
-      hexColorPattern.test(base.filament.hex) &&
+      baseValid &&
       (payload.plate === null || IsPlateSpec(payload.plate));
-    const plate = valid ? payload.plate : null;
 
-    // A ZIP is only built with a nameplate (else the stored one is served)
-    if (!valid || (payload.kind === 'zip' && !plate)) {
+    // The GLB places the parts in the base
+    if (
+      !valid ||
+      (payload.kind === 'glb' && (!base || payload.parts.length === 0))
+    ) {
       throw CreateRpcError(
         apiErrorCodes.invalidPayload,
         'Invalid model bundle payload',
@@ -134,34 +164,52 @@ export class ModelBundleService {
     }
 
     return this.plateFilesService.RunSerialized(payload.projectId, () =>
-      payload.kind === 'zip' && plate
-        ? this.BuildZip(payload, plate)
-        : this.BuildGlb(payload),
+      payload.kind === 'glb' && base
+        ? this.BuildGlb(payload, base)
+        : this.BuildZip(payload),
     );
   }
 
   /**
-   * The stored STL ZIP with the nameplate STLs added.
+   * The stored STL ZIP with its entries named after the download stem
+   * (`mytrophy-<id8>-body.stl` becomes `<stem>-body.stl`), plus the
+   * nameplate STLs when there is a nameplate.
    */
   private async BuildZip(
     payload: ModelBundlePayload,
-    spec: PlateSpec,
   ): Promise<ModelBundleResult> {
-    const { modelId, projectId } = payload;
-    const plate = await this.plateFilesService.Ensure(projectId, spec);
-    const key = ShortHash({ version: bundleVersion, plate: plate.key });
+    const { modelId, projectId, downloadStem } = payload;
+    const plate = payload.plate
+      ? await this.plateFilesService.Ensure(projectId, payload.plate)
+      : null;
+    const key = ShortHash({
+      version: bundleVersion,
+      downloadStem,
+      plate: plate?.key ?? null,
+    });
 
     return this.Store(modelId, 'parts', 'zip', key, async () => {
-      const [stored, board, text] = await Promise.all([
-        this.ReadModelFile(ModelFilePath(modelId, 'parts', 'zip')),
+      const storedPrefix = `${IdDownloadStem(modelId)}-`;
+      const renamed = RenameZipEntries(
+        await this.ReadModelFile(ModelFilePath(modelId, 'parts', 'zip')),
+        (name) =>
+          name.startsWith(storedPrefix)
+            ? `${downloadStem}-${name.slice(storedPrefix.length)}`
+            : name,
+      );
+
+      if (!plate) {
+        return renamed;
+      }
+
+      const [board, text] = await Promise.all([
         this.storageService.ReadFile(plate.files['plate-board.stl']),
         this.storageService.ReadFile(plate.files['plate-text.stl']),
       ]);
-      const prefix = `mytrophy-${modelId.slice(0, 8)}`;
 
-      return AppendZipEntries(stored, {
-        [`${prefix}-plate.stl`]: board,
-        [`${prefix}-plate-text.stl`]: text,
+      return AppendZipEntries(renamed, {
+        [`${downloadStem}-plate.stl`]: board,
+        [`${downloadStem}-plate-text.stl`]: text,
       });
     });
   }
@@ -172,8 +220,9 @@ export class ModelBundleService {
    */
   private async BuildGlb(
     payload: ModelBundlePayload,
+    base: NonNullable<ModelBundlePayload['base']>,
   ): Promise<ModelBundleResult> {
-    const { modelId, projectId, parts, base } = payload;
+    const { modelId, projectId, parts, downloadStem } = payload;
     const plate = payload.plate
       ? await this.plateFilesService.Ensure(projectId, payload.plate)
       : null;
@@ -184,6 +233,7 @@ export class ModelBundleService {
     ];
     const key = ShortHash({
       version: bundleVersion,
+      downloadStem,
       parts,
       base: [base.pocketFloorMm, base.heightMm, filamentKey(base.filament)],
       plate: plate?.key ?? null,
@@ -239,7 +289,7 @@ export class ModelBundleService {
         );
       }
 
-      return EncodeGlb(meshes, ModelDownloadName(modelId, 'scene', 'glb'));
+      return EncodeGlb(meshes, ModelDownloadName(downloadStem, 'scene', 'glb'));
     });
   }
 

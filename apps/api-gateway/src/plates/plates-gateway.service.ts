@@ -7,6 +7,9 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  AttachmentDisposition,
+  DownloadStem,
+  IdDownloadStem,
   ParsePlateFileName,
   PlateDownloadName,
   StorageService,
@@ -41,8 +44,9 @@ export class PlatesGatewayService {
   /**
    * Open a nameplate file of a project's current text, shape, size and
    * colors (`plate.3mf`, `plate.stl`, `plate-board.stl`, `plate-text.stl`).
-   * model-service builds the files once per text and colors. 404 for an
-   * unknown name, a project without text, or text that no longer fits.
+   * model-service builds the files once per text and colors. The download
+   * is named `mytrophy-<project name>-<file>`. 404 for an unknown name, a
+   * project without text, or text that no longer fits.
    */
   async OpenFile(projectId: string, fileName: string): Promise<StreamableFile> {
     const name = ParsePlateFileName(fileName);
@@ -93,7 +97,10 @@ export class PlatesGatewayService {
 
     return new StreamableFile(this.storageService.CreateReadStream(path), {
       type: modelFileContentTypes[name.endsWith('.3mf') ? '3mf' : 'stl'],
-      disposition: `attachment; filename="${PlateDownloadName(projectId, name)}"`,
+      disposition: AttachmentDisposition(
+        PlateDownloadName(DownloadStem(project.name, projectId), name),
+        PlateDownloadName(IdDownloadStem(projectId), name),
+      ),
       length: info.bytes,
     });
   }

@@ -2,6 +2,14 @@ import { zipSync } from 'fflate';
 
 const endRecordSignature = 0x06054b50;
 const centralRecordSignature = 0x02014b50;
+const localHeaderSignature = 0x04034b50;
+const localHeaderBytes = 30;
+const centralRecordBytes = 46;
+
+// General purpose flags: sizes in a data descriptor after the data (bit 3),
+// UTF-8 file name (bit 11)
+const dataDescriptorFlag = 0x0008;
+const utf8NameFlag = 0x0800;
 const endRecordBytes = 22;
 const maxCommentBytes = 0xffff;
 
@@ -14,6 +22,7 @@ interface ZipDirectory {
   directoryBytes: number;
   names: string[];
   localHeaderOffsets: number[];
+  centralRecordOffsets: number[];
 }
 
 /**
@@ -58,6 +67,7 @@ function ReadZipDirectory(zip: Uint8Array): ZipDirectory {
 
   const names: string[] = [];
   const localHeaderOffsets: number[] = [];
+  const centralRecordOffsets: number[] = [];
   const decoder = new TextDecoder();
   let offset = directoryOffset;
 
@@ -70,6 +80,7 @@ function ReadZipDirectory(zip: Uint8Array): ZipDirectory {
     const extraBytes = view.getUint16(offset + 30, true);
     const commentBytes = view.getUint16(offset + 32, true);
 
+    centralRecordOffsets.push(offset);
     localHeaderOffsets.push(view.getUint32(offset + 42, true));
     names.push(
       decoder.decode(zip.subarray(offset + 46, offset + 46 + nameBytes)),
@@ -83,6 +94,7 @@ function ReadZipDirectory(zip: Uint8Array): ZipDirectory {
     directoryBytes,
     names,
     localHeaderOffsets,
+    centralRecordOffsets,
   };
 }
 
@@ -167,6 +179,128 @@ export function AppendZipEntries(
   view.setUint32(offset + 12, directoryBytes, true);
   view.setUint32(offset + 16, directoryOffset, true);
   view.setUint16(offset + 20, 0, true);
+
+  return result;
+}
+
+/**
+ * Give the entries of a ZIP new names without recompressing them: each
+ * entry's compressed data is copied as it is, under a new local header and
+ * central record with the new name (UTF-8 flag set when it is not ASCII).
+ * Extra fields and comments are dropped; sizes from a data descriptor move
+ * into the local header. Two entries with the same new name throw.
+ */
+export function RenameZipEntries(
+  zip: Uint8Array,
+  Rename: (name: string) => string,
+): Uint8Array {
+  const directory = ReadZipDirectory(zip);
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const encoder = new TextEncoder();
+  const entries = directory.names.map((name, index) => {
+    const record = directory.centralRecordOffsets[index];
+    const local = directory.localHeaderOffsets[index];
+
+    if (view.getUint32(local, true) !== localHeaderSignature) {
+      throw new Error('Broken ZIP local header');
+    }
+
+    const dataStart =
+      local +
+      localHeaderBytes +
+      view.getUint16(local + 26, true) +
+      view.getUint16(local + 28, true);
+    const newName = Rename(name);
+    const nameBytes = encoder.encode(newName);
+
+    return {
+      record,
+      newName,
+      nameBytes,
+      ascii: nameBytes.byteLength === newName.length,
+      data: zip.subarray(
+        dataStart,
+        dataStart + view.getUint32(record + 20, true),
+      ),
+    };
+  });
+
+  if (new Set(entries.map((entry) => entry.newName)).size !== entries.length) {
+    throw new Error('Duplicate ZIP entry after renaming');
+  }
+
+  const localBytes = entries.reduce(
+    (sum, entry) =>
+      sum +
+      localHeaderBytes +
+      entry.nameBytes.byteLength +
+      entry.data.byteLength,
+    0,
+  );
+  const directoryBytes = entries.reduce(
+    (sum, entry) => sum + centralRecordBytes + entry.nameBytes.byteLength,
+    0,
+  );
+
+  if (localBytes + directoryBytes >= 0xffffffff) {
+    throw new Error('ZIP too large to rename');
+  }
+
+  /**
+   * General purpose flags of a renamed entry: no data descriptor, UTF-8 for
+   * a name that is not ASCII, the stored rest.
+   */
+  const Flags = (entry: { record: number; ascii: boolean }): number =>
+    (view.getUint16(entry.record + 8, true) &
+      ~dataDescriptorFlag &
+      ~utf8NameFlag) |
+    (entry.ascii ? 0 : utf8NameFlag);
+  const result = new Uint8Array(localBytes + directoryBytes + endRecordBytes);
+  const out = new DataView(result.buffer);
+  const localOffsets: number[] = [];
+  let offset = 0;
+
+  // Local headers with the new names, each followed by its data
+  for (const entry of entries) {
+    const flags = Flags(entry);
+
+    localOffsets.push(offset);
+    out.setUint32(offset, localHeaderSignature, true);
+    out.setUint16(offset + 4, view.getUint16(entry.record + 6, true), true);
+    out.setUint16(offset + 6, flags, true);
+
+    // Method, time, date, CRC, compressed and uncompressed size
+    result.set(zip.subarray(entry.record + 10, entry.record + 28), offset + 8);
+    out.setUint16(offset + 26, entry.nameBytes.byteLength, true);
+    out.setUint16(offset + 28, 0, true);
+    result.set(entry.nameBytes, offset + localHeaderBytes);
+    offset += localHeaderBytes + entry.nameBytes.byteLength;
+    result.set(entry.data, offset);
+    offset += entry.data.byteLength;
+  }
+
+  // Central records: the stored fields, the new name and offset
+  entries.forEach((entry, index) => {
+    const flags = Flags(entry);
+
+    result.set(
+      zip.subarray(entry.record, entry.record + centralRecordBytes),
+      offset,
+    );
+    out.setUint16(offset + 8, flags, true);
+    out.setUint16(offset + 28, entry.nameBytes.byteLength, true);
+    out.setUint16(offset + 30, 0, true);
+    out.setUint16(offset + 32, 0, true);
+    out.setUint32(offset + 42, localOffsets[index], true);
+    result.set(entry.nameBytes, offset + centralRecordBytes);
+    offset += centralRecordBytes + entry.nameBytes.byteLength;
+  });
+
+  out.setUint32(offset, endRecordSignature, true);
+  out.setUint16(offset + 8, entries.length, true);
+  out.setUint16(offset + 10, entries.length, true);
+  out.setUint32(offset + 12, directoryBytes, true);
+  out.setUint32(offset + 16, localBytes, true);
 
   return result;
 }

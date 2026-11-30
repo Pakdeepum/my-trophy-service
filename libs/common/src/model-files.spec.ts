@@ -1,4 +1,7 @@
 import {
+  AttachmentDisposition,
+  DownloadStem,
+  IdDownloadStem,
   IsModelFileCombo,
   ModelDownloadName,
   ModelFilePath,
@@ -53,29 +56,47 @@ describe('model file helpers', () => {
   });
 
   it('builds storage paths and download names', () => {
+    const stem = IdDownloadStem(modelId);
+
+    expect(stem).toBe('mytrophy-0f8e2c4a');
     expect(ModelFilePath(modelId, 'parts', 'zip')).toBe(
       `models/${modelId}/parts.zip`,
     );
-    expect(ModelDownloadName(modelId, 'model', '3mf')).toBe(
+    expect(ModelDownloadName(stem, 'model', '3mf')).toBe(
       'mytrophy-0f8e2c4a.3mf',
     );
-    expect(ModelDownloadName(modelId, 'parts', 'zip')).toBe(
+    expect(ModelDownloadName(stem, 'parts', 'zip')).toBe(
       'mytrophy-0f8e2c4a-stl.zip',
     );
-    expect(ModelDownloadName(modelId, 'base', 'stl')).toBe(
+    expect(ModelDownloadName(stem, 'base', 'stl')).toBe(
       'mytrophy-0f8e2c4a-base.stl',
     );
-    expect(ModelDownloadName(modelId, 'route', 'stl')).toBe(
+    expect(ModelDownloadName(stem, 'route', 'stl')).toBe(
       'mytrophy-0f8e2c4a-route.stl',
     );
-    expect(ModelDownloadName(modelId, 'base', '3mf')).toBe(
+    expect(ModelDownloadName(stem, 'base', '3mf')).toBe(
       'mytrophy-0f8e2c4a-base.3mf',
     );
-    expect(ModelDownloadName(modelId, 'piece', 'stl')).toBe(
+    expect(ModelDownloadName(stem, 'piece', 'stl')).toBe(
       'mytrophy-0f8e2c4a-piece.stl',
     );
-    expect(ModelDownloadName(modelId, 'scene', 'glb')).toBe(
+    expect(ModelDownloadName(stem, 'scene', 'glb')).toBe(
       'mytrophy-0f8e2c4a.glb',
+    );
+  });
+
+  it('names downloads after the project without spaces and unsafe characters', () => {
+    expect(DownloadStem('ATM - 10.19 กม. - 29 พ.ย.', modelId)).toBe(
+      'mytrophy-ATM-10.19กม.-29พ.ย.',
+    );
+    expect(DownloadStem('a/b\\c:d*e?f"g<h>i|j\tk', modelId)).toBe(
+      'mytrophy-abcdefghijk',
+    );
+    expect(DownloadStem('  / ?  ', modelId)).toBe('mytrophy-0f8e2c4a');
+
+    // At most 150 UTF-8 bytes of name: 50 Thai characters
+    expect(DownloadStem('ก'.repeat(120), modelId)).toBe(
+      `mytrophy-${'ก'.repeat(50)}`,
     );
   });
 
@@ -84,8 +105,20 @@ describe('model file helpers', () => {
     expect(ParsePlateFileName('plate-text.stl')).toBe('plate-text.stl');
     expect(ParsePlateFileName('plate.zip')).toBeNull();
     expect(ParsePlateFileName('../plate.stl')).toBeNull();
-    expect(PlateDownloadName(modelId, 'plate.stl')).toBe(
-      'mytrophy-0f8e2c4a-plate.stl',
+    expect(PlateDownloadName('mytrophy-ATM', 'plate.stl')).toBe(
+      'mytrophy-ATM-plate.stl',
+    );
+  });
+
+  it('writes an ASCII Content-Disposition with the UTF-8 name', () => {
+    expect(
+      AttachmentDisposition("mytrophy-กม.(1)'.3mf", 'mytrophy-0f8e2c4a.3mf'),
+    ).toBe(
+      'attachment; filename="mytrophy-0f8e2c4a.3mf"; ' +
+        "filename*=UTF-8''mytrophy-%E0%B8%81%E0%B8%A1.%281%29%27.3mf",
+    );
+    expect(AttachmentDisposition('x', 'กa"')).toBe(
+      'attachment; filename="_a_"; filename*=UTF-8\'\'x',
     );
   });
 

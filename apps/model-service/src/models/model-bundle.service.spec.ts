@@ -98,6 +98,7 @@ describe('ModelBundleService', () => {
     modelId,
     projectId,
     kind: 'zip',
+    downloadStem: 'mytrophy-ATM-10.19กม.',
     parts: [
       { role: 'body', name: 'Terrain - Beige', color: '#c9b38f' },
       { role: 'route', name: 'Route - Red', color: '#d32f2f' },
@@ -145,7 +146,7 @@ describe('ModelBundleService', () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  it('adds the two nameplate STLs to the stored ZIP and reuses the result', async () => {
+  it('names the ZIP entries after the project, adds the nameplate STLs and reuses the result', async () => {
     const first = await service.Bundle(Payload());
     const entries = unzipSync(await storage.ReadFile(first.path));
 
@@ -153,19 +154,24 @@ describe('ModelBundleService', () => {
       new RegExp(`^models/${modelId}/parts-[0-9a-f]{16}\\.zip$`),
     );
     expect(Object.keys(entries)).toEqual([
-      'mytrophy-0f8e2c4a-body.stl',
-      'mytrophy-0f8e2c4a-route.stl',
-      'mytrophy-0f8e2c4a-base.stl',
+      'mytrophy-ATM-10.19กม.-body.stl',
+      'mytrophy-ATM-10.19กม.-route.stl',
+      'mytrophy-ATM-10.19กม.-base.stl',
       'ATTRIBUTION.txt',
-      'mytrophy-0f8e2c4a-plate.stl',
-      'mytrophy-0f8e2c4a-plate-text.stl',
+      'mytrophy-ATM-10.19กม.-plate.stl',
+      'mytrophy-ATM-10.19กม.-plate-text.stl',
     ]);
     expect(strFromU8(entries['ATTRIBUTION.txt'])).toBe('Data\n');
+    expect(entries['mytrophy-ATM-10.19กม.-body.stl']).toEqual(
+      BoxStl([20, 20, 8]),
+    );
 
     // The plate sits on the rim (z 0 to 1.6), the letters above it
-    const board = ParseBinaryStlIndexed(entries['mytrophy-0f8e2c4a-plate.stl']);
+    const board = ParseBinaryStlIndexed(
+      entries['mytrophy-ATM-10.19กม.-plate.stl'],
+    );
     const letters = ParseBinaryStlIndexed(
-      entries['mytrophy-0f8e2c4a-plate-text.stl'],
+      entries['mytrophy-ATM-10.19กม.-plate-text.stl'],
     );
     const boardZ = board.vertProperties.filter((_, index) => index % 3 === 2);
     const lettersZ = letters.vertProperties.filter(
@@ -190,6 +196,16 @@ describe('ModelBundleService', () => {
       path.posix.basename(second.path),
     ]);
     expect(plateFiles).toHaveLength(4);
+
+    // Without a nameplate: the stored entries, renamed
+    const plain = await service.Bundle(Payload({ plate: null }));
+
+    expect(Object.keys(unzipSync(await storage.ReadFile(plain.path)))).toEqual([
+      'mytrophy-ATM-10.19กม.-body.stl',
+      'mytrophy-ATM-10.19กม.-route.stl',
+      'mytrophy-ATM-10.19กม.-base.stl',
+      'ATTRIBUTION.txt',
+    ]);
   });
 
   it('builds the assembled GLB with the nameplate on the rim', async () => {
@@ -228,11 +244,24 @@ describe('ModelBundleService', () => {
     expect(PositionBox(3).max[1]).toBeCloseTo(0.012, 6);
   });
 
-  it('builds a GLB without a nameplate and rejects a ZIP without one', async () => {
+  it('builds a GLB without a nameplate and rejects bad payloads', async () => {
     const built = await service.Bundle(Payload({ kind: 'glb', plate: null }));
 
     expect(built.bytes).toBeGreaterThan(0);
-    expect(() => service.Bundle(Payload({ plate: null }))).toThrow();
+    expect(() =>
+      service.Bundle(Payload({ kind: 'glb', base: null })),
+    ).toThrow();
+    expect(() => service.Bundle(Payload({ kind: 'glb', parts: [] }))).toThrow();
+
+    for (const downloadStem of [
+      'ATM',
+      'mytrophy-',
+      'mytrophy-a b',
+      'mytrophy-a/b',
+    ]) {
+      expect(() => service.Bundle(Payload({ downloadStem }))).toThrow();
+    }
+
     expect(() =>
       service.Bundle(
         Payload({

@@ -272,16 +272,20 @@ export interface BundlePart {
 
 /**
  * TCP payload of `modelPatterns.bundle`.
- * - `zip` needs `plate` (without one the gateway serves the stored ZIP).
- * - `glb` uses `parts`, `base` (the body bottom sits on `pocketFloorMm`, the
- *   plate on `heightMm`) and `plate` when set.
+ * - `downloadStem`: `mytrophy-<project name>` (`DownloadStem`); ZIP entries
+ *   and the GLB scene are named with it.
+ * - `zip` renames the stored entries and adds the nameplate STLs when
+ *   `plate` is set.
+ * - `glb` needs `base` (the body bottom sits on `pocketFloorMm`, the plate
+ *   on `heightMm`) and uses `parts` and `plate` when set.
  */
 export interface ModelBundlePayload {
   modelId: string;
   projectId: string;
   kind: ModelBundleKind;
+  downloadStem: string;
   parts: BundlePart[];
-  base: { pocketFloorMm: number; heightMm: number; filament: Filament };
+  base: { pocketFloorMm: number; heightMm: number; filament: Filament } | null;
   plate: PlateSpec | null;
 }
 
