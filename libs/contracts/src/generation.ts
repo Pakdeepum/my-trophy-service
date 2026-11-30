@@ -533,10 +533,18 @@ export const plateCharacters =
 /**
  * Nameplate solid: the plate and the raised letters on it (mm). Printed
  * flat, letters up, so one filament change at `plateMm` gives both colors.
+ * - `insetMm`: the plate stays this far inside both edges of the rim's flat
+ *   top (the chamfer edge and the outer edge), so a small glue misalignment
+ *   does not hang over.
+ * - `marginMm`: air between the ink and the plate edge.
+ * - `maxLines`: text lines per terrain size.
  */
 export const plateGeometry = {
   plateMm: 1.6,
   textMm: 0.6,
+  insetMm: 0.2,
+  marginMm: 0.5,
+  maxLines: { 100: 1, 150: 2, 200: 2 },
 } as const;
 
 /**

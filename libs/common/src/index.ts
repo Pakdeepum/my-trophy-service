@@ -16,6 +16,7 @@ export * from './waterway-files.js';
 export * from './wikidata-files.js';
 export * from './landmark-model-files.js';
 export * from './print-colors.js';
+export * from './plate-layout.js';
 export * from './filament-label.js';
 export * from './step-timer.js';
 export * from './route-path.js';

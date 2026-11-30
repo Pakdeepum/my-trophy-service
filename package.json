@@ -17,6 +17,7 @@
     "check:3mf": "node scripts/check-3mf.mjs",
     "build:bases": "nest build model-service && node --env-file-if-exists=.env dist/apps/model-service/apps/model-service/src/base/write-base-files.js",
     "build:glyph-sheet": "nest build model-service && node --env-file-if-exists=.env dist/apps/model-service/apps/model-service/src/plate/write-glyph-sheet.js",
+    "build:plate-samples": "nest build model-service && node --env-file-if-exists=.env dist/apps/model-service/apps/model-service/src/plate/write-plate-samples.js",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",

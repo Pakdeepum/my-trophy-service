@@ -73,6 +73,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `models/<modelId>/`: generated files. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), `base.stl` (from P6 on), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member.
 - `bases/mytrophy-base-<shape>-<size>mm.stl` + `bases/bases.json`: the 15 standalone base trays, written by `npm run build:bases`. Not committed; rebuild them after a base constant changes.
 - `plates/mytrophy-glyph-sheet.3mf` + `plates/mytrophy-glyph-sheet-plate.stl` / `-letters.stl`: the nameplate glyph test sheet (every plate character at real size, black plate and white letters), written by `npm run build:glyph-sheet`. Not committed.
+- `plates/samples/mytrophy-plate-<shape>-<size>mm.3mf` + `.stl`: one sample nameplate per shape and size with every line full, written by `npm run build:plate-samples`. Not committed.
 
 **Model files:** `libs/common/src/model-files.ts` holds the path, role/format and download-name rules. Part roles and `base` (`modelBaseRole`) go with `stl`, `model` with `3mf`, and `parts` with `zip`. The base is not a part role: it is not in the colored object and never counts as a color.
 
@@ -114,7 +115,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 **Magnets and base:** `magnetGeometry` (holes Ø5.2 × 5.2 mm for Ø5 × 5 mm magnets, 48 segments drawn outside the circle, 1 mm roof, rays at 90/210/330°, 0.65 of the way to the outline) and `baseGeometry` (clearance 0.3 mm, chamfer 0.6 mm, rim 8/14.5/14.5 mm per size (room for the nameplate, `docs/plan-nameplate.md`), pocket 4 mm, 1.2 mm under the holes, engrave 1 mm, text "My Trophy" at 6 % of the size with a stroke of 15 % of the cap height, 10 mm plate gap in the 3MF) in the same file.
 
-**Nameplate** (`docs/plan-nameplate.md`): `plateFont` (stroke 0.8 mm, smallest gap 0.5 mm, cap 3.9, x-height 2.6, descender 1.3 mm as centerlines, 4 mm monospace cells, 0.5 mm between lines, 48-segment stroke ends), `plateCharacters` (A–Z, a–z, 0–9, space, `. , : - / & ' ! ( ) #`), `plateLineHeightMm` (6 mm of ink per line) and `plateGeometry` (plate 1.6 mm, letters 0.6 mm) in the same file.
+**Nameplate** (`docs/plan-nameplate.md`): `plateFont` (stroke 0.8 mm, smallest gap 0.5 mm, cap 3.9, x-height 2.6, descender 1.3 mm as centerlines, 4 mm monospace cells, 0.5 mm between lines, 48-segment stroke ends), `plateCharacters` (A–Z, a–z, 0–9, space, `. , : - / & ' ! ( ) #`), `plateLineHeightMm` (6 mm of ink per line) and `plateGeometry` (plate 1.6 mm, letters 0.6 mm, 0.2 mm inset from both rim edges, 0.5 mm margin around the ink, 1 line at 100 mm and 2 at 150 and 200 mm) in the same file. `libs/common/src/plate-layout.ts` holds the band offsets, the line paths and `PlateLineLimits` (pure math, shared by model-service and later project-service).
 
 **Print colors** (`libs/common/src/print-colors.ts`): `PrintSlots` (the 6 terrain slots, the route, and buildings and roads while on), `CountPrintColors` (distinct filaments), and `ExcessPrintColors`. The frontend has a copy in `src/lib/printColors.ts`.
 
@@ -193,6 +194,7 @@ Run from `MyTrophyService/`. Copy `.env.example` to `.env` first.
 | `npm run check:3mf -- <file.3mf>` | Check a 3MF: entries, parent object, colors, each mesh object with manifold-3d, overlap between the parts of the parent, and the placement of separate objects (the base) |
 | `npm run build:bases` | Build model-service, then write the 15 standalone base STLs to `storage/bases/`. Stop `dev:model` first: the build clears its `dist` folder. |
 | `npm run build:glyph-sheet` | Build model-service, then write the nameplate glyph test sheet (3MF + 2 STLs) to `storage/plates/`. Stop `dev:model` first, as above. |
+| `npm run build:plate-samples` | Build model-service, then write 15 sample nameplates (every shape and size, lines full) to `storage/plates/samples/`. Stop `dev:model` first, as above. |
 
 Run each `dev:*` script in its own terminal. Check with `curl http://localhost:4000/api/health`.
 
