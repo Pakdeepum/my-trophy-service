@@ -498,6 +498,55 @@ export const baseGeometry = {
 } as const;
 
 /**
+ * Monospace single-stroke font of the nameplate, the same size at every
+ * frame size. Heights are stroke centerlines above the baseline; the ink
+ * reaches half a stroke further.
+ * - `strokeMm`: letter stroke width.
+ * - `minGapMm`: smallest gap between two strokes that do not join, so the
+ *   centerlines of parallel strokes are at least stroke + gap apart.
+ * - `capHeightMm`, `xHeightMm`, `descenderMm`: capitals and ascenders, lower
+ *   case, and descenders below the baseline. The x-height holds three bars
+ *   (e, s): 3 strokes and 2 gaps of ink.
+ * - `advanceMm`: cell width of every character. The widest glyph (m, w, M,
+ *   W) has 3 stems, so its ink is 3.4 mm and 0.6 mm stays to the next one.
+ * - `lineGapMm`: gap between the ink of two lines.
+ * - `capsuleSegments`: segments per full circle of a stroke end.
+ */
+export const plateFont = {
+  strokeMm: 0.8,
+  minGapMm: 0.5,
+  capHeightMm: 3.9,
+  xHeightMm: 2.6,
+  descenderMm: 1.3,
+  advanceMm: 4,
+  lineGapMm: 0.5,
+  capsuleSegments: 48,
+} as const;
+
+/**
+ * Every character the nameplate can print: English letters, digits, the
+ * space and a few symbols. No Thai.
+ */
+export const plateCharacters =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:-/&'!()#";
+
+/**
+ * Nameplate solid: the plate and the raised letters on it (mm). Printed
+ * flat, letters up, so one filament change at `plateMm` gives both colors.
+ */
+export const plateGeometry = {
+  plateMm: 1.6,
+  textMm: 0.6,
+} as const;
+
+/**
+ * Ink height of one nameplate text line (mm): from the descender bottom to
+ * the cap top, half a stroke beyond both centerlines (6 mm).
+ */
+export const plateLineHeightMm =
+  plateFont.capHeightMm + plateFont.descenderMm + plateFont.strokeMm;
+
+/**
  * Roles of files that bundle all parts: `model` (3MF) and `parts` (STL ZIP).
  */
 export const modelBundleRoles = ['model', 'parts'] as const;

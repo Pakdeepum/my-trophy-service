@@ -17,6 +17,7 @@ export const storageAreas = {
   grids: 'grids',
   landmarkModels: 'landmark-models',
   models: 'models',
+  plates: 'plates',
   roads: 'roads',
   routes: 'routes',
   tileCache: 'tile-cache',

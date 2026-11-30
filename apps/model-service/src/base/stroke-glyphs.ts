@@ -18,7 +18,7 @@ export const glyphGap = 0.35;
  * Points along an elliptic arc from `fromDeg` to `toDeg` (either direction),
  * `steps` segments, both ends included.
  */
-function ArcPoints(
+export function ArcPoints(
   center: PlanePoint,
   radiusX: number,
   radiusY: number,

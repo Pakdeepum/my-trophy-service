@@ -11,6 +11,15 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 - `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
 
+## Implemented (nameplate N2: plate font)
+
+- `plate/plate-font.ts`: `plateGlyphs`, hand-made single-stroke glyphs in mm for exactly `plateCharacters` (no font package), drawn for the 0.8 mm stroke: strokes that do not join keep their centerlines at least 1.3 mm apart (0.5 mm gap). Caps and digits 3.9 mm, lower case 2.6 mm (3 bars fit: e, s), ascenders 3.9, descenders −1.3 mm. At most 2.6 mm wide (m, w, M, W have 3 stems), so 0.6 mm stays between the widest glyphs in the 4 mm cells. O (2.6 mm) is wider than 0 (1.8 mm); I, l and 1 have different serifs.
+- `LayoutPlateLine(text)`: one 4 mm cell per character (code points), each glyph's centerline box centered in its cell, baseline at y = 0; throws for a character without a glyph.
+- `plate/plate-text.ts`: `BuildStrokeInk(wasm, strokes, strokeMm, closeMm)` (one capsule per segment, 48 segments per circle; a one-point stroke is a dot; Positive union; closing; simplify 0.005 mm) and `BuildPlateTextSection` (0.8 mm strokes, closing by 0.24 mm: fills only the wedges where strokes meet, under the 0.5 mm gap).
+- The base engraving keeps its own glyphs (`base/stroke-glyphs.ts`), so the base files did not change.
+- Tests (`plate-font.spec.ts`): exactly the plate characters; every glyph inside its cell and the line height; an opening just under the stroke radius loses under 0.03 mm² (no part under 0.8 mm); the closing keeps the pieces and counters of every glyph and adds under 0.6 mm² (W 0.52, M 0.47, # 0.44 are the most).
+- `plate/write-glyph-sheet.ts` (`npm run build:glyph-sheet`): 124 × 55.5 × 2.2 mm test sheet, 8 lines (every character, the sample text "Amazing thailand marathon 2026" / "21Km Finisher / 28 Nov 2026", and I l 1 O 0 r n m). `check:3mf`: both parts NoError, overlap 0.
+
 ## Implemented (pipeline 21: wider base rim, nameplate N1)
 
 - `baseGeometry.rimWidthMm` 8 / 14.5 / 14.5 mm (was 6 / 8 / 10), so the nameplate fits the flat top of the rim (rim minus the 0.6 mm chamfer: 7.4 / 13.9 / 13.9 mm). Pocket, floor, height, holes and engraving are unchanged. Plan: `../../docs/plan-nameplate.md`.
