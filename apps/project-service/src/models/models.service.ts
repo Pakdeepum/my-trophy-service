@@ -19,6 +19,7 @@ import { repositoryTokens } from '../persistence/repository-tokens.js';
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const hexColorPattern = /^#[0-9a-f]{6}$/i;
+const maxPartNameChars = 300;
 
 /**
  * Model records: save after generation, list per project, get one.
@@ -149,7 +150,9 @@ export class ModelsService {
   /**
    * Parts must be a non-empty list with unique part roles, a hex color, and a
    * matching `<role>.stl` file. `members` is optional; when set it lists
-   * unique part roles and starts with the part's own role.
+   * unique part roles and starts with the part's own role. `name` (from
+   * nameplate N5 on) is optional; when set it is a string of 1 to 300
+   * characters.
    */
   private PartsValid(parts: unknown, files: ModelFile[]): parts is ModelPart[] {
     if (!Array.isArray(parts) || parts.length === 0) {
@@ -172,6 +175,10 @@ export class ModelsService {
         (part) =>
           partRoles.includes(part?.role) &&
           MembersValid(part) &&
+          (part.name === undefined ||
+            (typeof part.name === 'string' &&
+              part.name.length > 0 &&
+              part.name.length <= maxPartNameChars)) &&
           typeof part.color === 'string' &&
           hexColorPattern.test(part.color) &&
           typeof part.triangleCount === 'number' &&

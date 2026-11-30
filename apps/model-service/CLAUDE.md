@@ -10,6 +10,18 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 - `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
+- `model.buildPlate { projectId, plate: PlateSpec }` returns `{ files: { 'plate.3mf', 'plate.stl', 'plate-board.stl', 'plate-text.stl' } }` (storage paths). `PlateSpec` is `{ shape, sizeMm, lines, plate, plateText }` (the two catalog filaments). Text that does not fit is `INVALID_PLATE_TEXT`, no text `INVALID_PAYLOAD`.
+- `model.bundle { modelId, projectId, kind: 'zip' | 'glb', parts[{ role, name, color }], base: { pocketFloorMm, heightMm, filament }, plate: PlateSpec | null }` returns `{ path, bytes }`. A `zip` needs a plate. A stored model file that is gone is `NOT_FOUND`.
+
+## Implemented (nameplate N5: downloads)
+
+- **At generation** (`WriteFiles`): `model.3mf` holds the terrain parts only (no base object, no 10 mm gap any more); `base.3mf` is the base alone (`EncodeThreeMf` with no parts: no color list, no parent, one uncolored build item); `piece.stl` is every part STL joined (`ConcatBinaryStl`: the triangles in part order, each part its own shell, no color). The ZIP is unchanged (parts, base STL, `ATTRIBUTION.txt`). `parts[].name` carries the 3MF part name. Measured on "ATM - 10.19 km" (pentagon 150 mm, 847k triangles): 21.8 s through the API; `piece.stl` 42.3 MB (the sum of the part STLs), `base.3mf` 30 kB.
+- **Nameplate files** (`plate/plate-files.service.ts`, `PlateFilesService`): `Build` checks the payload, then `Ensure` returns the stored files of the key or builds them (`BuildPlateSolids`; 3MF with part names `Plate - <filament>` and `Plate text - <filament>`; the merged STL; one STL per part). Key (`PlateKey`): sha256 of `plateFilesVersion` (raise it when the font or the plate geometry changes), shape, size, lines, and both filaments' id, hex and label. Files are `plates/<projectId>/<key>-<file>`; a new variant removes the project's older files. Work for one project runs one at a time (`RunSerialized`, in memory).
+- **Bundles** (`models/model-bundle.service.ts`, `ModelBundleService`), in the project's queue:
+  - `zip`: `parts-<key>.zip` = the stored `parts.zip` with `…-plate.stl` (the plate) and `…-plate-text.stl` (the letters) added by `AppendZipEntries` (`export/zip-append.ts`): the stored local entries are copied byte for byte, the new ones deflated by fflate, one central directory for both. No ZIP64 (refused).
+  - `glb`: `scene-<key>.glb` from `EncodeGlb` (`export/glb-writer.ts`, glTF 2.0 binary written by hand): one node and material per mesh (base `Base - <filament>`, each part by its 3MF name, the plate and the letters), base color in linear RGB from the filament hex, metallic 0; meters, Y up (the model's y points to −z); positions and uint32 indices only (no normals: flat shading). Assembled: base at the origin, parts moved up `pocketFloorMm`, nameplate moved up `heightMm` (the rim top). The part STLs are read with `ParseBinaryStlIndexed` (an open-addressing table on the float32 bit patterns; the string-key map was too slow for a million triangles).
+  - The key covers `bundleVersion` and everything the file depends on; a new file removes the model's older file of the same kind.
+- Checked on that model: `check:3mf` of `model.3mf` shows only the parent object (overlap as before), `base.3mf` one object alone; `piece.stl` NoError, 846,900 triangles, the parts' total volume; the ZIP has 8 entries; the GLB reloads with 7 meshes NoError, the body bottom at 6.4 mm, the plate from 10.4 to 12.0 mm, signed volumes equal to the STLs.
 
 ## Implemented (nameplate N3: plate geometry)
 
@@ -289,8 +301,10 @@ Input grids are read from `storage/grids`. Output files are written to `storage/
    - Parts that share a filament merge into one part. The whole print has at most `colors.maxColors` (4 or 7) filaments.
 7. **Magnet holes (done in P6):** subtract 3 holes, Ø5.2 × 5.2 mm, from the body's underside, at the layout shared with the base.
 8. **Export:**
-   - **3MF:** one object per color part, grouped as components of one parent object, with `basematerials` display colors, plus the base as a second, uncolored object. Written by hand (XML plus `fflate` zip).
-   - **ZIP:** one binary STL per color part, plus the base STL (`fflate`).
+   - **3MF:** one object per color part, grouped as components of one parent object, with `basematerials` display colors. Written by hand (XML plus `fflate` zip). The base has its own uncolored 3MF (from nameplate N5 on; before, it was a second object in the same file).
+   - **ZIP:** one binary STL per color part, plus the base STL (`fflate`). At download the nameplate STLs are appended.
+   - **Piece STL:** every part STL in one file (nameplate N5).
+   - **GLB:** built at download, the assembled scene for Blender (nameplate N5).
 
 ## Rules
 

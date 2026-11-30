@@ -202,6 +202,38 @@ describe('EncodeThreeMf', () => {
     ]);
   });
 
+  it('writes a separate object alone with no colors and no parent (base 3MF)', async () => {
+    const { color: _color, ...baseMesh } = CubePart(wasm, 'Base', '#000000', 0);
+    const xml = strFromU8(
+      unzipSync(
+        await EncodeThreeMf([], 'MyTrophy base', undefined, [
+          { ...baseMesh, offset: [0, 0, 0] },
+        ]),
+      )['3D/3dmodel.model'],
+    );
+
+    expect(XMLValidator.validate(xml)).toBe(true);
+    expect(xml).not.toContain('basematerials');
+    expect(xml).not.toContain('components');
+
+    const { model } = new XMLParser({
+      ignoreAttributes: false,
+      attributeNamePrefix: '',
+      isArray: (name) => repeated.has(name),
+    }).parse(xml) as {
+      model: {
+        resources: { object: ParsedObject[] };
+        build: { item: Array<{ objectid: string; transform?: string }> };
+      };
+    };
+
+    expect(model.resources.object.map((object) => object.id)).toEqual(['2']);
+    expect(model.resources.object[0].pid).toBeUndefined();
+    expect(model.build.item).toEqual([
+      { objectid: '2', transform: '1 0 0 0 1 0 0 0 1 0 0 0' },
+    ]);
+  });
+
   it('rejects a bad color and an empty part list', async () => {
     await expect(EncodeThreeMf([], 'x')).rejects.toThrow();
     await expect(

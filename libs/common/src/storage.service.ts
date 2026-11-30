@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream, type ReadStream } from 'node:fs';
-import { mkdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -169,6 +177,28 @@ export class StorageService {
    */
   ReadFile(relativePath: string): Promise<Buffer> {
     return readFile(this.ResolvePath(relativePath));
+  }
+
+  /**
+   * Names of the files directly in a stored folder (no sub folders). A
+   * missing folder has none.
+   */
+  async ListFiles(relativePath: string): Promise<string[]> {
+    try {
+      const entries = await readdir(this.ResolvePath(relativePath), {
+        withFileTypes: true,
+      });
+
+      return entries
+        .filter((entry) => entry.isFile())
+        .map((entry) => entry.name);
+    } catch (error) {
+      if (IsErrnoCode(error, 'ENOENT')) {
+        return [];
+      }
+
+      throw error;
+    }
   }
 
   /**

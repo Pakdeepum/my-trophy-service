@@ -20,7 +20,6 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
-  baseGeometry,
   buildingGeometry,
   colorLimits,
   colorSlots,
@@ -61,7 +60,7 @@ import { BuildBaseLayout } from '../base/base-layout.js';
 import { BaseMeshCache, type BaseBuild } from '../base/base-solid.js';
 import { CheckMagnetRoof, CutMagnetHoles } from '../base/magnet-holes.js';
 import { CountBadEdges } from '../export/mesh-check.js';
-import { EncodeBinaryStl } from '../export/stl-writer.js';
+import { ConcatBinaryStl, EncodeBinaryStl } from '../export/stl-writer.js';
 import { EncodeStlZip } from '../export/stl-zip.js';
 import { EncodeThreeMf } from '../export/threemf-writer.js';
 import { ReadHeightGrid, type HeightGrid } from '../grid/grid-reader.js';
@@ -233,8 +232,8 @@ export class ModelGeneratorService {
 
   /**
    * Build the parts, check them, merge parts that share a filament, and write
-   * `models/<modelId>/`: one `<role>.stl` per part, `base.stl`, `model.3mf`
-   * and `parts.zip`. The class grid is always read: water is always its own
+   * `models/<modelId>/`: one `<role>.stl` per part, `base.stl`, `base.3mf`,
+   * `piece.stl`, `model.3mf` and `parts.zip`. The class grid is always read: water is always its own
    * recessed region. Heights are smoothed first (small areas, wider in flat
    * areas that print with a high exaggeration), so every
    * part sees the same surface. The height range for exaggeration only counts
@@ -815,6 +814,7 @@ export class ModelGeneratorService {
     const parts: ModelPart[] = builtParts.map((part) => ({
       role: part.role,
       members: part.members,
+      name: part.name,
       color: part.color.toLowerCase(),
       triangleCount: part.mesh.triangleCount,
       volumeMm3: Round(part.mesh.volume, 1),
@@ -957,11 +957,13 @@ export class ModelGeneratorService {
   }
 
   /**
-   * Write one STL per part, the base STL, the 3MF and the STL ZIP.
-   * - The base stays separate: in the 3MF it is its own uncolored object
-   *   beside the terrain piece (`plateGapMm` apart in +x); in the ZIP it is
-   *   its own STL, centered like the standalone base file.
-   * - The attribution goes into the 3MF description and an
+   * Write one STL per part, the base STL and 3MF, the piece STL, the model
+   * 3MF and the STL ZIP.
+   * - The model 3MF holds the terrain parts only (from nameplate N5 on); the
+   *   base has its own uncolored 3MF (`base.3mf`) and its own STL, centered
+   *   like the standalone base file. The ZIP still carries the base STL.
+   * - `piece.stl` is every part STL in one file, each part its own shell.
+   * - The attribution goes into the model 3MF description and an
    *   `ATTRIBUTION.txt` in the ZIP.
    * On a write error the model folder is removed.
    */
@@ -983,14 +985,11 @@ export class ModelGeneratorService {
       base.mesh.triVerts,
       base.mesh.numProp,
     );
-    const terrainMaxX = Math.max(
-      ...builtParts.map((part) => part.mesh.boundingBox.max[0]),
-    );
 
-    // The 3MF builds its XML here, then compresses in one worker thread; the
-    // STL ZIP is compressed here meanwhile (it starts in the next microtask,
-    // after the 3MF has handed its XML to the worker). One worker only: a
-    // worker per archive cost about 80 MB more RAM to save 0.1 s.
+    // The model 3MF builds its XML here, then compresses in one worker
+    // thread; the STL ZIP is compressed here meanwhile (it starts in the next
+    // microtask, after the 3MF has handed its XML to the worker). One worker
+    // only: a worker per archive cost about 80 MB more RAM to save 0.1 s.
     const [threeMf, zip] = await Promise.all([
       EncodeThreeMf(
         builtParts.map((part) => ({
@@ -1003,22 +1002,6 @@ export class ModelGeneratorService {
         })),
         'MyTrophy',
         attribution,
-        [
-          {
-            name: `Base (${base.info.widthMm} x ${base.info.depthMm} mm)`,
-            vertProperties: base.mesh.vertProperties,
-            triVerts: base.mesh.triVerts,
-            numProp: base.mesh.numProp,
-            numVert: base.mesh.numVert,
-            offset: [
-              terrainMaxX +
-                baseGeometry.plateGapMm -
-                base.mesh.boundingBox.min[0],
-              0,
-              0,
-            ],
-          },
-        ],
       ),
       Promise.resolve().then(() =>
         EncodeStlZip(
@@ -1036,6 +1019,18 @@ export class ModelGeneratorService {
         ),
       ),
     ]);
+
+    // The base alone, after the model 3MF, so one worker runs at a time
+    const baseThreeMf = await EncodeThreeMf([], 'MyTrophy base', undefined, [
+      {
+        name: `Base (${base.info.widthMm} x ${base.info.depthMm} mm)`,
+        vertProperties: base.mesh.vertProperties,
+        triVerts: base.mesh.triVerts,
+        numProp: base.mesh.numProp,
+        numVert: base.mesh.numVert,
+        offset: [0, 0, 0],
+      },
+    ]);
     const outputs: Array<
       Omit<ModelFile, 'path' | 'bytes'> & { data: Uint8Array }
     > = [
@@ -1045,6 +1040,8 @@ export class ModelGeneratorService {
         data: stls[index],
       })),
       { role: modelBaseRole, format: 'stl', data: baseStl },
+      { role: modelBaseRole, format: '3mf', data: baseThreeMf },
+      { role: 'piece', format: 'stl', data: ConcatBinaryStl(stls) },
       { role: 'model', format: '3mf', data: threeMf },
       { role: 'parts', format: 'zip', data: zip },
     ];

@@ -44,6 +44,8 @@ export const terrainPatterns = {
 export const modelPatterns = {
   generate: 'model.generate',
   inspectLandmark: 'model.inspectLandmark',
+  buildPlate: 'model.buildPlate',
+  bundle: 'model.bundle',
 } as const;
 
 /**

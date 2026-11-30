@@ -1,8 +1,10 @@
 // Check a 3MF file with manifold-3d: package entries, components, colors, and for
 // each mesh object its status, genus, triangles and bounding box. Overlap is
 // checked between the parts of one parent object (should be about 0: parts are
-// disjoint). A mesh object that is its own build item (the base, from P6 on) is
-// moved by its item transform and checked for overlap and gap against the parts.
+// disjoint). A mesh object that is its own build item (the base in a model
+// 3MF from P6 until nameplate N5) is moved by its item transform and checked
+// for overlap and gap against the parts. A file with no parent object (the
+// base 3MF, from nameplate N5 on) has its objects checked alone.
 // Usage: npm run check:3mf -- <path-to.3mf>
 import { readFileSync } from 'node:fs';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
@@ -122,6 +124,13 @@ for (const item of model.build.item) {
   }
 
   const values = (item.transform ?? '1 0 0 0 1 0 0 0 1 0 0 0').split(/\s+/).map(Number);
+
+  // Nothing to place it against (a base 3MF)
+  if (terrainParts.length === 0) {
+    console.log(`placement:  "${part.name}" alone, moved [${values.slice(9, 12).join(', ')}]`);
+    continue;
+  }
+
   const placed = part.solid.translate([values[9], values[10], values[11]]);
   const overlap = terrainParts.reduce((sum, other) => {
     const shared = placed.intersect(other.solid);

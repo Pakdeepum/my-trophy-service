@@ -3,6 +3,8 @@ import {
   ModelDownloadName,
   ModelFilePath,
   ParseModelFileName,
+  ParsePlateFileName,
+  PlateDownloadName,
   RouteFilePath,
   routeFilePathPattern,
 } from './model-files.js';
@@ -19,7 +21,13 @@ describe('model file helpers', () => {
     expect(IsModelFileCombo('model', 'stl')).toBe(false);
     expect(IsModelFileCombo('other', 'stl')).toBe(false);
     expect(IsModelFileCombo('base', 'stl')).toBe(true);
-    expect(IsModelFileCombo('base', '3mf')).toBe(false);
+    expect(IsModelFileCombo('base', '3mf')).toBe(true);
+    expect(IsModelFileCombo('base', 'zip')).toBe(false);
+    expect(IsModelFileCombo('piece', 'stl')).toBe(true);
+    expect(IsModelFileCombo('piece', '3mf')).toBe(false);
+    expect(IsModelFileCombo('scene', 'glb')).toBe(true);
+    expect(IsModelFileCombo('body', 'glb')).toBe(false);
+    expect(IsModelFileCombo('toString', 'stl')).toBe(false);
   });
 
   it('parses download names', () => {
@@ -34,6 +42,10 @@ describe('model file helpers', () => {
     expect(ParseModelFileName('base.stl')).toEqual({
       role: 'base',
       format: 'stl',
+    });
+    expect(ParseModelFileName('scene.glb')).toEqual({
+      role: 'scene',
+      format: 'glb',
     });
     expect(ParseModelFileName('route.3mf')).toBeNull();
     expect(ParseModelFileName('../body.stl')).toBeNull();
@@ -55,6 +67,25 @@ describe('model file helpers', () => {
     );
     expect(ModelDownloadName(modelId, 'route', 'stl')).toBe(
       'mytrophy-0f8e2c4a-route.stl',
+    );
+    expect(ModelDownloadName(modelId, 'base', '3mf')).toBe(
+      'mytrophy-0f8e2c4a-base.3mf',
+    );
+    expect(ModelDownloadName(modelId, 'piece', 'stl')).toBe(
+      'mytrophy-0f8e2c4a-piece.stl',
+    );
+    expect(ModelDownloadName(modelId, 'scene', 'glb')).toBe(
+      'mytrophy-0f8e2c4a.glb',
+    );
+  });
+
+  it('parses nameplate file names and names their downloads', () => {
+    expect(ParsePlateFileName('plate.3mf')).toBe('plate.3mf');
+    expect(ParsePlateFileName('plate-text.stl')).toBe('plate-text.stl');
+    expect(ParsePlateFileName('plate.zip')).toBeNull();
+    expect(ParsePlateFileName('../plate.stl')).toBeNull();
+    expect(PlateDownloadName(modelId, 'plate.stl')).toBe(
+      'mytrophy-0f8e2c4a-plate.stl',
     );
   });
 

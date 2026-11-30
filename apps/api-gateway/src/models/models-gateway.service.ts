@@ -19,6 +19,7 @@ import {
 } from '@app/common';
 import {
   apiErrorCodes,
+  modelBaseRole,
   modelFileContentTypes,
   modelPatterns,
   modelRecordPatterns,
@@ -32,10 +33,17 @@ import {
   type GenerateModelPayload,
   type GenerateModelResult,
   type GenerationProgress,
+  type ModelBase,
+  type ModelBundleKind,
+  type ModelBundlePayload,
+  type ModelBundleResult,
+  type ModelFileFormat,
+  type ModelPart,
   type ModelIdPayload,
   type ModelRecord,
   type ProjectIdPayload,
   type ProjectModelsPayload,
+  type PlateSpec,
   type ProjectView,
   type RoadLayerRef,
   type RouteFileRef,
@@ -43,6 +51,7 @@ import {
   type WaterwayLayerRef,
 } from '@app/contracts';
 import { BuildingsGatewayService } from '../buildings/buildings-gateway.service.js';
+import { PlateSpecOf } from '../plates/plate-spec.js';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 import {
@@ -59,6 +68,37 @@ const minStepTimeoutMs = 1000;
 interface RunningGeneration {
   task: Promise<ModelRecord>;
   run: GenerationRun;
+}
+
+/**
+ * Payload of `model.bundle` for a model: its parts (named like the 3MF
+ * parts; records without names use the member roles), the base facts with
+ * the project's current base filament, and the nameplate.
+ */
+function BundlePayload(
+  model: ModelRecord,
+  parts: ModelPart[],
+  base: ModelBase,
+  project: ProjectView,
+  kind: ModelBundleKind,
+  plate: PlateSpec | null,
+): ModelBundlePayload {
+  return {
+    modelId: model.id,
+    projectId: model.projectId,
+    kind,
+    parts: parts.map((part) => ({
+      role: part.role,
+      name: part.name ?? (part.members ?? [part.role]).join(' + '),
+      color: part.color,
+    })),
+    base: {
+      pocketFloorMm: base.pocketFloorMm,
+      heightMm: base.heightMm,
+      filament: project.palette.base,
+    },
+    plate,
+  };
 }
 
 /**
@@ -123,8 +163,15 @@ export class ModelsGatewayService {
   }
 
   /**
-   * Open a generated file for download (`body.stl`, `model.3mf`, `parts.zip`).
-   * Unknown names, files not in the model record, or missing files give 404.
+   * Open a model file for download (`body.stl`, `model.3mf`, `parts.zip`,
+   * `base.3mf`, `piece.stl`, `scene.glb`). Unknown names, files not in the
+   * model record, or missing files give 404.
+   * - Models with a `base.3mf` (nameplate N5 on) get the project's current
+   *   nameplate in the STL ZIP, when it fits the model's shape and size;
+   *   model-service appends its STLs to the stored ZIP once per text.
+   * - `scene.glb` is built at download (never in the record), for those
+   *   models only: the base and the nameplate take the project's current
+   *   filaments.
    */
   async OpenFile(modelId: string, fileName: string): Promise<StreamableFile> {
     const parsed = ParseModelFileName(fileName);
@@ -139,24 +186,103 @@ export class ModelsGatewayService {
       modelRecordPatterns.findById,
       { id: modelId },
     );
+    const downloadName = ModelDownloadName(modelId, role, format);
+    const hasNameplateFiles = model.files.some(
+      (item) => item.role === modelBaseRole && item.format === '3mf',
+    );
+
+    if (role === 'scene') {
+      if (!hasNameplateFiles || !model.base || !model.parts) {
+        throw this.FileNotFound(fileName);
+      }
+
+      const project = await this.FindProject(model.projectId);
+      const built = await this.Bundle(
+        BundlePayload(
+          model,
+          model.parts,
+          model.base,
+          project,
+          'glb',
+          PlateSpecOf(project, model.stats.shape, model.stats.sizeMm),
+        ),
+      );
+
+      return this.StreamStored(modelId, built.path, format, downloadName);
+    }
+
     const file = model.files.find(
       (item) => item.role === role && item.format === format,
     );
 
-    if (!file || !file.path.startsWith(`${storageAreas.models}/`)) {
+    if (!file) {
       throw this.FileNotFound(fileName);
     }
 
-    // Stat first so a missing file becomes 404 before any headers are sent
-    const info = await this.storageService.Stat(file.path);
+    // The STL ZIP with the nameplate (the stored ZIP has none)
+    if (role === 'parts' && hasNameplateFiles && model.base && model.parts) {
+      const project = await this.FindProject(model.projectId);
+      const plate = PlateSpecOf(project, model.stats.shape, model.stats.sizeMm);
+
+      if (plate) {
+        const built = await this.Bundle(
+          BundlePayload(model, model.parts, model.base, project, 'zip', plate),
+        );
+
+        return this.StreamStored(modelId, built.path, format, downloadName);
+      }
+    }
+
+    return this.StreamStored(modelId, file.path, format, downloadName);
+  }
+
+  /**
+   * Ask model-service for a file built at download.
+   */
+  private Bundle(payload: ModelBundlePayload): Promise<ModelBundleResult> {
+    return SendRpc<ModelBundleResult, ModelBundlePayload>(
+      this.modelClient,
+      modelPatterns.bundle,
+      payload,
+      rpcTimeouts.bundle,
+    );
+  }
+
+  /**
+   * A project view (palette and nameplate text).
+   */
+  private FindProject(projectId: string): Promise<ProjectView> {
+    return SendRpc<ProjectView, ProjectIdPayload>(
+      this.projectClient,
+      projectPatterns.findById,
+      { id: projectId },
+    );
+  }
+
+  /**
+   * Stream a stored file of the model folder as an attachment. The path
+   * must be inside `models/<id>/`; a missing file is 404 before any headers
+   * are sent.
+   */
+  private async StreamStored(
+    modelId: string,
+    path: string,
+    format: ModelFileFormat,
+    downloadName: string,
+  ): Promise<StreamableFile> {
+    if (!path.startsWith(`${storageAreas.models}/${modelId}/`)) {
+      throw this.FileNotFound(downloadName);
+    }
+
+    const info = await this.storageService.Stat(path);
 
     if (!info) {
-      throw this.FileNotFound(fileName);
+      throw this.FileNotFound(downloadName);
     }
 
-    return new StreamableFile(this.storageService.CreateReadStream(file.path), {
+    return new StreamableFile(this.storageService.CreateReadStream(path), {
       type: modelFileContentTypes[format],
-      disposition: `attachment; filename="${ModelDownloadName(modelId, role, format)}"`,
+      disposition: `attachment; filename="${downloadName}"`,
       length: info.bytes,
     });
   }

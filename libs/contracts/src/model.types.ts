@@ -2,10 +2,12 @@ import type { BuildingLayerRef } from './building.types.js';
 import type { RoadLayerRef } from './road.types.js';
 import type { WaterwayLayerRef } from './waterway.types.js';
 import type { FrameShape, MinorRoadStatus } from './domain.js';
+import type { Filament } from './filament.types.js';
 import type {
   ModelFileFormat,
   ModelFileRole,
   ModelPartRole,
+  PlateFileName,
 } from './generation.js';
 import type {
   ProjectArea,
@@ -33,11 +35,14 @@ export interface ModelFile {
 /**
  * One printable part of a model (one filament). Its STL is
  * `models/<id>/<role>.stl`. `members` (from P5.3 on) lists every role printed
- * in this part, in `modelPartOrder`; `role` is the first of them.
+ * in this part, in `modelPartOrder`; `role` is the first of them. `name`
+ * (from nameplate N5 on) is the part name in the 3MF, e.g.
+ * `Green + Urban - Bambu Lab PLA Basic Beige (10201)`.
  */
 export interface ModelPart {
   role: ModelPartRole;
   members?: ModelPartRole[];
+  name?: string;
   color: string;
   triangleCount: number;
   volumeMm3: number;
@@ -217,4 +222,73 @@ export interface ProjectModelsPayload {
  */
 export interface ModelIdPayload {
   id: string;
+}
+
+/**
+ * A nameplate as model-service builds it (nameplate N5): the frame it sits
+ * on, the text lines, and the filaments of the plate and the letters (part
+ * colors and names).
+ */
+export interface PlateSpec {
+  shape: FrameShape;
+  sizeMm: number;
+  lines: string[];
+  plate: Filament;
+  plateText: Filament;
+}
+
+/**
+ * TCP payload of `modelPatterns.buildPlate`.
+ */
+export interface BuildPlatePayload {
+  projectId: string;
+  plate: PlateSpec;
+}
+
+/**
+ * TCP result of `modelPatterns.buildPlate`: the storage path of every
+ * nameplate file.
+ */
+export interface BuildPlateResult {
+  files: Record<PlateFileName, string>;
+}
+
+/**
+ * Files built at download: `zip` is the stored STL ZIP plus the nameplate
+ * STLs, `glb` the assembled scene for Blender.
+ */
+export const modelBundleKinds = ['zip', 'glb'] as const;
+
+export type ModelBundleKind = (typeof modelBundleKinds)[number];
+
+/**
+ * One terrain part of a model in the GLB: its STL role, node name and color.
+ */
+export interface BundlePart {
+  role: ModelPartRole;
+  name: string;
+  color: string;
+}
+
+/**
+ * TCP payload of `modelPatterns.bundle`.
+ * - `zip` needs `plate` (without one the gateway serves the stored ZIP).
+ * - `glb` uses `parts`, `base` (the body bottom sits on `pocketFloorMm`, the
+ *   plate on `heightMm`) and `plate` when set.
+ */
+export interface ModelBundlePayload {
+  modelId: string;
+  projectId: string;
+  kind: ModelBundleKind;
+  parts: BundlePart[];
+  base: { pocketFloorMm: number; heightMm: number; filament: Filament };
+  plate: PlateSpec | null;
+}
+
+/**
+ * TCP result of `modelPatterns.bundle`: the stored file.
+ */
+export interface ModelBundleResult {
+  path: string;
+  bytes: number;
 }

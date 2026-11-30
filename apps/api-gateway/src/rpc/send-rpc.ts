@@ -20,6 +20,10 @@ export const rpcTimeouts = {
 
   // Wikidata budget (15 s) plus a wait behind a sitelink download
   placeSearch: 30000,
+
+  // Nameplate files and files built at download (the GLB reads every part
+  // STL of a model), plus a wait behind another build of the same project
+  bundle: 120000,
 } as const;
 
 /**

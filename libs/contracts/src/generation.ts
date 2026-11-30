@@ -482,7 +482,6 @@ export const magnetGeometry = {
  * - `text`, `textCapRatio`, `textStrokeRatio`: the engraved text, its cap
  *   height as a share of the terrain size, and its stroke as a share of the
  *   cap height.
- * - `plateGapMm`: gap between the terrain piece and the base in the 3MF.
  */
 export const baseGeometry = {
   pocketClearanceMm: 0.3,
@@ -494,7 +493,6 @@ export const baseGeometry = {
   text: 'My Trophy',
   textCapRatio: 0.06,
   textStrokeRatio: 0.15,
-  plateGapMm: 10,
 } as const;
 
 /**
@@ -555,16 +553,18 @@ export const plateLineHeightMm =
   plateFont.capHeightMm + plateFont.descenderMm + plateFont.strokeMm;
 
 /**
- * Roles of files that bundle all parts: `model` (3MF) and `parts` (STL ZIP).
+ * Roles of files that bundle all parts: `model` (3MF), `parts` (STL ZIP),
+ * `piece` (one STL of all terrain parts, from nameplate N5 on) and `scene`
+ * (the assembled GLB, built at download, never stored in the record).
  */
-export const modelBundleRoles = ['model', 'parts'] as const;
+export const modelBundleRoles = ['model', 'parts', 'piece', 'scene'] as const;
 
 export type ModelBundleRole = (typeof modelBundleRoles)[number];
 
 /**
- * Role of the base tray file (`base.stl`, from P6 on). Not a part role: the
- * base is its own object, printed separately, with no color, and never
- * counts toward the color limit.
+ * Role of the base tray files (`base.stl` from P6 on, `base.3mf` from
+ * nameplate N5 on). Not a part role: the base is its own object, printed
+ * separately, with no color, and never counts toward the color limit.
  */
 export const modelBaseRole = 'base' as const;
 
@@ -582,7 +582,7 @@ export type ModelFileRole = (typeof modelFileRoles)[number];
 /**
  * Formats of generated model files.
  */
-export const modelFileFormats = ['stl', '3mf', 'zip'] as const;
+export const modelFileFormats = ['stl', '3mf', 'zip', 'glb'] as const;
 
 export type ModelFileFormat = (typeof modelFileFormats)[number];
 
@@ -593,4 +593,22 @@ export const modelFileContentTypes: Record<ModelFileFormat, string> = {
   stl: 'model/stl',
   '3mf': 'model/3mf',
   zip: 'application/zip',
+  glb: 'model/gltf-binary',
 };
+
+/**
+ * Nameplate files of a project (nameplate N5), by their name in the
+ * download URL and in storage:
+ * - `plate.3mf`: the plate and the letters as two colored parts
+ * - `plate.stl`: both parts as two shells of one file
+ * - `plate-board.stl`, `plate-text.stl`: one part each (the STL ZIP of a
+ *   model and the preview)
+ */
+export const plateFileNames = [
+  'plate.3mf',
+  'plate.stl',
+  'plate-board.stl',
+  'plate-text.stl',
+] as const;
+
+export type PlateFileName = (typeof plateFileNames)[number];

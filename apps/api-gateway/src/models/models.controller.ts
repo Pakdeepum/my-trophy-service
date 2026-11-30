@@ -45,7 +45,9 @@ export class ModelsController {
 
   /**
    * GET /api/models/:id/files/:fileName (body.stl, route.stl, model.3mf,
-   * parts.zip): download a file.
+   * parts.zip, base.3mf, piece.stl, scene.glb): download a file. The ZIP of
+   * newer models carries the project's nameplate; the GLB is built at
+   * download.
    */
   @Get('models/:id/files/:fileName')
   GetFile(

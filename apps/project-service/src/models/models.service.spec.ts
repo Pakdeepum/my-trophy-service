@@ -183,6 +183,40 @@ describe('ModelsService', () => {
     expect(saved.parts?.[0].members).toEqual(['body', 'route']);
   });
 
+  it('saves the part names and the nameplate-era files (N5)', async () => {
+    const valid = SavePayload();
+    const name = 'Terrain + Route - Bambu Lab PLA Basic Beige (10201)';
+    const extraFiles = [
+      { role: 'piece' as const, format: 'stl' as const },
+      { role: 'base' as const, format: '3mf' as const },
+    ].map((file) => ({
+      ...file,
+      path: `models/${modelId}/${file.role}.${file.format}`,
+      bytes: 10,
+    }));
+    const saved = await service.Save(
+      SavePayload({
+        files: [...valid.files, ...extraFiles],
+        parts: [{ ...valid.parts[0], name }],
+      }),
+    );
+
+    expect(saved.parts?.[0].name).toBe(name);
+    expect(saved.files.map((file) => `${file.role}.${file.format}`)).toEqual(
+      expect.arrayContaining(['piece.stl', 'base.3mf']),
+    );
+
+    for (const badName of ['', 'x'.repeat(301), 5]) {
+      await expect(
+        service.Save(
+          SavePayload({
+            parts: [{ ...valid.parts[0], name: badName as string }],
+          }),
+        ),
+      ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+    }
+  });
+
   it('saves the base with its STL (P6) and rejects a half-sent base', async () => {
     const valid = SavePayload();
     const baseFile = {

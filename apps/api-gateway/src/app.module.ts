@@ -12,6 +12,8 @@ import { LandmarkModelsGatewayService } from './landmark-models/landmark-models-
 import { LandmarkModelsController } from './landmark-models/landmark-models.controller.js';
 import { ModelsGatewayService } from './models/models-gateway.service.js';
 import { ModelsController } from './models/models.controller.js';
+import { PlatesGatewayService } from './plates/plates-gateway.service.js';
+import { PlatesController } from './plates/plates.controller.js';
 import { ProjectsGatewayService } from './projects/projects-gateway.service.js';
 import { ProjectsController } from './projects/projects.controller.js';
 import { WordingsController } from './wordings/wordings.controller.js';
@@ -53,6 +55,7 @@ import { WordingsController } from './wordings/wordings.controller.js';
     WordingsController,
     FilamentsController,
     LandmarkModelsController,
+    PlatesController,
   ],
   providers: [
     AppService,
@@ -60,6 +63,7 @@ import { WordingsController } from './wordings/wordings.controller.js';
     ModelsGatewayService,
     BuildingsGatewayService,
     LandmarkModelsGatewayService,
+    PlatesGatewayService,
     StorageService,
   ],
 })

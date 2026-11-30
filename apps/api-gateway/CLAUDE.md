@@ -24,7 +24,8 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 | POST | `/api/projects/:id/models` | Generate synchronously. Returns the model record. |
 | GET | `/api/projects/:id/models/progress` | Checklist of the running generation (`running: false` when none runs). |
 | GET | `/api/projects/:id/models` | List models of a project. |
-| GET | `/api/models/:id/files/:role.:ext` | Stream one file. |
+| GET | `/api/models/:id/files/:role.:ext` | Stream one file (`scene.glb` and the ZIP with the nameplate are built at download). |
+| GET | `/api/projects/:id/plate/:fileName` | A nameplate file of the project's current text (`plate.3mf`, `plate.stl`, `plate-board.stl`, `plate-text.stl`). |
 | GET | `/api/wordings` | All wording keys (`{ key: { th, en } }`). |
 | GET | `/api/landmark-models` | Landmark models, newest first. |
 | POST | `/api/landmark-models` | Multipart `stl` file plus `name`, `wikidata`, `osmId`, `lon`, `lat`, `rotationDeg`. |
@@ -58,6 +59,15 @@ The following endpoints exist; the rest come in later phases:
 
 - PATCH accepts `plate.lines` (`UpdatePlateDto`: an array of at most 2 strings, each at most 200 characters) and `colors.filaments.plate` / `colors.filaments.plateText`. project-service checks the characters and the limits of the shape and size.
 - `INVALID_PLATE_TEXT` maps to 400 (`details.reason`: `tooManyLines`, `badCharacter`, `tooLong`).
+
+## Implemented (nameplate N5, downloads)
+
+- `GET /api/models/:id/files/:fileName` also takes `base.3mf`, `piece.stl` and `scene.glb` (`model/gltf-binary`). Download names: `mytrophy-<id8>-base.3mf`, `-piece.stl`, `mytrophy-<id8>.glb`.
+- A model whose record lists `base.3mf` (generated from N5 on):
+  - `parts.zip`: when the project's text fits the model's shape and size (`PlateSpecOf`, `plates/plate-spec.ts`), `model.bundle` (`kind: 'zip'`) returns the ZIP with the nameplate STLs and that file is streamed; otherwise the stored ZIP.
+  - `scene.glb`: `model.bundle` (`kind: 'glb'`) with the parts (name from the record, else the member roles), the base facts and the project's current base filament, and the nameplate when it fits. Not in the record. 404 for older models.
+- `GET /api/projects/:id/plate/:fileName` (`plates/plates.controller.ts`, `PlatesGatewayService`): `ParsePlateFileName`, then the project, then `model.buildPlate` with the project's frame, text and plate filaments. 404 for an unknown name, no text, or text that no longer fits. The returned path must be under `plates/<projectId>/` (else 502). Download names `mytrophy-<project id8>-plate.3mf` and so on.
+- Both RPCs use `rpcTimeouts.bundle` (120 s). Streamed paths must stay inside `models/<id>/` (`StreamStored`).
 
 ## Implemented (D7.1, landmark models)
 

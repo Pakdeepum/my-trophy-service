@@ -42,6 +42,18 @@ describe('StorageService', () => {
     expect(() => storageService.ResolvePath(unsafePath)).toThrow();
   });
 
+  it('lists the files of a folder, none for a missing folder', async () => {
+    await storageService.WriteFile('plates/p1/a-plate.stl', 'a');
+    await storageService.WriteFile('plates/p1/b-plate.stl', 'b');
+    await storageService.WriteFile('plates/p1/sub/c.stl', 'c');
+
+    await expect(storageService.ListFiles('plates/p1')).resolves.toEqual(
+      expect.arrayContaining(['a-plate.stl', 'b-plate.stl']),
+    );
+    expect(await storageService.ListFiles('plates/p1')).toHaveLength(2);
+    await expect(storageService.ListFiles('plates/none')).resolves.toEqual([]);
+  });
+
   it('ignores removing a missing file', async () => {
     await expect(
       storageService.Remove('gpx/missing.gpx'),

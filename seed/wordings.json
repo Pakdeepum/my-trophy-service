@@ -240,6 +240,26 @@
     "th": "ดาวน์โหลด STL แยกชิ้น (ZIP)",
     "en": "Download STL parts (ZIP)"
   },
+  "generate.downloadBody3mf": {
+    "th": "ดาวน์โหลด 3MF ตัวงาน (ไม่มีฐาน)",
+    "en": "Download piece 3MF (no base)"
+  },
+  "generate.downloadBodyStl": {
+    "th": "ดาวน์โหลด STL ตัวงาน (รวมทุกชิ้น ไม่มีฐาน)",
+    "en": "Download piece STL (all parts, no base)"
+  },
+  "generate.downloadBase3mf": {
+    "th": "ดาวน์โหลด 3MF ฐาน",
+    "en": "Download base 3MF"
+  },
+  "generate.downloadGlb": {
+    "th": "ดาวน์โหลด GLB สำหรับ Blender",
+    "en": "Download GLB for Blender"
+  },
+  "generate.downloadHint": {
+    "th": "ZIP มี STL ทุกชิ้น ฐาน และป้ายข้อความ (เมื่อมีข้อความที่พอดีกับป้าย) GLB ประกอบตัวงาน ฐาน และป้ายไว้ด้วยกันพร้อมสี ขนาดจริง สำหรับทำ CG ใน Blender ฐานและป้ายใช้สีที่ตั้งไว้ล่าสุด",
+    "en": "The ZIP holds every part STL, the base and the nameplate (when its text fits). The GLB is the piece, base and nameplate assembled in color at real size, for CG in Blender. The base and the nameplate use the latest colors."
+  },
   "generate.routeLength": {
     "th": "ความยาวเส้นทางบนโมเดล",
     "en": "Route length on the model"
@@ -548,5 +568,17 @@
   "plate.overLimit": {
     "th": "ข้อความที่บันทึกไว้ยาวเกินป้ายของรูปทรงหรือขนาดนี้ แก้ข้อความให้พอดี",
     "en": "The saved text does not fit the plate of this shape or size. Shorten it."
+  },
+  "plate.download3mf": {
+    "th": "ดาวน์โหลดป้าย 3MF",
+    "en": "Download nameplate 3MF"
+  },
+  "plate.downloadStl": {
+    "th": "ดาวน์โหลดป้าย STL",
+    "en": "Download nameplate STL"
+  },
+  "plate.downloadHint": {
+    "th": "ไฟล์ป้ายใช้ข้อความ รูปทรง ขนาด และสีที่บันทึกล่าสุด ไม่ต้องสร้างโมเดลใหม่ 3MF มีแผ่นป้ายและตัวอักษรเป็น 2 ชิ้นพร้อมชื่อ filament ส่วน STL รวม 2 ชิ้นไว้ในไฟล์เดียว",
+    "en": "The nameplate files use the saved text, shape, size and colors; no new model is needed. The 3MF has the plate and the letters as 2 parts with their filament names; the STL holds both parts in one file."
   }
 }

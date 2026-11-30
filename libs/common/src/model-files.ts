@@ -3,8 +3,10 @@ import {
   modelBundleRoles,
   modelFileFormats,
   modelPartRoles,
+  plateFileNames,
   type ModelFileFormat,
   type ModelFileRole,
+  type PlateFileName,
 } from '@app/contracts';
 import { storageAreas } from './storage.service.js';
 
@@ -37,25 +39,31 @@ export function ModelFilePath(
 }
 
 /**
- * Allowed role and format pairs: parts and the base are STL, `model` is
- * 3MF, `parts` is ZIP.
+ * Formats allowed per model file role: parts are STL; the base is STL and
+ * (from nameplate N5 on) 3MF; `model` is 3MF, `parts` ZIP, `piece` STL and
+ * `scene` GLB.
+ */
+const modelFileFormatsByRole: Partial<
+  Record<ModelFileRole, readonly ModelFileFormat[]>
+> = {
+  ...Object.fromEntries(modelPartRoles.map((role) => [role, ['stl']])),
+  [modelBaseRole]: ['stl', '3mf'],
+  [modelBundleRoles[0]]: ['3mf'],
+  [modelBundleRoles[1]]: ['zip'],
+  [modelBundleRoles[2]]: ['stl'],
+  [modelBundleRoles[3]]: ['glb'],
+};
+
+/**
+ * True for an allowed role and format pair (see `modelFileFormatsByRole`).
  */
 export function IsModelFileCombo(role: unknown, format: unknown): boolean {
-  const partRoles: readonly unknown[] = modelPartRoles;
+  const formats: readonly unknown[] | undefined =
+    typeof role === 'string' && Object.hasOwn(modelFileFormatsByRole, role)
+      ? modelFileFormatsByRole[role as ModelFileRole]
+      : undefined;
 
-  if (partRoles.includes(role) || role === modelBaseRole) {
-    return format === 'stl';
-  }
-
-  if (role === modelBundleRoles[0]) {
-    return format === '3mf';
-  }
-
-  if (role === modelBundleRoles[1]) {
-    return format === 'zip';
-  }
-
-  return false;
+  return formats?.includes(format) ?? false;
 }
 
 /**
@@ -83,8 +91,9 @@ export function ParseModelFileName(
 }
 
 /**
- * File name a user downloads: `mytrophy-<id8>.3mf`, `mytrophy-<id8>-stl.zip`
- * or `mytrophy-<id8>-<role>.stl`. ZIP entries use the STL names.
+ * File name a user downloads: `mytrophy-<id8>.3mf` (the model), `.glb` (the
+ * scene), `mytrophy-<id8>-stl.zip`, or `mytrophy-<id8>-<role>.<format>`
+ * (`-base.3mf`, `-piece.stl`, `-route.stl`). ZIP entries use the STL names.
  */
 export function ModelDownloadName(
   modelId: string,
@@ -93,8 +102,8 @@ export function ModelDownloadName(
 ): string {
   const prefix = `mytrophy-${modelId.slice(0, 8)}`;
 
-  if (format === '3mf') {
-    return `${prefix}.3mf`;
+  if (role === modelBundleRoles[0] || role === modelBundleRoles[3]) {
+    return `${prefix}.${format}`;
   }
 
   if (format === 'zip') {
@@ -102,4 +111,24 @@ export function ModelDownloadName(
   }
 
   return `${prefix}-${role}.${format}`;
+}
+
+/**
+ * A nameplate file name from a download URL, or null when unknown.
+ */
+export function ParsePlateFileName(fileName: string): PlateFileName | null {
+  const names: readonly string[] = plateFileNames;
+
+  return names.includes(fileName) ? (fileName as PlateFileName) : null;
+}
+
+/**
+ * File name of a nameplate download: `mytrophy-<project id8>-plate.3mf`,
+ * `-plate.stl`, `-plate-board.stl` or `-plate-text.stl`.
+ */
+export function PlateDownloadName(
+  projectId: string,
+  fileName: PlateFileName,
+): string {
+  return `mytrophy-${projectId.slice(0, 8)}-${fileName}`;
 }
