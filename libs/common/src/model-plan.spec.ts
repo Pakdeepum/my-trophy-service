@@ -59,6 +59,8 @@ const palette: SlotPalette = {
   buildings: gray,
   roads: gray,
   base: black,
+  plate: black,
+  plateText: Pla('Jade White', '#ffffff'),
 };
 
 /**
@@ -158,7 +160,9 @@ describe('ComputeModelConfigHash', () => {
     const first = ComputeModelConfigHash(project);
 
     expect(HashWith({ water: { ...blue, hex: '#0057b9' } })).not.toBe(first);
-    expect(HashWith({ water: { ...blue, name: 'Ocean Blue' } })).not.toBe(first);
+    expect(HashWith({ water: { ...blue, name: 'Ocean Blue' } })).not.toBe(
+      first,
+    );
   });
 
   it('changes with the material', () => {

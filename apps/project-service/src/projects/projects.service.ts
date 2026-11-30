@@ -6,7 +6,10 @@ import {
   ComputeModelConfigHash,
   CountPrintColors,
   CreateRpcError,
+  DescribePlateTextProblem,
+  FindPlateTextProblem,
   IsErrnoCode,
+  PlateLineLimits,
   RouteFilePath,
   StorageService,
 } from '@app/common';
@@ -103,8 +106,9 @@ function LandmarkModelRefsIn(
 
 /**
  * Join a project with its GPX file record into the view sent to the frontend,
- * with the palette, the landmark models in its outline's bbox and the
- * config hash a model of these settings gets.
+ * with the palette, the landmark models in its outline's bbox, the config
+ * hash a model of these settings gets, and the nameplate line limits of the
+ * shape and size (plus whether the stored text fits them).
  */
 function ToProjectView(
   project: ProjectRecord,
@@ -133,6 +137,13 @@ function ToProjectView(
       landmarkModels: refs,
     }),
     landmarkModels: refs,
+    plateLimits: PlateLineLimits(project.frame.shape, project.frame.sizeMm),
+    plateFits:
+      FindPlateTextProblem(
+        project.frame.shape,
+        project.frame.sizeMm,
+        project.plate.lines,
+      ) === null,
   };
 }
 
@@ -264,8 +275,11 @@ export class ProjectsService {
    * toggles or the colors. Updates of one project run one at a time so two quick PATCHes
    * cannot overwrite each other. The stored row gets the filled-in defaults too.
    * Throws INVALID_PAYLOAD (also for a filament that is unknown, of another
-   * material or no longer available), NOT_FOUND, or TOO_MANY_COLORS when the
-   * change puts the project further over its color limit.
+   * material or no longer available), NOT_FOUND, TOO_MANY_COLORS when the
+   * change puts the project further over its color limit, or
+   * INVALID_PLATE_TEXT when sent nameplate lines do not fit the resulting
+   * shape and size (`details.reason`). A shape or size change alone keeps
+   * the stored text, even when it no longer fits (the view marks it).
    */
   Update(payload: UpdateProjectPayload): Promise<ProjectView> {
     if (!ValidateProjectChanges(payload?.changes)) {
@@ -290,6 +304,24 @@ export class ProjectsService {
         );
       }
 
+      // Sent nameplate text must fit the shape and size after this change
+      const plateProblem =
+        payload.changes.plate?.lines === undefined
+          ? null
+          : FindPlateTextProblem(
+              changed.frame.shape,
+              changed.frame.sizeMm,
+              changed.plate.lines,
+            );
+
+      if (plateProblem) {
+        throw CreateRpcError(
+          apiErrorCodes.invalidPlateText,
+          DescribePlateTextProblem(plateProblem),
+          { ...plateProblem },
+        );
+      }
+
       const saved = await this.projectRepository.Update(project.id, {
         area: changed.area,
         frame: changed.frame,
@@ -299,6 +331,7 @@ export class ProjectsService {
         roads: changed.roads,
         print: changed.print,
         colors: changed.colors,
+        plate: changed.plate,
         updatedAt: changed.updatedAt,
       });
 

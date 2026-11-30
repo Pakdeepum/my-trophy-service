@@ -505,5 +505,48 @@
   "error.tooManyColors": {
     "th": "โปรเจกต์ใช้สีเกินจำนวนสูงสุด",
     "en": "The project uses more colors than its maximum"
+  },
+  "error.invalidPlateText": {
+    "th": "ข้อความยาวเกินป้าย หรือมีตัวอักษรที่ป้ายพิมพ์ไม่ได้",
+    "en": "The text is too long for the nameplate or has characters it cannot print"
+  },
+  "colors.plate": {
+    "th": "ป้ายข้อความ (พิมพ์แยก ไม่นับในจำนวนสี)",
+    "en": "Nameplate (printed separately, not counted)"
+  },
+  "colors.plateText": {
+    "th": "ตัวอักษรบนป้าย (พิมพ์แยก ไม่นับในจำนวนสี)",
+    "en": "Nameplate letters (printed separately, not counted)"
+  },
+  "editor.section.plate": { "th": "ป้ายข้อความ", "en": "Nameplate" },
+  "plate.hint": {
+    "th": "ป้ายพิมพ์แยกจากฐาน แผ่นป้ายสีหนึ่ง ตัวอักษรนูนอีกสีหนึ่ง แล้วนำไปติดกาวบนขอบฐาน ขนาด 100 mm ได้ 1 บรรทัด ขนาด 150 และ 200 mm ได้ 2 บรรทัด ใช้ได้เฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข และ . , : - / & ' ! ( ) #",
+    "en": "The nameplate prints separately from the base: the plate in one color, raised letters in another. Glue it onto the rim of the base. 1 line at 100 mm, 2 lines at 150 and 200 mm. English letters, digits and . , : - / & ' ! ( ) # only."
+  },
+  "plate.placeEdge": {
+    "th": "ป้ายอยู่บนขอบด้านล่างของฐาน",
+    "en": "The plate sits on the bottom edge of the rim."
+  },
+  "plate.placeRing": {
+    "th": "ป้ายเป็นวงแหวนรอบขอบฐาน ข้อความอยู่กึ่งกลางด้านล่าง หัวตัวอักษรหันเข้าด้านใน",
+    "en": "The plate is a ring around the rim. The text is centered at the bottom, letter tops toward the inside."
+  },
+  "plate.line1": { "th": "บรรทัด 1 (ด้านใน)", "en": "Line 1 (inner)" },
+  "plate.line2": { "th": "บรรทัด 2 (ด้านนอก)", "en": "Line 2 (outer)" },
+  "plate.tooLong": {
+    "th": "ยาวเกินจำนวนตัวอักษรของบรรทัดนี้",
+    "en": "Too many characters for this line"
+  },
+  "plate.lineNotOnSize": {
+    "th": "ขนาดนี้มีบรรทัดเดียว ลบข้อความบรรทัดนี้ออก",
+    "en": "This size has one line. Clear this line."
+  },
+  "plate.badCharacters": {
+    "th": "ป้ายพิมพ์ตัวอักษรนี้ไม่ได้",
+    "en": "The plate cannot print"
+  },
+  "plate.overLimit": {
+    "th": "ข้อความที่บันทึกไว้ยาวเกินป้ายของรูปทรงหรือขนาดนี้ แก้ข้อความให้พอดี",
+    "en": "The saved text does not fit the plate of this shape or size. Shorten it."
   }
 }

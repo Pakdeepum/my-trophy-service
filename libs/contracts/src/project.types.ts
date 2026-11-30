@@ -76,6 +76,15 @@ export interface ProjectPrintSettings {
 }
 
 /**
+ * Nameplate text: one entry per line, line 0 next to the terrain. No lines
+ * means no plate. Lines may be over the limit after a shape or size change;
+ * the text is kept and the project view marks it (`plateFits`).
+ */
+export interface ProjectPlateSettings {
+  lines: string[];
+}
+
+/**
  * Filament id per color slot. Slots with the same filament print as one part.
  */
 export type SlotFilaments = Record<ColorSlot, string>;
@@ -123,6 +132,7 @@ export interface ProjectRecord {
   roads: ProjectRoadSettings;
   print: ProjectPrintSettings;
   colors: ProjectColors;
+  plate: ProjectPlateSettings;
   createdAt: string;
   updatedAt: string;
 }
@@ -168,6 +178,9 @@ export interface RouteSummary {
  * `configHash` the hash a model of the current settings gets.
  * `landmarkModels` are the landmark models whose point lies in the
  * outline's bbox (the building layer keeps those inside the outline).
+ * `plateLimits` holds the most characters of each nameplate line for the
+ * current shape and size (its length is the number of lines), and
+ * `plateFits` is false when the stored text no longer fits them.
  */
 export type ProjectView = ProjectRecord & {
   routeSummary: RouteSummary;
@@ -175,6 +188,8 @@ export type ProjectView = ProjectRecord & {
   palette: SlotPalette;
   configHash: string;
   landmarkModels: LandmarkModelRef[];
+  plateLimits: number[];
+  plateFits: boolean;
 };
 
 /**
@@ -191,6 +206,7 @@ export interface ProjectChanges {
   roads?: Partial<ProjectRoadSettings>;
   print?: Partial<ProjectPrintSettings>;
   colors?: ProjectColorChanges;
+  plate?: Partial<ProjectPlateSettings>;
 }
 
 /**

@@ -1,4 +1,8 @@
-import { ExcessPrintColors, FitFrameArea } from '@app/common';
+import {
+  ExcessPrintColors,
+  FitFrameArea,
+  NormalizePlateLines,
+} from '@app/common';
 import {
   buildingModes,
   colorLimits,
@@ -136,13 +140,23 @@ export function ValidateProjectChanges(
       'roads',
       'print',
       'colors',
+      'plate',
     ])
   ) {
     return false;
   }
 
-  const { frame, area, terrain, route, buildings, roads, print, colors } =
-    changes;
+  const {
+    frame,
+    area,
+    terrain,
+    route,
+    buildings,
+    roads,
+    print,
+    colors,
+    plate,
+  } = changes;
   let leafCount = 0;
 
   if (frame !== undefined) {
@@ -283,6 +297,28 @@ export function ValidateProjectChanges(
     leafCount += colorCount;
   }
 
+  // Nameplate lines: strings only, at most 2 of at most 200 characters (the
+  // limits of the shape and size are checked after the merge)
+  if (plate !== undefined) {
+    const validPlate =
+      IsPlainObject(plate) &&
+      HasOnlyKeys(plate, ['lines']) &&
+      (plate.lines === undefined ||
+        (Array.isArray(plate.lines) &&
+          plate.lines.length <= projectSettingLimits.maxPlateLines &&
+          plate.lines.every(
+            (line) =>
+              typeof line === 'string' &&
+              line.length <= projectSettingLimits.maxPlateLineChars,
+          )));
+
+    if (!validPlate) {
+      return false;
+    }
+
+    leafCount += Object.keys(plate).length;
+  }
+
   return leafCount > 0;
 }
 
@@ -374,8 +410,9 @@ export function WorsensColorLimit(
  * Apply changes to a project. The area is fitted again from the route bbox
  * when the shape or the padding changes; a size-only change keeps the area.
  * The route width is stored rounded to 0.1 mm so no float noise reaches the
- * config hash. The buildings and roads toggles, the nozzle and the colors
- * never refit the area.
+ * config hash. The buildings and roads toggles, the nozzle, the colors and
+ * the nameplate text never refit the area. Nameplate lines are stored without
+ * empty lines at the end; their limits are checked by the caller.
  * Color changes are checked against the catalog (see `ApplyColorChanges`).
  */
 export function ApplyProjectChanges(
@@ -391,6 +428,10 @@ export function ApplyProjectChanges(
   const roads = { ...project.roads, ...changes.roads };
   const print = { ...project.print, ...changes.print };
   const colors = ApplyColorChanges(project.colors, changes.colors, catalog);
+  const plate =
+    changes.plate?.lines === undefined
+      ? project.plate
+      : { lines: NormalizePlateLines(changes.plate.lines) };
   const route =
     changes.route?.widthMm === undefined
       ? project.route
@@ -415,6 +456,7 @@ export function ApplyProjectChanges(
     roads,
     print,
     colors,
+    plate,
     area,
     updatedAt: now,
   };

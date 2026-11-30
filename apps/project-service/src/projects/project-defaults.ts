@@ -38,6 +38,8 @@ interface DefaultFilamentRoles {
   buildings: string;
   roads: string;
   base: string;
+  plate: string;
+  plateText: string;
 }
 
 const defaultPaddingPct = 10;
@@ -62,32 +64,41 @@ const defaultNozzleMm: NozzleMm = 0.4;
 /**
  * Default filaments per material. A new project prints 3 filaments (land,
  * water, route); buildings and roads share a 4th, so turning both on stays
- * within the 4-color limit. Every id must exist in `seed/filaments.json`.
+ * within the 4-color limit. The nameplate is black with white letters.
+ * Every id must exist in `seed/filaments.json`.
  */
-export const defaultFilamentIds: Record<FilamentMaterial, DefaultFilamentRoles> =
-  {
-    pla: {
-      land: 'bambu-pla-basic-beige',
-      water: 'bambu-pla-basic-blue',
-      route: 'bambu-pla-basic-red',
-      buildings: 'bambu-pla-basic-light-gray',
-      roads: 'bambu-pla-basic-light-gray',
-      base: 'bambu-pla-basic-black',
-    },
-    petg: {
-      land: 'bambu-petg-hf-cream',
-      water: 'bambu-petg-hf-blue',
-      route: 'bambu-petg-hf-red',
-      buildings: 'bambu-petg-hf-gray',
-      roads: 'bambu-petg-hf-gray',
-      base: 'bambu-petg-hf-black',
-    },
-  };
+export const defaultFilamentIds: Record<
+  FilamentMaterial,
+  DefaultFilamentRoles
+> = {
+  pla: {
+    land: 'bambu-pla-basic-beige',
+    water: 'bambu-pla-basic-blue',
+    route: 'bambu-pla-basic-red',
+    buildings: 'bambu-pla-basic-light-gray',
+    roads: 'bambu-pla-basic-light-gray',
+    base: 'bambu-pla-basic-black',
+    plate: 'bambu-pla-basic-black',
+    plateText: 'bambu-pla-basic-jade-white',
+  },
+  petg: {
+    land: 'bambu-petg-hf-cream',
+    water: 'bambu-petg-hf-blue',
+    route: 'bambu-petg-hf-red',
+    buildings: 'bambu-petg-hf-gray',
+    roads: 'bambu-petg-hf-gray',
+    base: 'bambu-petg-hf-black',
+    plate: 'bambu-petg-hf-black',
+    plateText: 'bambu-petg-hf-white',
+  },
+};
 
 /**
  * Default filament of every slot for a material.
  */
-export function DefaultSlotFilaments(material: FilamentMaterial): SlotFilaments {
+export function DefaultSlotFilaments(
+  material: FilamentMaterial,
+): SlotFilaments {
   const ids = defaultFilamentIds[material];
 
   return {
@@ -101,6 +112,8 @@ export function DefaultSlotFilaments(material: FilamentMaterial): SlotFilaments 
     buildings: ids.buildings,
     roads: ids.roads,
     base: ids.base,
+    plate: ids.plate,
+    plateText: ids.plateText,
   };
 }
 
@@ -136,6 +149,7 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
       filaments: DefaultSlotFilaments(defaultMaterial),
       maxColors: defaultColorLimit,
     },
+    plate: { lines: [] },
     createdAt: input.now,
     updatedAt: input.now,
   };
@@ -145,7 +159,9 @@ export function BuildDefaultProject(input: DefaultProjectInput): ProjectRecord {
  * Fill settings added after a project was stored, so old rows read like new
  * ones: the buildings toggle (on for old rows), the building mode (city
  * blocks for old rows), the roads toggle (off), the nozzle (0.4 mm), the
- * material (PLA), the color limit (4), and a catalog filament per slot. A slot whose stored id is not
+ * material (PLA), the color limit (4), a catalog filament per slot (the
+ * nameplate slots added later get black and white), and the nameplate text
+ * (none). A slot whose stored id is not
  * in the catalog with the project's material gets that slot's default; rows
  * with hex colors from before the catalog therefore read as the defaults.
  * The old `route.heightMm` is dropped (the height is a constant now).
@@ -157,11 +173,12 @@ export function WithProjectDefaults(
 ): ProjectRecord {
   const stored = project as Omit<
     ProjectRecord,
-    'buildings' | 'roads' | 'print' | 'colors'
+    'buildings' | 'roads' | 'print' | 'colors' | 'plate'
   > & {
     buildings?: { enabled?: unknown; mode?: unknown };
     roads?: { enabled?: unknown };
     print?: { nozzleMm?: unknown };
+    plate?: { lines?: unknown };
     colors?: {
       material?: unknown;
       filaments?: Record<string, unknown>;
@@ -224,5 +241,12 @@ export function WithProjectDefaults(
         : defaultNozzleMm,
     },
     colors,
+    plate: {
+      lines: Array.isArray(stored.plate?.lines)
+        ? stored.plate.lines.filter(
+            (line): line is string => typeof line === 'string',
+          )
+        : [],
+    },
   };
 }

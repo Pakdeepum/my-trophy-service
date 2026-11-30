@@ -1,4 +1,8 @@
-import { landCoverNoData, terrainTypes, type SlotFilaments } from '@app/contracts';
+import {
+  landCoverNoData,
+  terrainTypes,
+  type SlotFilaments,
+} from '@app/contracts';
 import {
   BuildColorLabels,
   GroupTerrainTypes,
@@ -16,13 +20,17 @@ const filaments: SlotFilaments = {
   buildings: 'gray',
   roads: 'gray',
   base: 'black',
+  plate: 'black',
+  plateText: 'white',
 };
 
 describe('GroupTerrainTypes', () => {
   it('keeps terrain-colored types in the body and groups the rest by filament', () => {
     const { groups, labelByType, priorities } = GroupTerrainTypes(filaments);
 
-    expect(groups.map((group) => [group.label, group.filamentId, group.types])).toEqual([
+    expect(
+      groups.map((group) => [group.label, group.filamentId, group.types]),
+    ).toEqual([
       [1, 'blue', ['water']],
       [2, 'green', ['forest', 'green']],
       [3, 'white', ['snow']],
@@ -44,7 +52,10 @@ describe('GroupTerrainTypes', () => {
     const same = Object.fromEntries(
       terrainTypes.map((type) => [type, 'beige']),
     ) as Record<(typeof terrainTypes)[number], string>;
-    const { groups, labelByType } = GroupTerrainTypes({ ...filaments, ...same });
+    const { groups, labelByType } = GroupTerrainTypes({
+      ...filaments,
+      ...same,
+    });
 
     expect(groups.map((group) => [group.label, group.types])).toEqual([
       [1, ['water']],

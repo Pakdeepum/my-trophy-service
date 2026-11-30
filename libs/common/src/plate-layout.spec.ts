@@ -8,7 +8,9 @@ import {
 import {
   BottomEdgeAtOffsetMm,
   BuildPlateLinePath,
+  FindPlateTextProblem,
   IsRingPlate,
+  NormalizePlateLines,
   PlateBandOffsetsMm,
   PlateLineLimits,
   PlateLineTopOffsetMm,
@@ -109,6 +111,34 @@ describe('plate layout', () => {
       circle: [[80], [119, 129], [158, 168]],
       ellipse: [[70], [105, 115], [139, 149]],
     });
+  });
+
+  it('drops empty lines only at the end', () => {
+    expect(NormalizePlateLines(['a', '', ''])).toEqual(['a']);
+    expect(NormalizePlateLines(['', 'b'])).toEqual(['', 'b']);
+    expect(NormalizePlateLines([' ', ''])).toEqual([' ']);
+    expect(NormalizePlateLines([''])).toEqual([]);
+  });
+
+  it('finds the first reason text does not fit', () => {
+    expect(FindPlateTextProblem('hexagon', 100, [])).toBeNull();
+    expect(
+      FindPlateTextProblem('hexagon', 100, ['x'.repeat(12), '']),
+    ).toBeNull();
+    expect(FindPlateTextProblem('hexagon', 100, ['x'.repeat(13)])).toEqual({
+      reason: 'tooLong',
+      line: 1,
+      length: 13,
+      limit: 12,
+    });
+    expect(FindPlateTextProblem('hexagon', 100, ['a', 'b'])).toEqual({
+      reason: 'tooManyLines',
+      lines: 2,
+      limit: 1,
+    });
+    expect(FindPlateTextProblem('circle', 150, ['ok', 'Bangkok_2026'])).toEqual(
+      { reason: 'badCharacter', line: 2, character: '_' },
+    );
   });
 
   it('fits a polygon line inside the plate ends', () => {

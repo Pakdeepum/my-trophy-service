@@ -37,6 +37,10 @@ describe('UpdateProjectDto', () => {
       },
     },
     { colors: { maxColors: 7 } },
+    { colors: { filaments: { plate: 'bambu-pla-basic-black' } } },
+    { colors: { filaments: { plateText: 'bambu-pla-basic-jade-white' } } },
+    { plate: { lines: [] } },
+    { plate: { lines: ['Amazing thailand marathon 2026', ''] } },
   ])('accepts %j', async (body) => {
     expect((await Check(body)).messages).toEqual([]);
   });
@@ -58,6 +62,10 @@ describe('UpdateProjectDto', () => {
     [{ buildings: { enabled: 'yes' } }, 'buildings.enabled'],
     [{ buildings: { mode: 'blocks' } }, 'buildings.mode'],
     [{ buildings: true }, 'buildings'],
+    [{ plate: { lines: 'Amazing' } }, 'plate.lines'],
+    [{ plate: { lines: ['a', 'b', 'c'] } }, 'plate.lines'],
+    [{ plate: { lines: [7] } }, 'plate.lines'],
+    [{ plate: { lines: ['x'.repeat(201)] } }, 'plate.lines'],
     [{ print: { nozzleMm: 0.6 } }, 'print.nozzleMm'],
     [{ print: { nozzleMm: '0.4' } }, 'print.nozzleMm'],
     [{ colors: { material: 'abs' } }, 'colors.material'],

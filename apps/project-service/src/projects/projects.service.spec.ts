@@ -338,6 +338,107 @@ describe('ProjectsService', () => {
     expect(route.configHash).not.toBe(view.configHash);
   });
 
+  it('starts with no nameplate text and returns the line limits of the size', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    // Square 100 mm: one line of 25 characters
+    expect(view.plate).toEqual({ lines: [] });
+    expect(view.plateLimits).toEqual([25]);
+    expect(view.plateFits).toBe(true);
+    expect(view.palette.plate.name).toBe('Black');
+    expect(view.palette.plateText.name).toBe('Jade White');
+  });
+
+  it('saves nameplate text and colors without changing the config hash', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+    const updated = await service.Update({
+      id: view.id,
+      changes: {
+        plate: { lines: ['Amazing thailand marathon', ''] },
+        colors: { filaments: { plate: 'bambu-pla-basic-orange' } },
+      },
+    });
+
+    expect(updated.plate).toEqual({ lines: ['Amazing thailand marathon'] });
+    expect(projects.rows[0].plate).toEqual({
+      lines: ['Amazing thailand marathon'],
+    });
+    expect(updated.palette.plate.name).toBe('Orange');
+    expect(updated.configHash).toBe(view.configHash);
+  });
+
+  it('rejects nameplate text that does not fit with INVALID_PLATE_TEXT', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    await expect(
+      service.Update({
+        id: view.id,
+        changes: { plate: { lines: ['x'.repeat(26)] } },
+      }),
+    ).rejects.toMatchObject({
+      error: {
+        code: 'INVALID_PLATE_TEXT',
+        details: { reason: 'tooLong', line: 1, length: 26, limit: 25 },
+      },
+    });
+    await expect(
+      service.Update({
+        id: view.id,
+        changes: { plate: { lines: ['a', 'b'] } },
+      }),
+    ).rejects.toMatchObject({
+      error: { details: { reason: 'tooManyLines', lines: 2, limit: 1 } },
+    });
+    await expect(
+      service.Update({
+        id: view.id,
+        changes: { plate: { lines: ['วิ่ง 21K'] } },
+      }),
+    ).rejects.toMatchObject({
+      error: { details: { reason: 'badCharacter', line: 1, character: 'ว' } },
+    });
+    expect(projects.rows[0].plate).toEqual({ lines: [] });
+  });
+
+  it('checks the text against the new size, and keeps text a later size change no longer fits', async () => {
+    const view = await service.CreateFromGpx({
+      originalName: 'moat.gpx',
+      storedPath,
+      bytes: 1,
+    });
+
+    // Square 150 mm takes 37 and 41 characters
+    const larger = await service.Update({
+      id: view.id,
+      changes: {
+        frame: { sizeMm: 150 },
+        plate: { lines: ['a'.repeat(30), 'b'.repeat(30)] },
+      },
+    });
+    const smaller = await service.Update({
+      id: view.id,
+      changes: { frame: { sizeMm: 100 } },
+    });
+
+    expect(larger.plateLimits).toEqual([37, 41]);
+    expect(larger.plateFits).toBe(true);
+    expect(smaller.plate.lines).toHaveLength(2);
+    expect(smaller.plateLimits).toEqual([25]);
+    expect(smaller.plateFits).toBe(false);
+  });
+
   it('rejects a filament of another material with INVALID_PAYLOAD', async () => {
     const view = await service.CreateFromGpx({
       originalName: 'moat.gpx',
@@ -432,7 +533,10 @@ describe('ProjectsService', () => {
     });
 
     await expect(
-      service.Update({ id: view.id, changes: { buildings: { enabled: true } } }),
+      service.Update({
+        id: view.id,
+        changes: { buildings: { enabled: true } },
+      }),
     ).rejects.toMatchObject({ error: { code: 'TOO_MANY_COLORS' } });
 
     const updated = await service.Update({
@@ -489,7 +593,10 @@ describe('ProjectsService', () => {
       storedPath,
       bytes: 1,
     });
-    const Model = (id: string, point: [number, number]): LandmarkModelRecord => ({
+    const Model = (
+      id: string,
+      point: [number, number],
+    ): LandmarkModelRecord => ({
       id,
       name: 'Chedi',
       wikidata: null,

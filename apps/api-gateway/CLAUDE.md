@@ -19,7 +19,7 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 | GET | `/api/projects/:id` | Project, including the `frameOutline` GeoJSON. |
 | GET | `/api/projects/:id/route` | Route as a GeoJSON LineString. |
 | GET | `/api/projects/:id/buildings` | Printable OSM buildings of the project area (`application/geo+json`). |
-| PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings, roads, print (nozzle) and colors. |
+| PATCH | `/api/projects/:id` | Update area, frame, terrain, route, buildings, roads, print (nozzle), colors and the nameplate text. |
 | GET | `/api/filaments` | The filament catalog, including filaments that are no longer sold. |
 | POST | `/api/projects/:id/models` | Generate synchronously. Returns the model record. |
 | GET | `/api/projects/:id/models/progress` | Checklist of the running generation (`running: false` when none runs). |
@@ -53,6 +53,11 @@ The following endpoints exist; the rest come in later phases:
 - On failure it deletes the saved file. The exception is a timeout, because project-service may still finish.
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
+
+## Implemented (nameplate N4)
+
+- PATCH accepts `plate.lines` (`UpdatePlateDto`: an array of at most 2 strings, each at most 200 characters) and `colors.filaments.plate` / `colors.filaments.plateText`. project-service checks the characters and the limits of the shape and size.
+- `INVALID_PLATE_TEXT` maps to 400 (`details.reason`: `tooManyLines`, `badCharacter`, `tooLong`).
 
 ## Implemented (D7.1, landmark models)
 

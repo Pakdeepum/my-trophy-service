@@ -162,8 +162,9 @@ export type FilamentMaterial = (typeof filamentMaterials)[number];
 
 /**
  * Color slots of a project, each set to one catalog filament: the six
- * terrain types, the route, the buildings, the roads and the base. The base
- * is printed separately, so it never counts toward the color limit.
+ * terrain types, the route, the buildings, the roads, the base, and the
+ * nameplate and its letters. The base and the nameplate are printed
+ * separately, so they never count toward the color limit.
  */
 export const colorSlots = [
   ...terrainTypes,
@@ -171,6 +172,8 @@ export const colorSlots = [
   'buildings',
   'roads',
   'base',
+  'plate',
+  'plateText',
 ] as const;
 
 export type ColorSlot = (typeof colorSlots)[number];
@@ -194,6 +197,10 @@ export const projectSettingLimits = {
   minRouteWidthMm: 0.4,
   maxRouteWidthMm: 2,
   routeWidthStepMm: 0.1,
+  // Nameplate text: at most 2 lines; a rough cap per line (the real limit
+  // depends on the shape and size, `PlateLineLimits`)
+  maxPlateLines: 2,
+  maxPlateLineChars: 200,
 } as const;
 
 /**

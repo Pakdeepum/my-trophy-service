@@ -27,7 +27,9 @@ const seedFilaments = ParseFilaments(
     readFileSync(path.join(process.cwd(), 'seed', 'filaments.json'), 'utf8'),
   ),
 ).filaments;
-const catalog = new Map(seedFilaments.map((filament) => [filament.id, filament]));
+const catalog = new Map(
+  seedFilaments.map((filament) => [filament.id, filament]),
+);
 
 /**
  * A default project for the sample route.
@@ -241,9 +243,9 @@ describe('colors', () => {
     expect(project.colors.filaments).toEqual(DefaultSlotFilaments('pla'));
     expect(project.colors.maxColors).toBe(4);
     expect(CountPrintColors(project)).toBe(3);
-    expect(
-      CountPrintColors({ ...project, buildings: { enabled: true } }),
-    ).toBe(4);
+    expect(CountPrintColors({ ...project, buildings: { enabled: true } })).toBe(
+      4,
+    );
   });
 
   it('changes one slot and the limit, and does not refit the area', () => {
@@ -279,11 +281,7 @@ describe('colors', () => {
     retired.set(red.id, { ...red, available: false });
 
     expect(() =>
-      Apply(
-        Project(),
-        { colors: { filaments: { water: red.id } } },
-        retired,
-      ),
+      Apply(Project(), { colors: { filaments: { water: red.id } } }, retired),
     ).toThrow(FilamentChangeError);
     expect(
       Apply(Project(), { colors: { filaments: { route: red.id } } }, retired)
@@ -292,13 +290,18 @@ describe('colors', () => {
   });
 
   it('moves every slot to a matching filament when the material changes', () => {
-    const project = { ...Project(), buildings: { enabled: true, mode: 'landmarks' as const } };
+    const project = {
+      ...Project(),
+      buildings: { enabled: true, mode: 'landmarks' as const },
+    };
     const changed = Apply(project, { colors: { material: 'petg' } });
     const { filaments } = changed.colors;
 
     expect(changed.colors.material).toBe('petg');
     expect(
-      colorSlots.every((slot) => catalog.get(filaments[slot])?.material === 'petg'),
+      colorSlots.every(
+        (slot) => catalog.get(filaments[slot])?.material === 'petg',
+      ),
     ).toBe(true);
 
     // Same color names are kept; the count cannot grow
@@ -343,7 +346,10 @@ describe('colors', () => {
 
   it('lets a project that is already over the limit save other settings', () => {
     const over = Apply(
-      { ...Project(), buildings: { enabled: true, mode: 'landmarks' as const } },
+      {
+        ...Project(),
+        buildings: { enabled: true, mode: 'landmarks' as const },
+      },
       { colors: { filaments: { forest: 'bambu-pla-basic-mistletoe-green' } } },
     );
     const changed = Apply(over, { frame: { sizeMm: 150 } });
@@ -357,7 +363,90 @@ describe('colors', () => {
   });
 });
 
+describe('plate', () => {
+  it('starts new projects with no nameplate text, a black plate and white letters', () => {
+    const project = Project();
+
+    expect(project.plate).toEqual({ lines: [] });
+    expect(project.colors.filaments.plate).toBe('bambu-pla-basic-black');
+    expect(project.colors.filaments.plateText).toBe(
+      'bambu-pla-basic-jade-white',
+    );
+    expect(DefaultSlotFilaments('petg').plateText).toBe('bambu-petg-hf-white');
+  });
+
+  it.each([
+    { plate: { lines: [] } },
+    { plate: { lines: ['Amazing thailand marathon 2026'] } },
+    { plate: { lines: ['', '21Km Finisher'] } },
+  ])('accepts %j', (changes) => {
+    expect(ValidateProjectChanges(changes)).toBe(true);
+  });
+
+  it.each([
+    { plate: {} },
+    { plate: { lines: 'Amazing' } },
+    { plate: { lines: ['a', 'b', 'c'] } },
+    { plate: { lines: [1] } },
+    { plate: { lines: ['x'.repeat(201)] } },
+    { plate: { lines: ['a'], color: 'red' } },
+  ])('rejects %j', (changes) => {
+    expect(ValidateProjectChanges(changes)).toBe(false);
+  });
+
+  it('stores the lines without empty lines at the end, and does not refit the area', () => {
+    const project = Project();
+    const changed = Apply(project, { plate: { lines: ['Amazing', ''] } });
+    const blank = Apply(project, { plate: { lines: ['', 'Finisher'] } });
+
+    expect(changed.plate).toEqual({ lines: ['Amazing'] });
+    expect(blank.plate).toEqual({ lines: ['', 'Finisher'] });
+    expect(changed.area).toBe(project.area);
+  });
+
+  it('keeps the text on a shape or size change', () => {
+    const project = { ...Project(), plate: { lines: ['Amazing'] } };
+
+    expect(Apply(project, { frame: { sizeMm: 150 } }).plate).toEqual({
+      lines: ['Amazing'],
+    });
+  });
+
+  it('never counts the nameplate filaments as print colors', () => {
+    const project = Project();
+    const changed = Apply(project, {
+      colors: {
+        filaments: {
+          plate: 'bambu-pla-basic-orange',
+          plateText: 'bambu-pla-basic-cyan',
+        },
+      },
+    });
+
+    expect(CountPrintColors(changed)).toBe(CountPrintColors(project));
+  });
+});
+
 describe('WithProjectDefaults', () => {
+  it('reads rows from before the nameplate with no text and black and white slots', () => {
+    const { plate: _plate, ...row } = Project();
+    const {
+      plate: _plateSlot,
+      plateText: _plateTextSlot,
+      ...filaments
+    } = row.colors.filaments;
+    const project = WithProjectDefaults(
+      { ...row, colors: { ...row.colors, filaments } } as never,
+      catalog,
+    );
+
+    expect(project.plate).toEqual({ lines: [] });
+    expect(project.colors.filaments.plate).toBe('bambu-pla-basic-black');
+    expect(project.colors.filaments.plateText).toBe(
+      'bambu-pla-basic-jade-white',
+    );
+  });
+
   /**
    * A stored row with the given colors and no buildings or roads toggle.
    */

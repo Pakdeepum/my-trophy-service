@@ -15,6 +15,7 @@ export const apiErrorCodes = {
   waterwaysUnavailable: 'WATERWAYS_UNAVAILABLE',
   landCoverUnavailable: 'LANDCOVER_UNAVAILABLE',
   tooManyColors: 'TOO_MANY_COLORS',
+  invalidPlateText: 'INVALID_PLATE_TEXT',
   tooManyTriangles: 'TOO_MANY_TRIANGLES',
   modelFailed: 'MODEL_FAILED',
 } as const;

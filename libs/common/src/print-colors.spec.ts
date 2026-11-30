@@ -19,6 +19,8 @@ const colors: ProjectColors = {
     buildings: 'gray',
     roads: 'gray',
     base: 'black',
+    plate: 'black',
+    plateText: 'white',
   },
   maxColors: 4,
 };
@@ -43,14 +45,20 @@ describe('PrintFilaments', () => {
       CountPrintColors({
         buildings: on,
         roads: on,
-        colors: { ...colors, filaments: { ...colors.filaments, roads: 'white' } },
+        colors: {
+          ...colors,
+          filaments: { ...colors.filaments, roads: 'white' },
+        },
       }),
     ).toBe(5);
     expect(
       CountPrintColors({
         buildings: on,
         roads: off,
-        colors: { ...colors, filaments: { ...colors.filaments, buildings: 'red' } },
+        colors: {
+          ...colors,
+          filaments: { ...colors.filaments, buildings: 'red' },
+        },
       }),
     ).toBe(3);
   });
@@ -61,9 +69,9 @@ describe('PrintFilaments', () => {
       filaments: { ...colors.filaments, forest: 'green', urban: 'white' },
     };
 
-    expect(
-      ExcessPrintColors({ buildings: on, roads: off, colors: many }),
-    ).toBe(2);
+    expect(ExcessPrintColors({ buildings: on, roads: off, colors: many })).toBe(
+      2,
+    );
     expect(
       ExcessPrintColors({
         buildings: on,

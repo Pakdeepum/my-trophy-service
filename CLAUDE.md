@@ -136,6 +136,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 | INVALID_GPX | 422 |
 | INVALID_PAYLOAD / INVALID_FILE | 400 |
 | TOO_MANY_COLORS | 400 |
+| INVALID_PLATE_TEXT | 400 |
 | TOO_MANY_TRIANGLES | 422 |
 | TERRAIN_UNAVAILABLE | 502 |
 | LANDCOVER_UNAVAILABLE | 502 |
@@ -160,8 +161,8 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 ## Validation
 
 - Use `class-validator` DTOs with `ValidationPipe` at the gateway.
-- Rules: size in {100, 150, 200}, shape in the 5 allowed shapes, route width 0.4–2.0 mm in 0.1 mm steps, nozzle 0.4 or 0.2 mm, material `pla` or `petg`, color limit 4 or 7, filament ids shaped like `<brand>-<group>-<color>`.
-- project-service checks the rest against the catalog and the project: a filament must exist, match the material and still be sold (or already be the slot's filament), and a change must not put the project further over its color limit (`TOO_MANY_COLORS`).
+- Rules: size in {100, 150, 200}, shape in the 5 allowed shapes, route width 0.4–2.0 mm in 0.1 mm steps, nozzle 0.4 or 0.2 mm, material `pla` or `petg`, color limit 4 or 7, filament ids shaped like `<brand>-<group>-<color>`, nameplate lines at most 2 strings of at most 200 characters.
+- project-service checks the rest against the catalog and the project: a filament must exist, match the material and still be sold (or already be the slot's filament), a change must not put the project further over its color limit (`TOO_MANY_COLORS`), and sent nameplate lines must fit the shape and size (`INVALID_PLATE_TEXT`).
 
 ## Toolchain notes
 

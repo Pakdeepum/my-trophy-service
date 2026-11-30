@@ -1,5 +1,6 @@
 import {
   baseGeometry,
+  plateCharacters,
   plateFont,
   plateGeometry,
   plateLineHeightMm,
@@ -349,4 +350,85 @@ export function PlateLineLimits(
       (path.lengthMm - westMargin - eastMargin) / advance + 1e-9,
     );
   });
+}
+
+/**
+ * Why nameplate text does not fit a shape and size:
+ * - `tooManyLines`: more lines than the size takes (`limit` lines).
+ * - `badCharacter`: `line` (1-based) holds `character`, which the plate
+ *   font cannot print.
+ * - `tooLong`: `line` has `length` characters, over its `limit`.
+ */
+export type PlateTextProblem =
+  | { reason: 'tooManyLines'; lines: number; limit: number }
+  | { reason: 'badCharacter'; line: number; character: string }
+  | { reason: 'tooLong'; line: number; length: number; limit: number };
+
+/**
+ * Error message for a nameplate text problem (English, for logs and API
+ * bodies; the UI shows its own wording by `reason`).
+ */
+export function DescribePlateTextProblem(problem: PlateTextProblem): string {
+  switch (problem.reason) {
+    case 'tooManyLines':
+      return `The plate takes at most ${problem.limit} lines, got ${problem.lines}`;
+    case 'badCharacter':
+      return `Plate line ${problem.line} has a character the plate cannot print: "${problem.character}"`;
+    case 'tooLong':
+      return `Plate line ${problem.line} has ${problem.length} characters, the limit is ${problem.limit}`;
+  }
+}
+
+/**
+ * Drop empty lines at the end, so a blank second line does not count as a
+ * line (the editor always sends one entry per input).
+ */
+export function NormalizePlateLines(lines: readonly string[]): string[] {
+  const kept = [...lines];
+
+  while (kept.length > 0 && kept[kept.length - 1] === '') {
+    kept.pop();
+  }
+
+  return kept;
+}
+
+/**
+ * The first reason nameplate text does not fit a shape and size, or null
+ * when it fits. Characters are counted as code points. No text at all fits
+ * (it means no plate).
+ */
+export function FindPlateTextProblem(
+  shape: FrameShape,
+  sizeMm: FrameSizeMm,
+  lines: readonly string[],
+): PlateTextProblem | null {
+  const limits = PlateLineLimits(shape, sizeMm);
+  const kept = NormalizePlateLines(lines);
+
+  if (kept.length > limits.length) {
+    return { reason: 'tooManyLines', lines: kept.length, limit: limits.length };
+  }
+
+  for (const [index, line] of kept.entries()) {
+    const characters = Array.from(line);
+    const unknown = characters.find(
+      (character) => !plateCharacters.includes(character),
+    );
+
+    if (unknown !== undefined) {
+      return { reason: 'badCharacter', line: index + 1, character: unknown };
+    }
+
+    if (characters.length > limits[index]) {
+      return {
+        reason: 'tooLong',
+        line: index + 1,
+        length: characters.length,
+        limit: limits[index],
+      };
+    }
+  }
+
+  return null;
 }

@@ -3,9 +3,10 @@ import {
   BuildFrameOutlineMm,
   BuildPlateLinePath,
   CreateRpcError,
+  DescribePlateTextProblem,
+  FindPlateTextProblem,
   IsRingPlate,
   PlateBandOffsetsMm,
-  PlateLineLimits,
   PlatePathAt,
   WasmScope,
   type PlanePoint,
@@ -13,7 +14,6 @@ import {
 } from '@app/common';
 import {
   generationLimits,
-  plateCharacters,
   plateFont,
   plateGeometry,
   type FrameShape,
@@ -52,44 +52,24 @@ export interface PlateSolids {
 }
 
 /**
- * Check the text against the shape and size: at most `maxLines` lines, only
- * plate characters, each line within its limit, at least one character to
- * print. Throws INVALID_PAYLOAD with the details.
+ * Check the text against the shape and size (`FindPlateTextProblem`: lines,
+ * characters, limits; INVALID_PLATE_TEXT with the reason in the details),
+ * and that there is something to print (else INVALID_PAYLOAD).
  */
 export function CheckPlateText(request: PlateRequest): void {
-  const limits = PlateLineLimits(request.shape, request.sizeMm);
+  const problem = FindPlateTextProblem(
+    request.shape,
+    request.sizeMm,
+    request.lines,
+  );
 
-  if (request.lines.length > limits.length) {
+  if (problem) {
     throw CreateRpcError(
-      'INVALID_PAYLOAD',
-      `The plate takes at most ${limits.length} lines at ${request.sizeMm} mm`,
-      { lines: request.lines.length, limit: limits.length },
+      'INVALID_PLATE_TEXT',
+      DescribePlateTextProblem(problem),
+      { ...problem },
     );
   }
-
-  request.lines.forEach((line, index) => {
-    const characters = Array.from(line);
-    const length = characters.length;
-    const unknown = characters.find(
-      (character) => !plateCharacters.includes(character),
-    );
-
-    if (unknown !== undefined) {
-      throw CreateRpcError(
-        'INVALID_PAYLOAD',
-        `Plate line ${index + 1} has a character the plate cannot print: "${unknown}"`,
-        { line: index + 1, character: unknown },
-      );
-    }
-
-    if (length > limits[index]) {
-      throw CreateRpcError(
-        'INVALID_PAYLOAD',
-        `Plate line ${index + 1} has ${length} characters, the limit is ${limits[index]}`,
-        { line: index + 1, length, limit: limits[index] },
-      );
-    }
-  });
 
   if (request.lines.every((line) => line.trim() === '')) {
     throw CreateRpcError('INVALID_PAYLOAD', 'The plate has no text');

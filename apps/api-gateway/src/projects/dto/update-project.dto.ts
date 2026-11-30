@@ -1,11 +1,14 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
   IsObject,
   IsOptional,
+  IsString,
   Matches,
   Max,
   MaxLength,
@@ -170,6 +173,30 @@ export class UpdateSlotFilamentsDto {
   @MaxLength(filamentIdMaxLength)
   @Matches(filamentIdPattern, { message: filamentIdMessage })
   base?: string;
+
+  @IsOptional()
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
+  plate?: string;
+
+  @IsOptional()
+  @MaxLength(filamentIdMaxLength)
+  @Matches(filamentIdPattern, { message: filamentIdMessage })
+  plateText?: string;
+}
+
+/**
+ * Nameplate changes: the text lines (at most 2 strings of at most 200
+ * characters here; project-service checks the characters and the limits of
+ * the shape and size).
+ */
+export class UpdatePlateDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(projectSettingLimits.maxPlateLines)
+  @IsString({ each: true })
+  @MaxLength(projectSettingLimits.maxPlateLineChars, { each: true })
+  lines?: string[];
 }
 
 /**
@@ -243,4 +270,10 @@ export class UpdateProjectDto {
   @ValidateNested()
   @Type(() => UpdateColorsDto)
   colors?: UpdateColorsDto;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UpdatePlateDto)
+  plate?: UpdatePlateDto;
 }
