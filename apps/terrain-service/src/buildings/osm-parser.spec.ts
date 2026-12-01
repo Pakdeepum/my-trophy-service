@@ -190,8 +190,18 @@ describe('ParseOverpassBuildings', () => {
           id: 20,
           tags: { type: 'multipolygon', building: 'yes' },
           members: [
-            { type: 'way', ref: 201, role: 'outer', geometry: Geometry(square) },
-            { type: 'way', ref: 202, role: 'outer', geometry: Geometry(second) },
+            {
+              type: 'way',
+              ref: 201,
+              role: 'outer',
+              geometry: Geometry(square),
+            },
+            {
+              type: 'way',
+              ref: 202,
+              role: 'outer',
+              geometry: Geometry(second),
+            },
           ],
         },
       ],
@@ -413,12 +423,22 @@ describe('ParseFamePlaces', () => {
   it('keeps wikidata nodes and named place areas, never buildings', () => {
     const places = ParseFamePlaces({
       elements: [
-        { type: 'node', id: 1, lat: 0.0005, lon: 0.0005, tags: { wikidata: 'Q7', shop: 'x' } },
+        {
+          type: 'node',
+          id: 1,
+          lat: 0.0005,
+          lon: 0.0005,
+          tags: { wikidata: 'Q7', shop: 'x' },
+        },
         { type: 'node', id: 2, lat: 0, lon: 0, tags: { name: 'No id' } },
         {
           type: 'way',
           id: 3,
-          tags: { name: 'Wat Test', amenity: 'place_of_worship', landuse: 'religious' },
+          tags: {
+            name: 'Wat Test',
+            amenity: 'place_of_worship',
+            landuse: 'religious',
+          },
           geometry: Geometry(square),
         },
         {

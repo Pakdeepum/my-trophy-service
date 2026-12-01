@@ -3,8 +3,7 @@ import { buildingHeights, type BuildingHeightSource } from '@app/contracts';
 const metersPerFoot = 0.3048;
 const metersPerInch = 0.0254;
 const feetInchesPattern = /^(\d+(?:\.\d+)?)\s*'\s*(\d+(?:\.\d+)?)\s*"$/;
-const lengthPattern =
-  /^(\d+(?:\.\d+)?)\s*(m|meters?|metres?|ft|feet|')?$/i;
+const lengthPattern = /^(\d+(?:\.\d+)?)\s*(m|meters?|metres?|ft|feet|')?$/i;
 const levelsPattern = /^(\d+(?:\.\d+)?)/;
 
 /**

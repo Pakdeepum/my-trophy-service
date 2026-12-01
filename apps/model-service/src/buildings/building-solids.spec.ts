@@ -135,10 +135,7 @@ describe('BuildBuildingsCutter', () => {
 
   it('unions overlapping buildings and keeps a courtyard as a ring', () => {
     const overlapping = Build(
-      [
-        Building([Rect(0, 0, 10, 10)], 10),
-        Building([Rect(5, 0, 15, 10)], 10),
-      ],
+      [Building([Rect(0, 0, 10, 10)], 10), Building([Rect(5, 0, 15, 10)], 10)],
       flat,
       0.5,
     );
@@ -179,18 +176,28 @@ describe('BuildBuildingsCutter', () => {
     handles.push(route);
 
     expect(Build([], flat, 1)).toBeNull();
-    expect(Build([Building([Rect(-2, -2, 2, 2)], 10)], flat, 1, route)).toBeNull();
+    expect(
+      Build([Building([Rect(-2, -2, 2, 2)], 10)], flat, 1, route),
+    ).toBeNull();
   });
 
   it('keeps a block on flat ground as one prism', () => {
-    const result = Build([Building([Rect(-5, -5, 5, 5)], 20, 'block')], flat, 0.5);
+    const result = Build(
+      [Building([Rect(-5, -5, 5, 5)], 20, 'block')],
+      flat,
+      0.5,
+    );
 
     expect(result?.count).toBe(1);
     expect(result?.cutter.volume()).toBeCloseTo(100 * 10.6, 3);
   });
 
   it('steps a block down a slope in 4 mm terrace tiles', () => {
-    const result = Build([Building([Rect(0, 0, 10, 10)], 2, 'block')], slope, 0.5);
+    const result = Build(
+      [Building([Rect(0, 0, 10, 10)], 2, 'block')],
+      slope,
+      0.5,
+    );
 
     // Columns x 0-4, 4-8, 8-10: roof 0.4 mm above the highest ground of each
     expect(result?.count).toBe(1);
@@ -200,7 +207,11 @@ describe('BuildBuildingsCutter', () => {
   });
 
   it('joins a terrace sliver to its neighbor tile', () => {
-    const result = Build([Building([Rect(0, 0, 8.3, 10)], 2, 'block')], slope, 0.5);
+    const result = Build(
+      [Building([Rect(0, 0, 8.3, 10)], 2, 'block')],
+      slope,
+      0.5,
+    );
 
     // The 0.3 mm column at x 8-8.3 joins x 4-8 (ground 14-18.3, roof 18.7)
     expect(result?.cutter.volume()).toBeCloseTo(40 * 5 + 43 * 5.3, 3);

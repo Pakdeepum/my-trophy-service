@@ -162,12 +162,15 @@ describe('RoadClassesFor', () => {
     [5100, 100, false],
     [10000, 100, false],
     [40000, 200, false],
-  ] as const)('%i m at %i mm includes minor roads: %s', (sizeMeters, sizeMm, minor) => {
-    const area = Area(sizeMeters, sizeMm);
+  ] as const)(
+    '%i m at %i mm includes minor roads: %s',
+    (sizeMeters, sizeMm, minor) => {
+      const area = Area(sizeMeters, sizeMm);
 
-    expect(IncludesMinorRoads(area)).toBe(minor);
-    expect(RoadClassesFor(area)).toEqual(minor ? [...roadClasses] : major);
-  });
+      expect(IncludesMinorRoads(area)).toBe(minor);
+      expect(RoadClassesFor(area)).toEqual(minor ? [...roadClasses] : major);
+    },
+  );
 
   it('keeps only motorway, trunk and primary above 40 km', () => {
     expect(RoadClassesFor(Area(40000, 100))).toEqual(major);

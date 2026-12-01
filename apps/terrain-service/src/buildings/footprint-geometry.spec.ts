@@ -15,7 +15,10 @@ import {
 } from './footprint-geometry.js';
 
 const squarePlanes = BuildOutlineHalfPlanes(
-  BuildUnitFrameOutline('square').map(([x, y]): PlanePoint => [x * 100, y * 100]),
+  BuildUnitFrameOutline('square').map(([x, y]): PlanePoint => [
+    x * 100,
+    y * 100,
+  ]),
 );
 
 /**
@@ -69,18 +72,24 @@ describe('ClipRingToConvex', () => {
     expect(ClipRingToConvex(Rect(60, 60, 70, 70), squarePlanes)).toEqual([]);
   });
 
-  it.each(frameShapes)('keeps clipped points inside the %s outline', (shape) => {
-    const planes = BuildOutlineHalfPlanes(
-      BuildUnitFrameOutline(shape).map(([x, y]): PlanePoint => [x * 100, y * 100]),
-    );
-    const clipped = ClipRingToConvex(Rect(-80, -80, 80, 80), planes);
+  it.each(frameShapes)(
+    'keeps clipped points inside the %s outline',
+    (shape) => {
+      const planes = BuildOutlineHalfPlanes(
+        BuildUnitFrameOutline(shape).map(([x, y]): PlanePoint => [
+          x * 100,
+          y * 100,
+        ]),
+      );
+      const clipped = ClipRingToConvex(Rect(-80, -80, 80, 80), planes);
 
-    expect(clipped.length).toBeGreaterThanOrEqual(3);
+      expect(clipped.length).toBeGreaterThanOrEqual(3);
 
-    for (const [x, y] of clipped) {
-      expect(IsInsideOutline(planes, x, y, 1e-6)).toBe(true);
-    }
-  });
+      for (const [x, y] of clipped) {
+        expect(IsInsideOutline(planes, x, y, 1e-6)).toBe(true);
+      }
+    },
+  );
 });
 
 describe('ConvexHull and HullMinWidth', () => {
@@ -102,6 +111,13 @@ describe('ConvexHull and HullMinWidth', () => {
   });
 
   it('gives 0 for degenerate input', () => {
-    expect(HullMinWidth(ConvexHull([[0, 0], [1, 1]]))).toBe(0);
+    expect(
+      HullMinWidth(
+        ConvexHull([
+          [0, 0],
+          [1, 1],
+        ]),
+      ),
+    ).toBe(0);
   });
 });

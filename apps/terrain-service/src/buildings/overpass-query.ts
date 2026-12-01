@@ -89,8 +89,8 @@ export function OutlineBbox(area: BuildingLayerArea): Bbox {
  */
 function SnapValue(value: number, up: boolean): number {
   const steps = value / bboxSnapDegrees;
-  const snapped = (up ? Math.ceil(steps - 1e-9) : Math.floor(steps + 1e-9)) *
-    bboxSnapDegrees;
+  const snapped =
+    (up ? Math.ceil(steps - 1e-9) : Math.floor(steps + 1e-9)) * bboxSnapDegrees;
 
   return Number(snapped.toFixed(4));
 }

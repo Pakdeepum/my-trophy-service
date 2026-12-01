@@ -188,11 +188,7 @@ function ToLonLat(
   const points: LonLat[] = [];
 
   for (const point of geometry) {
-    if (
-      !point ||
-      !Number.isFinite(point.lon) ||
-      !Number.isFinite(point.lat)
-    ) {
+    if (!point || !Number.isFinite(point.lon) || !Number.isFinite(point.lat)) {
       return null;
     }
 
@@ -344,7 +340,8 @@ function ParsePolygons(
   Accept: (tags: Record<string, string> | undefined) => boolean,
 ): Array<{ osmId: string; tags: Record<string, string>; rings: LonLat[][] }> {
   const elements = (response.elements ?? []).filter(
-    (item): item is OverpassElement => typeof item === 'object' && item !== null,
+    (item): item is OverpassElement =>
+      typeof item === 'object' && item !== null,
   );
   const fromRelations: Array<{
     osmId: string;
@@ -391,7 +388,11 @@ function ParsePolygons(
     const rings = WayPolygon(element);
 
     if (rings) {
-      fromWays.push({ osmId: `way/${element.id}`, tags: element.tags ?? {}, rings });
+      fromWays.push({
+        osmId: `way/${element.id}`,
+        tags: element.tags ?? {},
+        rings,
+      });
     }
   }
 
@@ -485,7 +486,9 @@ export function ParseOverpassWaterways(
  * building multipolygon relations (`ParsePolygons`), with their height and
  * prominence tags.
  */
-export function ParseOverpassBuildings(response: OverpassResponse): OsmBuilding[] {
+export function ParseOverpassBuildings(
+  response: OverpassResponse,
+): OsmBuilding[] {
   return ParsePolygons(response, IsBuildingTag).map((polygon) => ({
     osmId: polygon.osmId,
     rings: polygon.rings,

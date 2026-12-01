@@ -309,9 +309,10 @@ function MmRingsToLonLat(
  */
 function LocalOutlinePlanes(area: BuildingLayerArea): HalfPlane[] {
   return BuildOutlineHalfPlanes(
-    BuildUnitFrameOutline(area.shape).map(
-      ([x, y]): PlanePoint => [x * area.sizeMeters, y * area.sizeMeters],
-    ),
+    BuildUnitFrameOutline(area.shape).map(([x, y]): PlanePoint => [
+      x * area.sizeMeters,
+      y * area.sizeMeters,
+    ]),
   );
 }
 
@@ -333,7 +334,12 @@ export function PrepareLandmarkCandidates(
   const candidates: LandmarkCandidate[] = [];
 
   for (const building of osm.buildings) {
-    const local = PrepareRing(building.rings[0], origin, toleranceMeters, planes);
+    const local = PrepareRing(
+      building.rings[0],
+      origin,
+      toleranceMeters,
+      planes,
+    );
 
     if (local.length === 0) {
       continue;
@@ -414,7 +420,11 @@ function BuildLandmarkFeatures(
   context: LandmarkContext,
   modelObstacle: CrossSection | null,
   profile: NozzleProfile,
-): { features: BuildingFeature[]; landmarkCount: number; droppedCount: number } {
+): {
+  features: BuildingFeature[];
+  landmarkCount: number;
+  droppedCount: number;
+} {
   const origin: LonLat = [area.centerLon, area.centerLat];
   const mmPerMeter = area.sizeMm / area.sizeMeters;
   const outlineMm = BuildFrameOutlineMm(area.shape, area.sizeMm);
@@ -458,8 +468,10 @@ function BuildLandmarkFeatures(
     profile,
   );
   const tried = new Set<LandmarkCandidate>();
-  const placed: Array<{ candidate: LandmarkCandidate; pieces: PlanePoint[][][] }> =
-    [];
+  const placed: Array<{
+    candidate: LandmarkCandidate;
+    pieces: PlanePoint[][][];
+  }> = [];
   let droppedCount = 0;
 
   try {
@@ -691,30 +703,28 @@ function BuildModelFeatures(
       ),
     );
 
-    return model.pieces.map(
-      (rings): BuildingFeature => ({
-        type: 'Feature',
-        geometry: {
-          type: 'Polygon',
-          coordinates: MmRingsToLonLat(rings, origin, mmPerMeter),
+    return model.pieces.map((rings): BuildingFeature => ({
+      type: 'Feature',
+      geometry: {
+        type: 'Polygon',
+        coordinates: MmRingsToLonLat(rings, origin, mmPerMeter),
+      },
+      properties: {
+        osmId: model.ref.osmId,
+        heightM: Number((model.heightMm / mmPerMeter).toFixed(2)),
+        heightSource: 'model',
+        kind: 'model',
+        ...(model.ref.wikidata ? { wikidata: model.ref.wikidata } : {}),
+        model: {
+          id: model.ref.id,
+          storedPath: model.ref.storedPath,
+          scale: model.scale,
+          rotationDeg: model.ref.rotationDeg,
+          center,
+          heightMm: model.heightMm,
         },
-        properties: {
-          osmId: model.ref.osmId,
-          heightM: Number((model.heightMm / mmPerMeter).toFixed(2)),
-          heightSource: 'model',
-          kind: 'model',
-          ...(model.ref.wikidata ? { wikidata: model.ref.wikidata } : {}),
-          model: {
-            id: model.ref.id,
-            storedPath: model.ref.storedPath,
-            scale: model.scale,
-            rotationDeg: model.ref.rotationDeg,
-            center,
-            heightMm: model.heightMm,
-          },
-        },
-      }),
-    );
+      },
+    }));
   });
 }
 
@@ -779,7 +789,8 @@ function LayerMeta(
 export function BuildBuildingLayer(input: BuildingLayerInput): BuildingLayer {
   const { area, osm } = input;
   const profile = nozzleProfiles[input.nozzleMm];
-  const context = input.mode === 'landmarks' ? input.landmarks : input.cityBlocks;
+  const context =
+    input.mode === 'landmarks' ? input.landmarks : input.cityBlocks;
   const placement =
     osm && context && input.landmarkModels.length > 0
       ? PlaceLandmarkModels(context.wasm, input.landmarkModels, {

@@ -22,7 +22,11 @@ export function RingArea(ring: readonly PlanePoint[]): number {
 export function OpenRing<T extends PlanePoint>(ring: readonly T[]): T[] {
   const last = ring.length - 1;
 
-  if (last > 0 && ring[0][0] === ring[last][0] && ring[0][1] === ring[last][1]) {
+  if (
+    last > 0 &&
+    ring[0][0] === ring[last][0] &&
+    ring[0][1] === ring[last][1]
+  ) {
     return ring.slice(0, last);
   }
 
@@ -91,7 +95,11 @@ export function PointInRing(
   const [x, y] = point;
   let inside = false;
 
-  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+  for (
+    let index = 0, previous = ring.length - 1;
+    index < ring.length;
+    previous = index++
+  ) {
     const [xi, yi] = ring[index];
     const [xj, yj] = ring[previous];
     const crosses =
@@ -222,7 +230,8 @@ export function HullMinWidth(hull: readonly PlanePoint[]): number {
     let farthest = 0;
 
     for (const [px, py] of hull) {
-      const distance = Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length;
+      const distance =
+        Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length;
 
       farthest = Math.max(farthest, distance);
     }

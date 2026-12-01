@@ -11,11 +11,7 @@ import {
   generationLimits,
   type NozzleProfile,
 } from '@app/contracts';
-import type {
-  CrossSection,
-  Manifold,
-  ManifoldToplevel,
-} from 'manifold-3d';
+import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { SurfaceSampler } from '../mesh/surface-sampler.js';
 import type { BuildingMm } from './building-layer-reader.js';
 
@@ -66,7 +62,11 @@ export interface BuildingsCutter {
 function IsInsideRing(x: number, y: number, ring: PlanePoint[]): boolean {
   let inside = false;
 
-  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+  for (
+    let index = 0, previous = ring.length - 1;
+    index < ring.length;
+    previous = index++
+  ) {
     const [xi, yi] = ring[index];
     const [xj, yj] = ring[previous];
 
@@ -403,7 +403,11 @@ export function BuildBuildingsCutter(
         continue;
       }
 
-      const ground = SampleGroundRange(building.rings[0], sampler, options.cellMm);
+      const ground = SampleGroundRange(
+        building.rings[0],
+        sampler,
+        options.cellMm,
+      );
       const heightMm = Math.min(
         building.heightM * options.zScale,
         buildingGeometry.maxPrintHeightMm,
