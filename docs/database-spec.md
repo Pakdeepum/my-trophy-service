@@ -11,6 +11,7 @@
     - 5b (done 2026-12-01, tested by the user): projects and GPX uploads on Neon (`TypeOrmProjectRepository`: one joined read, create in one transaction, updates lock the project row with `FOR UPDATE OF p` instead of the in-memory `RunSerialized`); the gateway uploads the GPX to R2 under a project id it picks and registers it; project-service reads it from R2; the route JSON (`ROUTE_JSON`) and the nameplate files (`PLATE_*`) are in R2, written and read by project-service, terrain-service, model-service and the gateway. Their keys come from `file.resolveKey`. Checked through the API on Neon and R2: list and fields equal to the JSON, a PATCH of a slot and back, a building layer (route JSON written), a nameplate download, one GPX upload (project "5b upload test", soft deleted afterwards; its GPX object and `docs_file` row stay).
     - 5c (done 2026-12-01, waiting for the user's test): models on Neon (`TypeOrmModelRepository`: model, parts and files in one read and one transaction; a file's key comes from its `docs_file` row, so it follows a move). model-service puts the model files in R2 (`Model/Current/<projectId>/<modelId>/<role>.<format>`, keys from `file.resolveKey` by `MODEL_*` type, at most 4 uploads at once) and registers each one with its SHA-256; a failed step deletes what it put. After a save, project-service moves the project's other models with files in `Current` to `History` in the background (`file.moveModelToHistory`; a failed move is tried again at the next save). The files built at download (`parts-<key>.zip`, `scene-<key>.glb`) sit in the model's folder in R2 (no `docs_file` rows), so they move with it. Downloads stream from R2; an `expired` model answers 410 `MODEL_EXPIRED`, and the frontend shows `generate.expired` without the preview and downloads. The cleanup job (15 days in `History`, then `expired`) is not built yet (scaling-plan 4.8). Checked through the API: all 209 models equal to `db/models.json` (stats compared without key order: `jsonb` sorts keys), downloads from `Current` and `History` (also a ZIP built before the move), 410 for an expired model, and one generation on project "Moat" (9 files in R2, the older model moved to `History`).
   - Steps 6–7 (done 2026-12-01): every JSON id is in Neon, and the 105 migrated files are equal (bytes and SHA-256) on the local disk, in `logs_file_migration`, in `docs_file` and in R2. `db/` and `storage/` `bases`, `gpx`, `landmark-models`, `models`, `routes` and `plates` were zipped outside the repository (every entry checked by SHA-256), then deleted. The files of the `expired` models exist only in that zip.
+  - Cleanup job for the models in `Model/History/` (2026-12-01, section 3.5): 3 days by `MODEL_HISTORY_RETENTION_DAYS`, dry run until `MODEL_CLEANUP_DRY_RUN=false`.
 - **Scope:** the tables for the data the system has today (`db/*.json`), the file registry for R2, and the move of the old data. Tables for users, orders, payments, banners and statistics come with their phase (section 9).
 - **Related:** `docs/scaling-plan.md` 4.5 (R2), 4.6 (Neon), 4.8 (file cleanup), 4.17 (statistics). `MyTrophy/docs/plan-shop-admin.md` (users, orders, payment).
 
@@ -130,7 +131,7 @@ Rows:
 | `BASE` | `Base/` | | | |
 | `MODEL` | `Model/` | | | |
 | `MODEL_CURRENT` | `Model/Current/` | `MODEL` | `MODEL_HISTORY` | |
-| `MODEL_HISTORY` | `Model/History/` | `MODEL` | | 15 days |
+| `MODEL_HISTORY` | `Model/History/` | `MODEL` | | 15 days (seeded; the cleanup job uses `MODEL_HISTORY_RETENTION_DAYS`, 3 days) |
 | `DOCS` | `Docs/` | | | |
 
 `Docs/` is for documents later. No file type uses it yet.
@@ -188,7 +189,11 @@ The key of a landmark model is in the config hash and the building layer id. The
 - The GPX and the route JSON stay in `Current` (scaling-plan 4.8: never removed).
 - Only the newest nameplate variant of a project is kept, as today; an older one is deleted, not moved.
 
-**Cleanup job** (scaling-plan 4.8): deletes the files in a folder with `retention_days` whose `history_date` is older than that, sets `docs_file.is_delete`, and sets the model `status` to `expired`.
+**Cleanup job** (scaling-plan 4.8, built 2026-12-01 for the models in history): project-service `ModelCleanupService`, 1 minute after the start and daily at 03:00 Bangkok time.
+- It finds the `ready` models whose `trn_model_file` rows all point to `Model/History/` with a `history_date` older than `MODEL_HISTORY_RETENTION_DAYS` (env, default 3; the user changed it from 15). The newest `ready` model of a project is never taken.
+- For each: `file.deleteModelHistory` deletes every object under `Model/History/<projectId>/<modelId>/` (also the bundles without rows) and soft deletes the `docs_file` rows; then one transaction soft deletes the `trn_model_file` rows and sets `status` to `expired`. A failed step is done again by the next run.
+- `MODEL_CLEANUP_DRY_RUN` (on unless `false`) only logs what would be deleted.
+- `docs_folder.retention_days` is not read yet.
 
 ## 4. mst_* (master data)
 
@@ -448,3 +453,5 @@ Designed when their phase starts. Their names follow the prefixes of section 2.
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | same | API token limited to the bucket |
 | `R2_BUCKET` | same | `my-trophy` |
 | `R2_PRESIGN_EXPIRES_SEC` | file-service | 300 (scaling-plan 4.5) |
+| `MODEL_HISTORY_RETENTION_DAYS` | project-service (cleanup job) | Days a replaced model stays in `Model/History/`; whole number, at least 1, default 3 |
+| `MODEL_CLEANUP_DRY_RUN` | project-service (cleanup job) | On unless `false`: the job only logs what it would delete |

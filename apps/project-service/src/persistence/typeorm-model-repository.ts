@@ -16,10 +16,13 @@ import type {
   ModelRecord,
   ModelStatus,
 } from '@app/contracts';
-import type { ModelRepository } from './model-repository.js';
+import type { HistoryModel, ModelRepository } from './model-repository.js';
 
 // Folder of the files of the newest models (docs/database-spec.md 3.2)
 const currentFolderPrefix = 'Model/Current/';
+
+// Folder of the files of the replaced models
+const historyFolderPrefix = 'Model/History/';
 
 /**
  * A model row with its parts and files (each with its `docs_file` row) as a
@@ -213,6 +216,74 @@ export class TypeOrmModelRepository implements ModelRepository {
       .getRawMany<{ id: string }>();
 
     return rows.map((row) => row.id);
+  }
+
+  /**
+   * `ready` models whose file rows all point to `Model/History/` with a
+   * history date before `cutoff`, and that have a newer `ready` model in
+   * their project. The `docs_file` rows are read even when soft deleted, so
+   * a model whose files were deleted but whose status did not change yet is
+   * found again.
+   */
+  async FindHistoryOlderThan(cutoff: Date): Promise<HistoryModel[]> {
+    const rows = await this.modelRepository
+      .createQueryBuilder('m')
+      .select('m.id', 'id')
+      .addSelect('m.projectId', 'projectId')
+      .addSelect('count(mf.id)::int', 'fileCount')
+      .addSelect('coalesce(sum(d.bytes), 0)', 'bytes')
+      .addSelect('max(d.historyDate)', 'movedAt')
+      .innerJoin('m.files', 'mf', 'mf.isDelete = false')
+      .innerJoin('mf.file', 'd')
+      .where('m.isDelete = false')
+      .andWhere('m.status = :ready', { ready: 'ready' })
+
+      // Never the newest ready model of its project
+      .andWhere(
+        `exists (select 1 from trn_model n where n.project_id = m.project_id and n.status = 'ready' and not n.is_delete and n.create_date > m.create_date)`,
+      )
+      .groupBy('m.id')
+      .addGroupBy('m.projectId')
+      .having('bool_and(d.objectKey like :historyPrefix)', {
+        historyPrefix: `${historyFolderPrefix}%`,
+      })
+      .andHaving('bool_and(coalesce(d.historyDate < :cutoff, false))', {
+        cutoff,
+      })
+      .getRawMany<{
+        id: string;
+        projectId: string;
+        fileCount: number;
+        bytes: string | number;
+        movedAt: Date | string;
+      }>();
+
+    return rows.map((row) => ({
+      id: row.id,
+      projectId: row.projectId,
+      fileCount: Number(row.fileCount),
+      bytes: Number(row.bytes),
+      movedAt: new Date(row.movedAt).toISOString(),
+    }));
+  }
+
+  /**
+   * Mark a model `expired` and soft delete its `trn_model_file` rows in one
+   * transaction.
+   */
+  async Expire(id: string): Promise<void> {
+    await this.modelRepository.manager.transaction(async (manager) => {
+      await manager.update(
+        TrnModelFileEntity,
+        { modelId: id, isDelete: false },
+        { isDelete: true },
+      );
+      await manager.update(
+        TrnModelEntity,
+        { id, isDelete: false },
+        { status: 'expired' },
+      );
+    });
   }
 
   /**

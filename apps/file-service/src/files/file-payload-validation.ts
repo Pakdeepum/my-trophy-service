@@ -3,6 +3,7 @@ import {
   apiErrorCodes,
   objectKeyVariables,
   type DeleteFilePayload,
+  type DeleteModelHistoryPayload,
   type FileIdPayload,
   type ListFilesPayload,
   type MigrateLocalFilePayload,
@@ -275,6 +276,15 @@ export function CheckMoveModelPayload(
     projectId: CheckUuid(object.projectId, 'projectId'),
     modelId: CheckUuid(object.modelId, 'modelId'),
   };
+}
+
+/**
+ * Check a `file.deleteModelHistory` payload (the same ids as a move).
+ */
+export function CheckDeleteModelHistoryPayload(
+  payload: unknown,
+): DeleteModelHistoryPayload {
+  return CheckMoveModelPayload(payload);
 }
 
 /**

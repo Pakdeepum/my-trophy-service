@@ -7,7 +7,10 @@ import type {
   MoveModelToHistoryPayload,
   SaveModelPayload,
 } from '@app/contracts';
-import type { ModelRepository } from '../persistence/model-repository.js';
+import type {
+  HistoryModel,
+  ModelRepository,
+} from '../persistence/model-repository.js';
 import type { ProjectRepository } from '../persistence/project-repository.js';
 import { ModelsService } from './models.service.js';
 
@@ -79,6 +82,27 @@ class MemoryModelRepository implements ModelRepository {
         )
         .map((row) => row.id),
     );
+  }
+
+  /**
+   * Not used by these tests (the cleanup job has its own spec).
+   */
+  FindHistoryOlderThan(): Promise<HistoryModel[]> {
+    return Promise.resolve([]);
+  }
+
+  /**
+   * Mark a model expired without files.
+   */
+  Expire(id: string): Promise<void> {
+    const row = this.rows.find((item) => item.id === id);
+
+    if (row) {
+      row.status = 'expired';
+      row.files = [];
+    }
+
+    return Promise.resolve();
   }
 }
 

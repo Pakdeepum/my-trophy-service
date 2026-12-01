@@ -12,6 +12,7 @@ import {
 import {
   apiErrorCodes,
   type DeleteFileResult,
+  type DeleteModelHistoryResult,
   type DocsFileRecord,
   type ListFilesResult,
   type MoveModelToHistoryResult,
@@ -22,6 +23,7 @@ import {
 } from '@app/contracts';
 import { DocsRepository, type DocsTypeRoute } from './docs-repository.js';
 import {
+  CheckDeleteModelHistoryPayload,
   CheckDeletePayload,
   CheckFileIdPayload,
   CheckListPayload,
@@ -301,6 +303,50 @@ export class FilesService {
     );
 
     return { fromPrefix, toPrefix, objectCount: objects.length, fileCount };
+  }
+
+  /**
+   * Delete a model's folder in the history folder
+   * (`Model/History/<projectId>/<modelId>/`): every object in it (also the
+   * bundles built at download, which have no row), then its `docs_file`
+   * rows (soft delete). Only the history folder can be reached this way, so
+   * the files of a current model are never touched. Calling it again
+   * finishes a delete that failed halfway.
+   */
+  async DeleteModelHistory(
+    payload: unknown,
+  ): Promise<DeleteModelHistoryResult> {
+    const vars = CheckDeleteModelHistoryPayload(payload);
+    const route = await this.RequireRoute(modelFolderTypeCode);
+
+    if (!route.historyFolderPath) {
+      throw CreateRpcError(
+        apiErrorCodes.invalidPayload,
+        `Folder ${route.folderCode} has no history folder`,
+      );
+    }
+
+    const prefix = BuildObjectPrefix(
+      route.historyFolderPath,
+      route.subPathPattern,
+      vars,
+    );
+    const objects = await this.Storage('list', () =>
+      this.objectStorage.ListAllObjects(prefix),
+    );
+    const bytes = objects.reduce((sum, object) => sum + object.bytes, 0);
+
+    await this.Storage('delete', () =>
+      this.objectStorage.DeleteObjects(objects.map((object) => object.key)),
+    );
+
+    const fileCount = await this.docsRepository.SoftDeleteFilesUnder(prefix);
+
+    this.logger.log(
+      `Deleted ${objects.length} object(s) (${bytes} bytes), ${fileCount} file row(s) under ${prefix}`,
+    );
+
+    return { prefix, objectCount: objects.length, bytes, fileCount };
   }
 
   /**

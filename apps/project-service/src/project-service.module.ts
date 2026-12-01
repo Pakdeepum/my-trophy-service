@@ -11,6 +11,7 @@ import { FilamentsController } from './filaments/filaments.controller.js';
 import { FilamentsService } from './filaments/filaments.service.js';
 import { LandmarkModelsController } from './landmark-models/landmark-models.controller.js';
 import { LandmarkModelsService } from './landmark-models/landmark-models.service.js';
+import { ModelCleanupService } from './models/model-cleanup.service.js';
 import { ModelsController } from './models/models.controller.js';
 import { ModelsService } from './models/models.service.js';
 import { PersistenceModule } from './persistence/persistence.module.js';
@@ -49,6 +50,7 @@ import { WordingsService } from './wordings/wordings.service.js';
     ProjectServiceService,
     ProjectsService,
     ModelsService,
+    ModelCleanupService,
     WordingsService,
     FilamentsService,
     LandmarkModelsService,

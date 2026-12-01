@@ -186,6 +186,23 @@ export class DocsRepository {
   }
 
   /**
+   * Soft delete every `docs_file` row whose key starts with `prefix`.
+   * Returns the rows changed.
+   */
+  async SoftDeleteFilesUnder(prefix: string): Promise<number> {
+    const result = await this.fileRepository
+      .createQueryBuilder()
+      .update(DocsFileEntity)
+      .set({ isDelete: true })
+      .where('is_delete = false')
+      .andWhere('left(object_key, length(:prefix)) = :prefix')
+      .setParameters({ prefix })
+      .execute();
+
+    return result.affected ?? 0;
+  }
+
+  /**
    * Point every file under `fromPrefix` at the same key under `toPrefix`,
    * in another folder, and set its history date. Returns the rows changed.
    */

@@ -79,6 +79,7 @@ export const filePatterns = {
   findById: 'file.findById',
   delete: 'file.delete',
   moveModelToHistory: 'file.moveModelToHistory',
+  deleteModelHistory: 'file.deleteModelHistory',
   migrateLocal: 'file.migrateLocal',
 } as const;
 

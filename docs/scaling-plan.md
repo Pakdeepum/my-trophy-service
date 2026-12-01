@@ -95,7 +95,7 @@ Items marked "Decided" in 4.1 are decided. Everything else in this section is th
 | Statistics | Own tables in Neon, kept at least 2 years, with Grafana dashboards (4.17). | Proposed |
 | Users and login | Google or Facebook login, an optional password, JWT. From the shop and admin plan (4.18). | Decided |
 | Payment methods | PromptPay QR and credit card. The gateway and the sales channel are not chosen yet (4.18). | Decided |
-| File cleanup | A daily job removes files older than 15 days. The current files of each project stay. | Decided |
+| File cleanup | A daily job removes files older than 15 days (replaced models: 3 days, `MODEL_HISTORY_RETENTION_DAYS`, 2026-12-01). The current files of each project stay. | Decided |
 
 **Why the backend is not on Vercel:** Vercel Functions cannot run TCP services or long-running workers, and they limit request and response bodies to 4.5 MB. The GPX upload allows 20 MB and the landmark STL upload 30 MB.
 
@@ -251,6 +251,7 @@ Phase 3.
 
 ### 4.8 File cleanup job
 
+- **Built 2026-12-01, models in history only:** project-service `ModelCleanupService` with a timer (until BullMQ comes), 1 minute after the start and daily at 03:00 Asia/Bangkok. A replaced model stays `MODEL_HISTORY_RETENTION_DAYS` in `Model/History/` (3 days; the user changed it from 15), then its files are deleted and it becomes `expired`. Dry run until `MODEL_CLEANUP_DRY_RUN=false`. Generation never reads `Model/History/`, so it does not pause the queue. Details: `docs/database-spec.md` 3.5. Orphan files and the caches are not cleaned yet.
 - A BullMQ repeatable job, every day at 03:00 Asia/Bangkok, run by generation-worker.
 - It pauses the generation queue and waits until no generation runs, then cleans, then resumes the queue. So it never removes a file that a running generation reads.
 - **Never removed:**
@@ -584,7 +585,7 @@ Proposed go-live scope: steps 1–14. Step 15 can follow go-live. It needs confi
 
 - "Generation: synchronous request" becomes a queued job. A job is never refused for load; it waits.
 - "Database: JSON files" becomes Neon. Storage moves to R2.
-- "Settings changes: older models are kept" becomes: the files of older models expire after 15 days, and the newest model of each project stays.
+- "Settings changes: older models are kept" becomes: the files of older models expire after 3 days in history (`MODEL_HISTORY_RETENTION_DAYS`; was 15), and the newest model of each project stays.
 - The OSM and Wikidata caches keep 15 days instead of 30.
 - "If Overpass fails during generation, generation fails" (buildings, roads, waterways) becomes: the job waits for the source for up to 60 minutes, then fails (4.15).
 - A status banner shows the outside sources that are down.

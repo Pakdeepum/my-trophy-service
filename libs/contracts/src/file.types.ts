@@ -177,6 +177,26 @@ export interface MoveModelToHistoryResult {
 }
 
 /**
+ * TCP payload of `filePatterns.deleteModelHistory`: the model whose folder
+ * in `Model/History/` is deleted.
+ */
+export interface DeleteModelHistoryPayload {
+  projectId: string;
+  modelId: string;
+}
+
+/**
+ * TCP result of `filePatterns.deleteModelHistory`: the history prefix, the
+ * objects deleted with their bytes, and the `docs_file` rows soft deleted.
+ */
+export interface DeleteModelHistoryResult {
+  prefix: string;
+  objectCount: number;
+  bytes: number;
+  fileCount: number;
+}
+
+/**
  * TCP payload of `filePatterns.migrateLocal`: one file under `STORAGE_DIR`
  * to upload and register. `runId` groups the rows of one run in
  * `logs_file_migration`.

@@ -1,5 +1,6 @@
 import { RpcException } from '@nestjs/microservices';
 import {
+  CheckDeleteModelHistoryPayload,
   CheckDeletePayload,
   CheckListPayload,
   CheckMigrateLocalPayload,
@@ -61,6 +62,22 @@ describe('CheckDeletePayload', () => {
     expect(ErrorOf(() => CheckDeletePayload({ key: '../a.stl' })).code).toBe(
       'INVALID_PAYLOAD',
     );
+  });
+});
+
+describe('CheckDeleteModelHistoryPayload', () => {
+  it('takes a project id and a model id, both uuids', () => {
+    expect(
+      CheckDeleteModelHistoryPayload({ projectId, modelId: runId }),
+    ).toEqual({ projectId, modelId: runId });
+    expect(
+      ErrorOf(() => CheckDeleteModelHistoryPayload({ projectId })).details,
+    ).toEqual({ field: 'modelId' });
+    expect(
+      ErrorOf(() =>
+        CheckDeleteModelHistoryPayload({ projectId: '../x', modelId: runId }),
+      ).details,
+    ).toEqual({ field: 'projectId' });
   });
 });
 

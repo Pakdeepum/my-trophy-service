@@ -6,7 +6,7 @@ TCP microservice (port 4004). Owns the files in Cloudflare R2 and the `docs_*` t
 
 - Know where each kind of file goes: `docs_type` → `docs_type_relate` → `docs_folder` (cached in memory for 5 minutes, reloaded when a code is missing).
 - List objects, presign downloads and uploads, register objects as `docs_file` rows, delete files.
-- Move a model's files from `Model/Current/` to `Model/History/` when a newer model replaces it.
+- Move a model's files from `Model/Current/` to `Model/History/` when a newer model replaces it, and delete them from there for the cleanup job.
 - Move local files under `STORAGE_DIR` to R2 for the data migration, with one `logs_file_migration` row per file.
 
 Other services read and write R2 themselves through `ObjectStorageService` (`libs/common`). Large data never goes over TCP: file-service gets keys and ids, never file bytes.
@@ -21,6 +21,7 @@ Other services read and write R2 themselves through `ObjectStorageService` (`lib
 - `file.findById { fileId }` → `DocsFileRecord`.
 - `file.delete { fileId | key }` → `{ key, fileId }`. Deletes the object first, then soft deletes its row (when it has one).
 - `file.moveModelToHistory { projectId, modelId }` → `{ fromPrefix, toPrefix, objectCount, fileCount }`. Copies every object under `Model/Current/<projectId>/<modelId>/` to the history folder (`docs_folder.history_folder_id`), updates the rows (key, folder, `history_date`), then deletes the old objects. Calling it again finishes a move that failed halfway.
+- `file.deleteModelHistory { projectId, modelId }` → `{ prefix, objectCount, bytes, fileCount }`. Deletes every object under `Model/History/<projectId>/<modelId>/` (also the bundles built at download, which have no row), then soft deletes the `docs_file` rows under it. Only the history folder can be reached. Calling it again finishes a delete that failed halfway. Called by the project-service cleanup job.
 - `file.migrateLocal { runId, sourcePath, docsTypeCode, vars, fileName, originalName? }` → `{ status, file }`. Reads `STORAGE_DIR/<sourcePath>` (`StorageService.ResolvePath`), uploads it with the type's content type, registers it, and logs `uploaded`, `skipped` (registered with the same checksum and present) or `failed`. A registered key with another checksum is refused.
 - `health.ping`.
 
@@ -34,7 +35,7 @@ Other services read and write R2 themselves through `ObjectStorageService` (`lib
 ## Code layout
 
 - `files/docs-repository.ts`: `docs_type_relate`, `docs_folder`, `docs_file` and `logs_file_migration` through TypeORM entities (`@app/common`); the routes and folders are cached in memory.
-- `files/files.service.ts`: list, keys, presign, register, delete, move to history; `Storage()` wraps R2 calls.
+- `files/files.service.ts`: list, keys, presign, register, delete, move to history, delete from history; `Storage()` wraps R2 calls.
 - `files/file-migration.service.ts`: `MigrateLocal`.
 - `files/files.controller.ts`, `file-service.controller.ts` (health).
 

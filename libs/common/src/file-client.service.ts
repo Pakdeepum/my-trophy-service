@@ -6,6 +6,8 @@ import {
   serviceClients,
   type DeleteFileResult,
   type DeleteFilePayload,
+  type DeleteModelHistoryPayload,
+  type DeleteModelHistoryResult,
   type DocsFileRecord,
   type MoveModelToHistoryPayload,
   type MoveModelToHistoryResult,
@@ -18,7 +20,8 @@ import { IsRpcErrorPayload } from './rpc-error.js';
 // A key lookup reads cached rows; a delete is one R2 call and one row update
 const fileCallTimeoutMs = 30_000;
 
-// A move copies every object of a model inside R2 (about 100 MB at most)
+// A move copies every object of a model inside R2 (about 100 MB at most);
+// a history delete lists and deletes them
 const moveCallTimeoutMs = 120_000;
 
 /**
@@ -80,6 +83,21 @@ export class FileClientService {
   ): Promise<MoveModelToHistoryResult> {
     return this.Send<MoveModelToHistoryResult, MoveModelToHistoryPayload>(
       filePatterns.moveModelToHistory,
+      payload,
+      moveCallTimeoutMs,
+    );
+  }
+
+  /**
+   * Delete a model's files in `Model/History/` and soft delete their
+   * `docs_file` rows (`file.deleteModelHistory`; calling it again finishes
+   * a half delete).
+   */
+  DeleteModelHistory(
+    payload: DeleteModelHistoryPayload,
+  ): Promise<DeleteModelHistoryResult> {
+    return this.Send<DeleteModelHistoryResult, DeleteModelHistoryPayload>(
+      filePatterns.deleteModelHistory,
       payload,
       moveCallTimeoutMs,
     );

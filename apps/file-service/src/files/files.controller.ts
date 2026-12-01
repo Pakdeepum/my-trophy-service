@@ -3,6 +3,7 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   filePatterns,
   type DeleteFileResult,
+  type DeleteModelHistoryResult,
   type DocsFileRecord,
   type ListFilesResult,
   type MigrateLocalFileResult,
@@ -89,6 +90,16 @@ export class FilesController {
     @Payload() payload: unknown,
   ): Promise<MoveModelToHistoryResult> {
     return this.filesService.MoveModelToHistory(payload);
+  }
+
+  /**
+   * Delete a model's files in the history folder.
+   */
+  @MessagePattern(filePatterns.deleteModelHistory)
+  DeleteModelHistory(
+    @Payload() payload: unknown,
+  ): Promise<DeleteModelHistoryResult> {
+    return this.filesService.DeleteModelHistory(payload);
   }
 
   /**
