@@ -1,19 +1,22 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   BuildFrameOutlineMm,
+  CallObjectStorage,
   CountPrintColors,
   CreateRpcError,
+  FileClientService,
   FilamentLabel,
   IdDownloadStem,
+  IsModelFileKey,
   ModelDownloadName,
-  ModelFilePath,
+  ModelFileDocsType,
   StepTimer,
   StorageService,
-  storageAreas,
   ManifoldService,
+  ObjectStorageService,
   WasmScope,
   BuildRouteFootprint,
-  IsErrnoCode,
   IsRouteFileRef,
   PathLengthMm,
   ProjectRouteMm,
@@ -32,6 +35,7 @@ import {
   landCoverGeometry,
   landmarkModelLimits,
   modelBaseRole,
+  modelFileContentTypes,
   nozzleProfiles,
   nozzleSizesMm,
   projectSettingLimits,
@@ -105,10 +109,7 @@ import {
   RebuildFromMesh,
   type PartClaim,
 } from '../parts/part-assembler.js';
-import {
-  CombineSameRole,
-  MergePartsByFilament,
-} from '../parts/part-merge.js';
+import { CombineSameRole, MergePartsByFilament } from '../parts/part-merge.js';
 import {
   BuildBridgeFootprint,
   BuildRoadFootprint,
@@ -129,7 +130,6 @@ import {
 
 const uuidV4Pattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
 
 /**
  * Part name shown in slicers, followed by the filament label.
@@ -163,6 +163,46 @@ interface BuiltPart {
 interface LandCover {
   labels: Uint8Array;
   grouping: ColorGrouping;
+}
+
+/**
+ * One file of a model before it is stored: its role, format and bytes.
+ */
+type ModelFileOutput = Pick<ModelFile, 'role' | 'format'> & {
+  data: Uint8Array;
+};
+
+// Uploads to R2 at once for one model (the buffers are in memory already)
+const uploadConcurrency = 4;
+
+/**
+ * Map items with an async function, at most `limit` at a time, keeping the
+ * order of the results. The first failure rejects (running calls finish).
+ */
+async function MapLimited<T, R>(
+  items: readonly T[],
+  limit: number,
+  Work: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+
+  /**
+   * Take the next item until none is left.
+   */
+  const Lane = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+
+      results[index] = await Work(items[index], index);
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => Lane()),
+  );
+
+  return results;
 }
 
 /**
@@ -229,12 +269,15 @@ export class ModelGeneratorService {
   constructor(
     private readonly storageService: StorageService,
     private readonly manifoldService: ManifoldService,
+    private readonly objectStorage: ObjectStorageService,
+    private readonly fileClientService: FileClientService,
   ) {}
 
   /**
-   * Build the parts, check them, merge parts that share a filament, and write
-   * `models/<modelId>/`: one `<role>.stl` per part, `base.stl`, `base.3mf`,
-   * `piece.stl`, `model.3mf` and `parts.zip`. The class grid is always read: water is always its own
+   * Build the parts, check them, merge parts that share a filament, and put
+   * in R2 (`Model/Current/<projectId>/<modelId>/`, each file registered): one
+   * `<role>.stl` per part, `base.stl`, `base.3mf`, `piece.stl`, `model.3mf`
+   * and `parts.zip`. The class grid is always read: water is always its own
    * recessed region. Heights are smoothed first (small areas, wider in flat
    * areas that print with a high exaggeration), so every
    * part sees the same surface. The height range for exaggeration only counts
@@ -253,7 +296,7 @@ export class ModelGeneratorService {
     const [grid, routeCoordinates, buildingLayer, roadLayer, waterwayLayer] =
       await Promise.all([
         ReadHeightGrid(this.storageService, gridResult),
-        ReadStoredRoute(this.storageService, payload.route),
+        ReadStoredRoute(this.objectStorage, payload.route),
         buildingsEnabled && payload.buildings
           ? ReadBuildingLayer(this.storageService, payload.buildings, project)
           : Promise.resolve(null),
@@ -597,9 +640,7 @@ export class ModelGeneratorService {
         waterRegion,
         roadRegion,
         bridgeRegion,
-      ].filter(
-        (section): section is CrossSection => section !== null,
-      );
+      ].filter((section): section is CrossSection => section !== null);
       const obstacles =
         obstacleParts.length > 0
           ? scope.Track(wasm.CrossSection.union(obstacleParts))
@@ -795,6 +836,7 @@ export class ModelGeneratorService {
     timer.Mark('base');
 
     const files = await this.WriteFiles(
+      project.projectId,
       modelId,
       builtParts,
       base,
@@ -910,22 +952,20 @@ export class ModelGeneratorService {
   }
 
   /**
-   * The STL bytes of a landmark model of the layer. A missing file (the
-   * model was deleted after the layer was built) is MODEL_FAILED.
+   * The STL bytes of a landmark model of the layer, from R2. A missing file
+   * (the model was deleted after the layer was built) is MODEL_FAILED.
    */
   private async ReadLandmarkModel(storedPath: string): Promise<Uint8Array> {
-    try {
-      return await this.storageService.ReadFile(storedPath);
-    } catch (error) {
-      if (IsErrnoCode(error, 'ENOENT')) {
-        throw CreateRpcError(
-          apiErrorCodes.modelFailed,
-          `Landmark model file ${storedPath} is missing`,
-        );
-      }
+    const bytes = await this.objectStorage.GetObjectOrNull(storedPath);
 
-      throw error;
+    if (!bytes) {
+      throw CreateRpcError(
+        apiErrorCodes.modelFailed,
+        `Landmark model file ${storedPath} is missing`,
+      );
     }
+
+    return bytes;
   }
 
   /**
@@ -966,9 +1006,10 @@ export class ModelGeneratorService {
    * - `piece.stl` is every part STL in one file, each part its own shell.
    * - The attribution goes into the model 3MF description and an
    *   `ATTRIBUTION.txt` in the ZIP.
-   * On a write error the model folder is removed.
+   * The files go to R2 (`StoreFiles`).
    */
   private async WriteFiles(
+    projectId: string,
     modelId: string,
     builtParts: BuiltPart[],
     base: BaseBuild,
@@ -1040,9 +1081,7 @@ export class ModelGeneratorService {
         offset: [0, 0, 0],
       },
     ]);
-    const outputs: Array<
-      Omit<ModelFile, 'path' | 'bytes'> & { data: Uint8Array }
-    > = [
+    const outputs: ModelFileOutput[] = [
       ...builtParts.map((part, index) => ({
         role: part.role,
         format: 'stl' as const,
@@ -1055,30 +1094,88 @@ export class ModelGeneratorService {
       { role: 'parts', format: 'zip', data: zip },
     ];
 
-    try {
-      const files: ModelFile[] = [];
+    return this.StoreFiles(projectId, modelId, outputs);
+  }
 
-      for (const output of outputs) {
-        const saved = await this.storageService.WriteFile(
-          ModelFilePath(modelId, output.role, output.format),
-          output.data,
-        );
-
-        files.push({
-          role: output.role,
-          format: output.format,
-          path: saved.relativePath,
-          bytes: saved.bytes,
+  /**
+   * Put the files of a model in R2 and register each one (`docs_file`, with
+   * its SHA-256). The keys come from file-service by docs type and must be
+   * files of this model in `Model/Current/`. At most `uploadConcurrency`
+   * uploads run at once. On a failure every object put so far is deleted
+   * with its row, then the error is thrown.
+   */
+  private async StoreFiles(
+    projectId: string,
+    modelId: string,
+    outputs: ModelFileOutput[],
+  ): Promise<ModelFile[]> {
+    const started = Date.now();
+    const keys = await Promise.all(
+      outputs.map(async (output) => {
+        const { key } = await this.fileClientService.ResolveKey({
+          docsTypeCode: ModelFileDocsType(output.role, output.format),
+          vars: { projectId, modelId },
+          fileName: `${output.role}.${output.format}`,
         });
-      }
+
+        if (
+          !IsModelFileKey(key, projectId, modelId) ||
+          !key.startsWith('Model/Current/')
+        ) {
+          throw new Error(`Unexpected key ${key} for model ${modelId}`);
+        }
+
+        return key;
+      }),
+    );
+    const putKeys: string[] = [];
+
+    try {
+      const files = await MapLimited(
+        outputs,
+        uploadConcurrency,
+        async (output, index): Promise<ModelFile> => {
+          const key = keys[index];
+
+          await CallObjectStorage(() =>
+            this.objectStorage.PutObject(
+              key,
+              output.data,
+              modelFileContentTypes[output.format],
+            ),
+          );
+          putKeys.push(key);
+
+          const record = await this.fileClientService.Register({
+            docsTypeCode: ModelFileDocsType(output.role, output.format),
+            key,
+            checksum: createHash('sha256').update(output.data).digest('hex'),
+          });
+
+          return {
+            role: output.role,
+            format: output.format,
+            path: key,
+            fileId: record.id,
+            bytes: output.data.byteLength,
+          };
+        },
+      );
+
+      this.logger.log(
+        `Model ${modelId}: ${files.length} files (${files.reduce((sum, file) => sum + file.bytes, 0)} bytes) put in R2 in ${Date.now() - started} ms`,
+      );
 
       return files;
     } catch (error) {
-      await this.storageService
-        .RemoveDir(`${storageAreas.models}/${modelId}`)
-        .catch((removeError) => {
-          this.logger.error(`Could not remove model ${modelId}`, removeError);
-        });
+      // file-service deletes the object and, when registered, its row
+      await Promise.all(
+        putKeys.map((key) =>
+          this.fileClientService.DeleteByKey(key).catch((removeError) => {
+            this.logger.error(`Could not remove ${key}`, removeError);
+          }),
+        ),
+      );
 
       throw error;
     }

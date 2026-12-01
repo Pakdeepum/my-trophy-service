@@ -1,9 +1,14 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import type { ConfigService } from '@nestjs/config';
-import { ManifoldService, StorageService } from '@app/common';
-import type { Filament, ModelBundlePayload, PlateSpec } from '@app/contracts';
+import { ManifoldService, type FileClientService } from '@app/common';
+import { MemoryObjectStorage } from '@app/common/testing/memory-object-storage.js';
+import type {
+  Filament,
+  ModelBundlePayload,
+  ModelFile,
+  ModelFileFormat,
+  ModelFileRole,
+  PlateSpec,
+  ResolveFileKeyPayload,
+} from '@app/contracts';
 import { strFromU8, unzipSync } from 'fflate';
 import {
   EncodeBinaryStl,
@@ -15,6 +20,39 @@ import { ModelBundleService } from './model-bundle.service.js';
 
 const projectId = '6f1e2d3c-4b5a-4c6d-8e7f-001122334455';
 const modelId = '0f8e2c4a-1b2c-4d3e-8f00-112233445566';
+const modelFolder = `Model/Current/${projectId}/${modelId}/`;
+
+/**
+ * A stored file of the test model (its R2 key in the model folder).
+ */
+function StoredFile(role: ModelFileRole, format: ModelFileFormat): ModelFile {
+  return {
+    role,
+    format,
+    path: `${modelFolder}${role}.${format}`,
+    fileId: '7e3c9a42-4444-4555-8666-c77788889999',
+    bytes: 1,
+  };
+}
+
+const storedFiles = [
+  StoredFile('body', 'stl'),
+  StoredFile('route', 'stl'),
+  StoredFile('base', 'stl'),
+  StoredFile('parts', 'zip'),
+];
+
+/**
+ * Key resolution as file-service does it for the nameplate files.
+ */
+const fileClientService = {
+  ResolveKey: (payload: ResolveFileKeyPayload) =>
+    Promise.resolve({
+      key: `Model/Current/${payload.vars.projectId}/plate/${payload.fileName}`,
+      docsTypeCode: payload.docsTypeCode,
+      folderCode: 'MODEL_CURRENT',
+    }),
+} as unknown as FileClientService;
 
 /**
  * A catalog-like filament for the tests.
@@ -77,8 +115,7 @@ function BoxStl(size: [number, number, number], z = 0): Uint8Array {
 }
 
 describe('ModelBundleService', () => {
-  let tempDir: string;
-  let storage: StorageService;
+  let objectStorage: MemoryObjectStorage;
   let service: ModelBundleService;
 
   const plate: PlateSpec = {
@@ -105,32 +142,38 @@ describe('ModelBundleService', () => {
     ],
     base: { pocketFloorMm: 6.4, heightMm: 10.4, filament: black },
     plate,
+    files: storedFiles,
     ...overrides,
   });
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(path.join(os.tmpdir(), 'mytrophy-bundle-'));
-
-    const configService = { get: () => tempDir } as unknown as ConfigService;
     const manifold = new ManifoldService();
 
     await manifold.onModuleInit();
-    storage = new StorageService(configService);
+    objectStorage = new MemoryObjectStorage();
     service = new ModelBundleService(
-      storage,
-      new PlateFilesService(storage, manifold),
+      objectStorage.AsService(),
+      new PlateFilesService(
+        objectStorage.AsService(),
+        fileClientService,
+        manifold,
+      ),
     );
 
-    // A stored model: two parts, the base and the STL ZIP
+    // A stored model in R2: two parts, the base and the STL ZIP
     const body = BoxStl([20, 20, 8]);
     const route = BoxStl([2, 20, 1], 8.1);
     const base = BoxStl([30, 30, 10.4]);
 
-    await storage.WriteFile(`models/${modelId}/body.stl`, body);
-    await storage.WriteFile(`models/${modelId}/route.stl`, route);
-    await storage.WriteFile(`models/${modelId}/base.stl`, base);
-    await storage.WriteFile(
-      `models/${modelId}/parts.zip`,
+    await objectStorage.PutObject(`${modelFolder}body.stl`, body, 'model/stl');
+    await objectStorage.PutObject(
+      `${modelFolder}route.stl`,
+      route,
+      'model/stl',
+    );
+    await objectStorage.PutObject(`${modelFolder}base.stl`, base, 'model/stl');
+    await objectStorage.PutObject(
+      `${modelFolder}parts.zip`,
       EncodeStlZip(
         [
           { name: 'mytrophy-0f8e2c4a-body.stl', stl: body },
@@ -139,19 +182,19 @@ describe('ModelBundleService', () => {
         ],
         { 'ATTRIBUTION.txt': 'Data\n' },
       ),
+      'application/zip',
     );
-  });
-
-  afterEach(async () => {
-    await rm(tempDir, { recursive: true, force: true });
   });
 
   it('names the ZIP entries after the project, adds the nameplate STLs and reuses the result', async () => {
     const first = await service.Bundle(Payload());
-    const entries = unzipSync(await storage.ReadFile(first.path));
+    const entries = unzipSync(await objectStorage.GetObject(first.path));
 
     expect(first.path).toMatch(
-      new RegExp(`^models/${modelId}/parts-[0-9a-f]{16}\\.zip$`),
+      new RegExp(`^${modelFolder}parts-[0-9a-f]{16}\\.zip$`),
+    );
+    expect(objectStorage.objects.get(first.path)?.contentType).toBe(
+      'application/zip',
     );
     expect(Object.keys(entries)).toEqual([
       'mytrophy-ATM-10.19กม.-body.stl',
@@ -188,19 +231,33 @@ describe('ModelBundleService', () => {
     const second = await service.Bundle(
       Payload({ plate: { ...plate, lines: ['Other'] } }),
     );
-    const modelFiles = await storage.ListFiles(`models/${modelId}`);
-    const plateFiles = await storage.ListFiles(`plates/${projectId}`);
+    const modelKeys = (await objectStorage.ListAllObjects(modelFolder)).map(
+      (object) => object.key,
+    );
+    const plateFiles = await objectStorage.ListAllObjects(
+      `Model/Current/${projectId}/plate/`,
+    );
 
     expect(second.path).not.toBe(first.path);
-    expect(modelFiles.filter((name) => name.startsWith('parts-'))).toEqual([
-      path.posix.basename(second.path),
+    expect(modelKeys.filter((key) => key.includes('/parts-'))).toEqual([
+      second.path,
     ]);
     expect(plateFiles).toHaveLength(4);
+    expect(
+      plateFiles.every((file) => /\/[0-9a-f]{16}-plate/.test(file.key)),
+    ).toBe(true);
+    expect(
+      objectStorage.objects.get(
+        plateFiles.find((file) => file.key.endsWith('.3mf'))?.key ?? '',
+      )?.contentType,
+    ).toBe('model/3mf');
 
     // Without a nameplate: the stored entries, renamed
     const plain = await service.Bundle(Payload({ plate: null }));
 
-    expect(Object.keys(unzipSync(await storage.ReadFile(plain.path)))).toEqual([
+    expect(
+      Object.keys(unzipSync(await objectStorage.GetObject(plain.path))),
+    ).toEqual([
       'mytrophy-ATM-10.19กม.-body.stl',
       'mytrophy-ATM-10.19กม.-route.stl',
       'mytrophy-ATM-10.19กม.-base.stl',
@@ -208,9 +265,35 @@ describe('ModelBundleService', () => {
     ]);
   });
 
+  it('builds the files of a model in history next to its files there', async () => {
+    const historyFolder = `Model/History/${projectId}/${modelId}/`;
+
+    for (const file of storedFiles) {
+      const stored = await objectStorage.GetObject(file.path);
+
+      await objectStorage.PutObject(
+        file.path.replace(modelFolder, historyFolder),
+        stored,
+        'model/stl',
+      );
+    }
+
+    const built = await service.Bundle(
+      Payload({
+        plate: null,
+        files: storedFiles.map((file) => ({
+          ...file,
+          path: file.path.replace(modelFolder, historyFolder),
+        })),
+      }),
+    );
+
+    expect(built.path.startsWith(`${historyFolder}parts-`)).toBe(true);
+  });
+
   it('builds the assembled GLB with the nameplate on the rim', async () => {
     const built = await service.Bundle(Payload({ kind: 'glb' }));
-    const glb = await storage.ReadFile(built.path);
+    const glb = await objectStorage.GetObject(built.path);
     const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
     const json = JSON.parse(
       new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))),
@@ -228,7 +311,9 @@ describe('ModelBundleService', () => {
       return { min: accessor.min ?? [], max: accessor.max ?? [] };
     };
 
-    expect(built.path).toMatch(/\/scene-[0-9a-f]{16}\.glb$/);
+    expect(built.path).toMatch(
+      new RegExp(`^${modelFolder}scene-[0-9a-f]{16}\\.glb$`),
+    );
     expect(json.nodes.map((node) => node.name)).toEqual([
       'Base - Bambu Lab PLA Basic Black',
       'Terrain - Beige',
@@ -269,6 +354,26 @@ describe('ModelBundleService', () => {
         }),
       ),
     ).toThrow();
+
+    // Files of another model, files in two folders, no files
+    const otherModel = '1a2b3c4d-1b2c-4d3e-8f00-112233445566';
+
+    for (const files of [
+      storedFiles.map((file) => ({
+        ...file,
+        path: file.path.replace(modelId, otherModel),
+      })),
+      [
+        storedFiles[0],
+        {
+          ...storedFiles[3],
+          path: `Model/History/${projectId}/${modelId}/parts.zip`,
+        },
+      ],
+      [],
+    ]) {
+      expect(() => service.Bundle(Payload({ files }))).toThrow();
+    }
   });
 
   it('rejects text that does not fit and reports a missing model file', async () => {
@@ -276,7 +381,7 @@ describe('ModelBundleService', () => {
       service.Bundle(Payload({ plate: { ...plate, lines: ['x'.repeat(26)] } })),
     ).rejects.toMatchObject({ error: { code: 'INVALID_PLATE_TEXT' } });
 
-    await storage.Remove(`models/${modelId}/parts.zip`);
+    await objectStorage.DeleteObject(`${modelFolder}parts.zip`);
     await expect(service.Bundle(Payload())).rejects.toMatchObject({
       error: { code: 'NOT_FOUND' },
     });

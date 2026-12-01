@@ -1,6 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { StorageService } from '@app/common';
+import { ClientsModule, Transport } from '@nestjs/microservices';
+import {
+  FileClientService,
+  GetTcpEndpoint,
+  ObjectStorageService,
+} from '@app/common';
+import { serviceClients } from '@app/contracts';
 import { FilamentsController } from './filaments/filaments.controller.js';
 import { FilamentsService } from './filaments/filaments.service.js';
 import { LandmarkModelsController } from './landmark-models/landmark-models.controller.js';
@@ -16,7 +22,21 @@ import { WordingsController } from './wordings/wordings.controller.js';
 import { WordingsService } from './wordings/wordings.service.js';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PersistenceModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    PersistenceModule,
+
+    // file-service client; the factory reads env after .env is loaded
+    ClientsModule.registerAsync([
+      {
+        name: serviceClients.file,
+        useFactory: () => ({
+          transport: Transport.TCP,
+          options: GetTcpEndpoint('FILE'),
+        }),
+      },
+    ]),
+  ],
   controllers: [
     ProjectServiceController,
     ProjectsController,
@@ -32,7 +52,8 @@ import { WordingsService } from './wordings/wordings.service.js';
     WordingsService,
     FilamentsService,
     LandmarkModelsService,
-    StorageService,
+    ObjectStorageService,
+    FileClientService,
   ],
 })
 export class ProjectServiceModule {}

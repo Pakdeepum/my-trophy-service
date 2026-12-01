@@ -10,7 +10,7 @@ TCP microservice (port 4002). Builds the height grid and the land-cover class gr
 - `terrain.buildBuildings { centerLat, centerLon, sizeMeters, shape, sizeMm, mode, nozzleMm, withRoads, route, routeWidthMm, landmarkModels }`
   - `nozzleMm` (0.4 or 0.2): the `nozzleProfiles` limits of the layer (minimum building size, block merge distance, landmark spacing and last shrink step, landmark model size and thin parts). It is in the layer id and the meta (layer v5).
   - `landmarkModels`: the landmark model refs near the area (from the project view; at most 1000, each checked). See "Landmark models (D7)".
-  - `mode`: `cityBlocks` merges the buildings into blocks clear of the route, the roads (always) and the water; `landmarks` places the landmarks clear of the route, the roads (while `withRoads`) and the water (see below). Both read the route file.
+  - `mode`: `cityBlocks` merges the buildings into blocks clear of the route, the roads (always) and the water; `landmarks` places the landmarks clear of the route, the roads (while `withRoads`) and the water (see below). Both read the route file (since step 5b from R2: `Model/Current/<projectId>/route.json`, `ReadStoredRoute` with `ObjectStorageService`).
   - Returns `BuildingLayerRef`: `layerId`, `path` (`buildings/layers/<layerId>.geojson`), `count`, `cached`, `skippedReason`.
   - Never returns the features over TCP. The gateway streams the file.
   - `sizeMeters` above 40 km: no Overpass request, an empty layer with `skippedReason: 'areaTooLarge'`.

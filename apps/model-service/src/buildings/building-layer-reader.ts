@@ -107,12 +107,16 @@ function IsModelPlacement(value: unknown): value is LandmarkModelPlacement {
 
 /**
  * True for a stored building feature: a Polygon of closed [lon, lat] rings
- * (at least 4 points each), a height in (0, maxHeightM] and a known `kind`.
- * A `model` feature also carries valid print facts.
+ * (at least 4 points each), a positive height and a known `kind`.
+ * A building's height is at most `maxHeightM`. A `model` feature carries
+ * valid print facts instead: its `heightM` is the printed height on the
+ * ground scale, so a wide area gives more than `maxHeightM` (for example
+ * 15.8 mm on 11.6 km at 150 mm is 1224 m), and the print uses `heightMm`.
  */
 function IsBuildingFeature(value: unknown): value is BuildingFeature {
   const feature = value as BuildingFeature | undefined;
   const heightM = feature?.properties?.heightM;
+  const isModel = feature?.properties?.kind === 'model';
 
   return (
     feature?.type === 'Feature' &&
@@ -123,11 +127,12 @@ function IsBuildingFeature(value: unknown): value is BuildingFeature {
       (ring) => Array.isArray(ring) && ring.length >= 4 && ring.every(IsLonLat),
     ) &&
     typeof heightM === 'number' &&
+    Number.isFinite(heightM) &&
     heightM > 0 &&
-    heightM <= buildingHeights.maxHeightM &&
     buildingKinds.includes(feature.properties.kind) &&
-    (feature.properties.kind !== 'model' ||
-      IsModelPlacement(feature.properties.model))
+    (isModel
+      ? IsModelPlacement(feature.properties.model)
+      : heightM <= buildingHeights.maxHeightM)
   );
 }
 
@@ -199,8 +204,7 @@ export async function ReadBuildingLayer(
   const { area, frame } = project;
   const meta = layer?.meta;
   const routeMatch =
-    meta?.skippedReason !== null ||
-    meta.routeWidthMm === project.route.widthMm;
+    meta?.skippedReason !== null || meta.routeWidthMm === project.route.widthMm;
   const landmarksMatch =
     meta?.mode !== 'landmarks' ||
     meta.skippedReason !== null ||
@@ -241,9 +245,10 @@ function RingsMm(
   scaleMmPerMeter: number,
 ): PlanePoint[][] {
   return rings.map((ring) =>
-    ToLocalMeters(ring.slice(0, -1), origin).map(
-      ([x, y]): PlanePoint => [x * scaleMmPerMeter, y * scaleMmPerMeter],
-    ),
+    ToLocalMeters(ring.slice(0, -1), origin).map(([x, y]): PlanePoint => [
+      x * scaleMmPerMeter,
+      y * scaleMmPerMeter,
+    ]),
   );
 }
 
@@ -295,7 +300,11 @@ export function ProjectLandmarkModelsMm(
       continue;
     }
 
-    const rings = RingsMm(feature.geometry.coordinates, origin, scaleMmPerMeter);
+    const rings = RingsMm(
+      feature.geometry.coordinates,
+      origin,
+      scaleMmPerMeter,
+    );
     const known = byId.get(model.id);
 
     if (known) {

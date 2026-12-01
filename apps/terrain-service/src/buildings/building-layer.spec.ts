@@ -109,7 +109,7 @@ const modelRef: LandmarkModelRef = {
   wikidata: 'Q1454288',
   point: center,
   rotationDeg: 0,
-  storedPath: 'landmark-models/00000000-0000-4000-8000-000000000001.stl',
+  storedPath: 'Base/landmark-models/00000000-0000-4000-8000-000000000001.stl',
   createdAt: '2026-11-28T00:00:00.000Z',
 };
 
@@ -205,16 +205,24 @@ describe('BuildBuildingLayer (city blocks)', () => {
       landmarkCount: null,
       withRoads: null,
     });
-    expect(layer.features.every((feature) => feature.properties.kind === 'block')).toBe(true);
+    expect(
+      layer.features.every((feature) => feature.properties.kind === 'block'),
+    ).toBe(true);
   });
 
   it('enlarges a piece above the floor and drops one below it', () => {
     // 2 km at 100 mm: 12 m is 0.6 mm (enlarged), 4 m is 0.2 mm (dropped)
     const area = Area(2000, 100);
     const layer = BuildBuildingLayer(
-      BlocksInput(wasm, area, Osm([Building(1, 0, 0, 12), Building(2, 300, 0, 4)])),
+      BlocksInput(
+        wasm,
+        area,
+        Osm([Building(1, 0, 0, 12), Building(2, 300, 0, 4)]),
+      ),
     );
-    const lons = layer.features[0].geometry.coordinates[0].map((point) => point[0]);
+    const lons = layer.features[0].geometry.coordinates[0].map(
+      (point) => point[0],
+    );
     const widthM =
       (Math.max(...lons) - Math.min(...lons)) *
       111320 *
@@ -247,8 +255,12 @@ describe('BuildBuildingLayer (city blocks)', () => {
         Osm([Building(1, 0, 0, 10), Building(2, 10, 0, 10), tall]),
       ),
     );
-    const block = layer.features.find((feature) => feature.properties.kind === 'block');
-    const tower = layer.features.find((feature) => feature.properties.kind === 'tower');
+    const block = layer.features.find(
+      (feature) => feature.properties.kind === 'block',
+    );
+    const tower = layer.features.find(
+      (feature) => feature.properties.kind === 'tower',
+    );
 
     expect(layer.meta).toMatchObject({ blockCount: 1, towerCount: 1 });
     expect(block?.properties.heightM).toBe(9);
@@ -263,12 +275,19 @@ describe('BuildBuildingLayer (city blocks)', () => {
     for (let row = 0; row < 71; row++) {
       for (let col = 0; col < 71; col++) {
         buildings.push(
-          Building(id++, -490 + col * 14, -490 + row * 14, row === 70 && col === 70 ? 8 : 6),
+          Building(
+            id++,
+            -490 + col * 14,
+            -490 + row * 14,
+            row === 70 && col === 70 ? 8 : 6,
+          ),
         );
       }
     }
 
-    const layer = BuildBuildingLayer(BlocksInput(wasm, Area(1000, 200), Osm(buildings)));
+    const layer = BuildBuildingLayer(
+      BlocksInput(wasm, Area(1000, 200), Osm(buildings)),
+    );
 
     expect(layer.features).toHaveLength(5000);
     expect(layer.meta.keptCount).toBe(5000);
@@ -373,14 +392,18 @@ describe('ComputeBuildingLayerId', () => {
     expect(Id(area, osm, 'landmarks')).not.toBe(id);
     expect(Id(area, osm, 'cityBlocks', 0.2)).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [modelRef]),
+      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [
+        modelRef,
+      ]),
     ).not.toBe(id);
     expect(
       ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [
         { ...modelRef, rotationDeg: 90 },
       ]),
     ).not.toBe(
-      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [modelRef]),
+      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, null, [
+        modelRef,
+      ]),
     );
   });
 
@@ -395,33 +418,85 @@ describe('ComputeBuildingLayerId', () => {
       fame: 'wikidata' as const,
       sitelinks: [['Q1', 3]] as Array<[string, number]>,
     };
-    const id = ComputeBuildingLayerId(area, 'landmarks', 0.4, osm, null, key, []);
+    const id = ComputeBuildingLayerId(
+      area,
+      'landmarks',
+      0.4,
+      osm,
+      null,
+      key,
+      [],
+    );
 
     expect(
-      ComputeBuildingLayerId(area, 'landmarks', 0.4, osm, null, {
-        ...key,
-        routeWidthMm: 1.2,
-      }, []),
+      ComputeBuildingLayerId(
+        area,
+        'landmarks',
+        0.4,
+        osm,
+        null,
+        {
+          ...key,
+          routeWidthMm: 1.2,
+        },
+        [],
+      ),
     ).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'landmarks', 0.4, osm, null, {
-        ...key,
-        fame: 'tagsOnly',
-      }, []),
+      ComputeBuildingLayerId(
+        area,
+        'landmarks',
+        0.4,
+        osm,
+        null,
+        {
+          ...key,
+          fame: 'tagsOnly',
+        },
+        [],
+      ),
     ).not.toBe(id);
   });
 
   it('changes with the route in city blocks mode', () => {
     const area = Area(500, 100);
     const osm = Osm([]);
-    const key = { routePath: 'routes/x.json', routePointCount: 10, routeWidthMm: 0.8 };
-    const id = ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, key, []);
+    const key = {
+      routePath: 'routes/x.json',
+      routePointCount: 10,
+      routeWidthMm: 0.8,
+    };
+    const id = ComputeBuildingLayerId(
+      area,
+      'cityBlocks',
+      0.4,
+      osm,
+      null,
+      key,
+      [],
+    );
 
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, { ...key, routeWidthMm: 1.2 }, []),
+      ComputeBuildingLayerId(
+        area,
+        'cityBlocks',
+        0.4,
+        osm,
+        null,
+        { ...key, routeWidthMm: 1.2 },
+        [],
+      ),
     ).not.toBe(id);
     expect(
-      ComputeBuildingLayerId(area, 'cityBlocks', 0.4, osm, null, { ...key, routePath: 'routes/y.json' }, []),
+      ComputeBuildingLayerId(
+        area,
+        'cityBlocks',
+        0.4,
+        osm,
+        null,
+        { ...key, routePath: 'routes/y.json' },
+        [],
+      ),
     ).not.toBe(id);
   });
 });

@@ -1,11 +1,5 @@
-import {
-  HttpException,
-  HttpStatus,
-  Inject,
-  Injectable,
-  Logger,
-  StreamableFile,
-} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { HttpStatus, Inject, Injectable, StreamableFile } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
   landmarkModelPathPattern,
@@ -32,6 +26,10 @@ import {
   type SearchPlacesPayload,
   type UpdateLandmarkModelPayload,
 } from '@app/contracts';
+import {
+  GatewayFilesService,
+  IsTimeout,
+} from '../files/gateway-files.service.js';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 import type { LandmarkModelFieldsDto } from './dto/landmark-model-fields.dto.js';
@@ -39,6 +37,9 @@ import type { LandmarkModelFieldsDto } from './dto/landmark-model-fields.dto.js'
 const maxOriginalNameLength = 255;
 const stlContentType = 'model/stl';
 const geoJsonContentType = 'application/geo+json';
+
+// docs_type of an uploaded landmark model (docs/database-spec.md 3.1)
+const landmarkDocsType = 'LANDMARK_STL';
 
 /**
  * Client file name without any folder part, cut to a safe length.
@@ -80,30 +81,19 @@ function FieldsOf(dto: LandmarkModelFieldsDto): Partial<LandmarkModelFields> {
 }
 
 /**
- * True when an error is the gateway timeout (the other service may still
- * finish and keep a reference to the saved file).
- */
-function IsTimeout(error: unknown): boolean {
-  return (
-    error instanceof HttpException &&
-    error.getStatus() === HttpStatus.GATEWAY_TIMEOUT
-  );
-}
-
-/**
- * Gateway side of the landmark models: saves an upload, has model-service
- * check it and project-service store the record; streams the STL and the
- * nearby buildings; forwards the place search.
+ * Gateway side of the landmark models: uploads an STL to R2 and registers
+ * it (file-service), has model-service check it and project-service store
+ * the record; streams the STL (R2) and the nearby buildings (local cache);
+ * forwards the place search.
  */
 @Injectable()
 export class LandmarkModelsGatewayService {
-  private readonly logger = new Logger(LandmarkModelsGatewayService.name);
-
   constructor(
     @Inject(serviceClients.project) private readonly projectClient: ClientProxy,
     @Inject(serviceClients.terrain) private readonly terrainClient: ClientProxy,
     @Inject(serviceClients.model) private readonly modelClient: ClientProxy,
     private readonly storageService: StorageService,
+    private readonly filesService: GatewayFilesService,
   ) {}
 
   /**
@@ -185,7 +175,7 @@ export class LandmarkModelsGatewayService {
   }
 
   /**
-   * Open the STL of a landmark model (for the preview).
+   * Open the STL of a landmark model from R2 (for the preview).
    */
   async OpenFile(id: string): Promise<StreamableFile> {
     const record = await this.Get(id);
@@ -198,7 +188,9 @@ export class LandmarkModelsGatewayService {
       );
     }
 
-    return this.Stream(record.file.storedPath, stlContentType);
+    return this.filesService.Stream(record.file.storedPath, {
+      type: stlContentType,
+    });
   }
 
   /**
@@ -240,15 +232,25 @@ export class LandmarkModelsGatewayService {
   }
 
   /**
-   * Save an uploaded STL, have model-service check it, then run the store
-   * step with the file facts. Removes the saved file when the check or the
-   * store step fails, except when the store step timed out.
+   * Upload an STL to R2 under a new random name and register it
+   * (file-service checks the size limit), have model-service check it, then
+   * run the store step with the file facts. Deletes the upload when a step
+   * fails, except when the store step timed out (project-service may still
+   * save the record).
    */
   private async WithSavedFile(
     file: Express.Multer.File,
     Store: (stored: LandmarkModelFile) => Promise<LandmarkModelRecord>,
   ): Promise<LandmarkModelRecord> {
-    const saved = await this.storageService.SaveLandmarkModel(file.buffer);
+    const originalName = SafeOriginalName(file.originalname);
+    const registered = await this.filesService.Upload({
+      docsTypeCode: landmarkDocsType,
+      vars: {},
+      fileName: `${randomUUID()}.stl`,
+      contentType: stlContentType,
+      body: file.buffer,
+      originalName,
+    });
     let inspection: LandmarkModelInspection;
 
     try {
@@ -258,41 +260,29 @@ export class LandmarkModelsGatewayService {
       >(
         this.modelClient,
         modelPatterns.inspectLandmark,
-        { path: saved.relativePath },
+        { path: registered.key },
         rpcTimeouts.upload,
       );
     } catch (error) {
-      await this.RemoveSaved(saved.relativePath);
+      await this.filesService.Remove({ fileId: registered.id });
       throw error;
     }
 
     try {
       return await Store({
-        storedPath: saved.relativePath,
-        originalName: SafeOriginalName(file.originalname),
-        bytes: saved.bytes,
+        storedPath: registered.key,
+        originalName,
+        bytes: registered.bytes,
         triangleCount: inspection.triangleCount,
         sizeUnits: inspection.sizeUnits,
       });
     } catch (error) {
       if (!IsTimeout(error)) {
-        await this.RemoveSaved(saved.relativePath);
+        await this.filesService.Remove({ fileId: registered.id });
       }
 
       throw error;
     }
-  }
-
-  /**
-   * Remove a saved upload; a failure is logged only.
-   */
-  private async RemoveSaved(path: string): Promise<void> {
-    await this.storageService.Remove(path).catch((error: unknown) => {
-      this.logger.error(
-        `Cleanup of landmark model ${path} failed`,
-        error instanceof Error ? error.stack : String(error),
-      );
-    });
   }
 
   /**

@@ -9,7 +9,7 @@ export interface TcpEndpoint {
 /**
  * Service key. Maps to the `<KEY>_SERVICE_HOST` and `<KEY>_SERVICE_PORT` env variables.
  */
-export type ServiceKey = 'PROJECT' | 'TERRAIN' | 'MODEL';
+export type ServiceKey = 'PROJECT' | 'TERRAIN' | 'MODEL' | 'FILE';
 
 const defaultHost = '127.0.0.1';
 
@@ -17,6 +17,7 @@ const defaultPorts: Record<ServiceKey, number> = {
   PROJECT: 4001,
   TERRAIN: 4002,
   MODEL: 4003,
+  FILE: 4004,
 };
 
 /**

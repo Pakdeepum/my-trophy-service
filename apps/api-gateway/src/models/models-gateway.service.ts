@@ -13,12 +13,11 @@ import {
   DownloadStem,
   FrameExtentMeters,
   IdDownloadStem,
+  IsModelFileKey,
   ModelDownloadName,
   ParseModelFileName,
   PlanGridResolution,
   StepTimer,
-  StorageService,
-  storageAreas,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -52,6 +51,10 @@ import {
   type WaterwayLayerRef,
 } from '@app/contracts';
 import { BuildingsGatewayService } from '../buildings/buildings-gateway.service.js';
+import {
+  GatewayFilesService,
+  IsTimeout,
+} from '../files/gateway-files.service.js';
 import { PlateSpecOf } from '../plates/plate-spec.js';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
@@ -75,7 +78,7 @@ interface RunningGeneration {
  * Payload of `model.bundle` for a model: the download stem, its parts (named
  * like the 3MF parts; records without names use the member roles), the base
  * facts with the project's current base filament (null for models without a
- * base), and the nameplate.
+ * base), the nameplate, and the model's stored files (R2 keys).
  */
 function BundlePayload(
   model: ModelRecord,
@@ -102,6 +105,7 @@ function BundlePayload(
         }
       : null,
     plate,
+    files: model.files,
   };
 }
 
@@ -117,8 +121,8 @@ export class ModelsGatewayService {
     @Inject(serviceClients.project) private readonly projectClient: ClientProxy,
     @Inject(serviceClients.terrain) private readonly terrainClient: ClientProxy,
     @Inject(serviceClients.model) private readonly modelClient: ClientProxy,
-    private readonly storageService: StorageService,
     private readonly buildingsGatewayService: BuildingsGatewayService,
+    private readonly filesService: GatewayFilesService,
   ) {}
 
   /**
@@ -193,6 +197,16 @@ export class ModelsGatewayService {
       modelRecordPatterns.findById,
       { id: modelId },
     );
+
+    // The files of an expired model are gone (generate again)
+    if (model.status === 'expired') {
+      throw CreateApiError(
+        HttpStatus.GONE,
+        apiErrorCodes.modelExpired,
+        `The files of model ${modelId} have expired`,
+      );
+    }
+
     const project = await this.FindProject(model.projectId);
     const stem = DownloadStem(project.name, modelId);
     const disposition = AttachmentDisposition(
@@ -215,7 +229,7 @@ export class ModelsGatewayService {
         BundlePayload(model, project, stem, 'glb', plate),
       );
 
-      return this.StreamStored(modelId, built.path, format, disposition);
+      return this.StreamStored(model, built.path, format, disposition);
     }
 
     const file = model.files.find(
@@ -232,10 +246,10 @@ export class ModelsGatewayService {
         BundlePayload(model, project, stem, 'zip', plate),
       );
 
-      return this.StreamStored(modelId, built.path, format, disposition);
+      return this.StreamStored(model, built.path, format, disposition);
     }
 
-    return this.StreamStored(modelId, file.path, format, disposition);
+    return this.StreamStored(model, file.path, format, disposition);
   }
 
   /**
@@ -262,30 +276,23 @@ export class ModelsGatewayService {
   }
 
   /**
-   * Stream a stored file of the model folder as an attachment. The path
-   * must be inside `models/<id>/`; a missing file is 404 before any headers
-   * are sent.
+   * Stream a file of the model from R2 as an attachment. The key must be a
+   * file of this model (`Model/Current/` or `Model/History/`, see
+   * `IsModelFileKey`); a missing object is 404 before any headers are sent.
    */
-  private async StreamStored(
-    modelId: string,
-    path: string,
+  private StreamStored(
+    model: ModelRecord,
+    key: string,
     format: ModelFileFormat,
     disposition: string,
   ): Promise<StreamableFile> {
-    if (!path.startsWith(`${storageAreas.models}/${modelId}/`)) {
-      throw this.FileNotFound(path);
+    if (!IsModelFileKey(key, model.projectId, model.id)) {
+      throw this.FileNotFound(key);
     }
 
-    const info = await this.storageService.Stat(path);
-
-    if (!info) {
-      throw this.FileNotFound(path);
-    }
-
-    return new StreamableFile(this.storageService.CreateReadStream(path), {
+    return this.filesService.Stream(key, {
       type: modelFileContentTypes[format],
       disposition,
-      length: info.bytes,
     });
   }
 
@@ -427,16 +434,13 @@ export class ModelsGatewayService {
         ),
       );
     } catch (error) {
-      const timedOut =
-        error instanceof HttpException &&
-        error.getStatus() === HttpStatus.GATEWAY_TIMEOUT;
-
-      if (!timedOut) {
-        await this.storageService
-          .RemoveDir(`${storageAreas.models}/${modelId}`)
-          .catch((removeError) => {
-            this.logger.error(`Could not remove model ${modelId}`, removeError);
-          });
+      // The files in R2 (and their rows) belong to no record: delete them
+      if (!IsTimeout(error)) {
+        await Promise.all(
+          generated.files.map((file) =>
+            this.filesService.Remove({ fileId: file.fileId }),
+          ),
+        );
       }
 
       throw error;

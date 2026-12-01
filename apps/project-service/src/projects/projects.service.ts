@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   BuildFrameOutlineFeature,
+  CallObjectStorage,
   ComputeModelConfigHash,
   CountPrintColors,
   CreateRpcError,
   DescribePlateTextProblem,
+  FileClientService,
   FindPlateTextProblem,
-  IsErrnoCode,
+  IsProjectGpxKey,
+  IsUuid,
+  ObjectStorageService,
   PlateLineLimits,
-  RouteFilePath,
-  StorageService,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -21,6 +23,7 @@ import {
   type CreateProjectPayload,
   type Filament,
   type GpxFileRecord,
+  type GpxFileSummary,
   type LandmarkModelRecord,
   type LandmarkModelRef,
   type ProjectIdPayload,
@@ -34,7 +37,7 @@ import {
 } from '@app/contracts';
 import { FilamentsService } from '../filaments/filaments.service.js';
 import { GpxParseError, ParseGpx, type ParsedGpx } from '../gpx/gpx-parser.js';
-import { RunSerialized } from '../persistence/json-file-io.js';
+import type { ProjectRepository } from '../persistence/project-repository.js';
 import type { Repository } from '../persistence/repository.js';
 import { repositoryTokens } from '../persistence/repository-tokens.js';
 import {
@@ -48,8 +51,10 @@ import {
   WorsensColorLimit,
 } from './project-update.js';
 
-const storedGpxPathPattern = /^gpx\/[0-9a-f-]{36}\.gpx$/;
-const maxOriginalNameLength = 255;
+// docs_type and file name of the route file (docs/database-spec.md 3.1)
+const routeDocsType = 'ROUTE_JSON';
+const routeFileName = 'route.json';
+const routeContentType = 'application/json';
 
 /**
  * Catalog filament of every slot. The project went through
@@ -112,7 +117,7 @@ function LandmarkModelRefsIn(
  */
 function ToProjectView(
   project: ProjectRecord,
-  gpxFile: GpxFileRecord,
+  gpxFile: GpxFileSummary,
   catalog: ReadonlyMap<string, Filament>,
   landmarkModels: readonly LandmarkModelRecord[],
 ): ProjectView {
@@ -148,40 +153,52 @@ function ToProjectView(
 }
 
 /**
- * Project use cases: create from an uploaded GPX file, list, get, get route.
+ * Project use cases: create from an uploaded GPX file, list, get, update,
+ * get the route and export it for the other services.
  */
 @Injectable()
 export class ProjectsService {
-  private readonly logger = new Logger(ProjectsService.name);
+  // Route files already in R2, by project id (a GPX upload never changes)
+  private readonly exportedRoutes = new Map<string, RouteFileRef>();
 
   constructor(
     @Inject(repositoryTokens.project)
-    private readonly projectRepository: Repository<ProjectRecord>,
-    @Inject(repositoryTokens.gpxFile)
-    private readonly gpxFileRepository: Repository<GpxFileRecord>,
-    private readonly storageService: StorageService,
+    private readonly projectRepository: ProjectRepository,
+    private readonly objectStorage: ObjectStorageService,
+    private readonly fileClientService: FileClientService,
     private readonly filamentsService: FilamentsService,
     @Inject(repositoryTokens.landmarkModel)
     private readonly landmarkModelRepository: Repository<LandmarkModelRecord>,
   ) {}
 
   /**
-   * Create a project from a GPX file the gateway already saved to storage.
-   * Writes the GPX record first; removes it again if the project write fails.
+   * Create a project from a GPX file the gateway already uploaded to R2
+   * under the new project's id and registered (`docs_file`). Reads and
+   * parses the file, then stores the project and its GPX row together.
    */
   async CreateFromGpx(payload: CreateProjectPayload): Promise<ProjectView> {
     this.ValidateCreatePayload(payload);
 
-    const parsed = await this.ReadAndParse(payload.storedPath);
+    const upload = await this.projectRepository.FindGpxUpload(payload.fileId);
+
+    if (!upload || !IsProjectGpxKey(upload.objectKey, payload.projectId)) {
+      throw CreateRpcError(
+        apiErrorCodes.invalidPayload,
+        `File ${payload.fileId} is not a GPX upload of project ${payload.projectId}`,
+      );
+    }
+
+    const parsed = await this.ReadAndParse(upload.objectKey);
     const now = new Date().toISOString();
-    const projectId = randomUUID();
-    const gpxFileId = randomUUID();
+    const originalName =
+      upload.originalName ?? path.posix.basename(upload.objectKey);
     const gpxFile: GpxFileRecord = {
-      id: gpxFileId,
-      projectId,
-      originalName: payload.originalName,
-      storedPath: payload.storedPath,
-      bytes: payload.bytes,
+      id: randomUUID(),
+      projectId: payload.projectId,
+      fileId: upload.fileId,
+      objectKey: upload.objectKey,
+      originalName,
+      bytes: upload.bytes,
       source: parsed.source,
       segmentCount: parsed.segmentCount,
       pointCount: parsed.pointCount,
@@ -192,66 +209,40 @@ export class ProjectsService {
       uploadedAt: now,
     };
     const project = BuildDefaultProject({
-      id: projectId,
-      name: this.PickName(payload, parsed),
-      gpxFileId,
+      id: payload.projectId,
+      name: this.PickName(payload.name, originalName, parsed),
+      gpxFileId: gpxFile.id,
       bbox: parsed.bbox,
       now,
     });
 
-    await this.gpxFileRepository.Create(gpxFile);
+    await this.projectRepository.Create(project, gpxFile);
 
-    try {
-      await this.projectRepository.Create(project);
-    } catch (error) {
-      await this.gpxFileRepository.Delete(gpxFileId).catch((rollbackError) => {
-        this.logger.error(
-          `Rollback of GPX record ${gpxFileId} failed`,
-          rollbackError,
-        );
-      });
+    const [catalog, landmarkModels] = await Promise.all([
+      this.filamentsService.Catalog(),
+      this.landmarkModelRepository.FindAll(),
+    ]);
 
-      throw error;
-    }
-
-    return ToProjectView(
-      project,
-      gpxFile,
-      await this.filamentsService.Catalog(),
-      await this.landmarkModelRepository.FindAll(),
-    );
+    return ToProjectView(project, gpxFile, catalog, landmarkModels);
   }
 
   /**
    * All projects, newest first, with their route summaries.
    */
   async FindAll(): Promise<ProjectView[]> {
-    const [projects, gpxFiles, catalog, landmarkModels] = await Promise.all([
+    const [stored, catalog, landmarkModels] = await Promise.all([
       this.projectRepository.FindAll(),
-      this.gpxFileRepository.FindAll(),
       this.filamentsService.Catalog(),
       this.landmarkModelRepository.FindAll(),
     ]);
-    const gpxFileById = new Map(gpxFiles.map((file) => [file.id, file]));
-    const views: ProjectView[] = [];
-
-    for (const project of projects) {
-      const gpxFile = gpxFileById.get(project.gpxFileId);
-
-      if (!gpxFile) {
-        this.logger.warn(`Project ${project.id} has no GPX record; skipped`);
-        continue;
-      }
-
-      views.push(
-        ToProjectView(
-          WithProjectDefaults(project, catalog),
-          gpxFile,
-          catalog,
-          landmarkModels,
-        ),
-      );
-    }
+    const views = stored.map(({ project, gpxFile }) =>
+      ToProjectView(
+        WithProjectDefaults(project, catalog),
+        gpxFile,
+        catalog,
+        landmarkModels,
+      ),
+    );
 
     return views.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
@@ -260,20 +251,30 @@ export class ProjectsService {
    * One project with its route summary. Throws NOT_FOUND.
    */
   async FindById(payload: ProjectIdPayload): Promise<ProjectView> {
-    const { project, gpxFile, catalog } = await this.LoadProject(payload);
+    const id = typeof payload?.id === 'string' ? payload.id : '';
+    const [stored, catalog, landmarkModels] = await Promise.all([
+      this.projectRepository.FindById(id),
+      this.filamentsService.Catalog(),
+      this.landmarkModelRepository.FindAll(),
+    ]);
+
+    if (!stored) {
+      throw CreateRpcError(apiErrorCodes.notFound, `Project ${id} not found`);
+    }
 
     return ToProjectView(
-      project,
-      gpxFile,
+      WithProjectDefaults(stored.project, catalog),
+      stored.gpxFile,
       catalog,
-      await this.landmarkModelRepository.FindAll(),
+      landmarkModels,
     );
   }
 
   /**
    * Change frame, padding, exaggeration, route width, the buildings and roads
-   * toggles or the colors. Updates of one project run one at a time so two quick PATCHes
-   * cannot overwrite each other. The stored row gets the filled-in defaults too.
+   * toggles or the colors. The project row is locked while the change is
+   * applied, so two quick PATCHes cannot overwrite each other (on any
+   * instance). The stored row gets the filled-in defaults too.
    * Throws INVALID_PAYLOAD (also for a filament that is unknown, of another
    * material or no longer available), NOT_FOUND, TOO_MANY_COLORS when the
    * change puts the project further over its color limit, or
@@ -289,9 +290,100 @@ export class ProjectsService {
       );
     }
 
-    return RunSerialized(`project:${String(payload.id)}`, async () => {
-      const { project, gpxFile, catalog } = await this.LoadProject(payload);
-      const changed = this.ApplyChanges(project, gpxFile, payload, catalog);
+    return this.ApplyUpdate(payload);
+  }
+
+  /**
+   * Route of a project as a GeoJSON Feature. Throws NOT_FOUND.
+   */
+  async GetRoute(payload: ProjectIdPayload): Promise<RouteFeature> {
+    const gpxFile = await this.RequireGpxFile(payload);
+
+    return {
+      type: 'Feature',
+      bbox: gpxFile.bbox,
+      geometry: { type: 'LineString', coordinates: gpxFile.routePath },
+      properties: {
+        projectId: gpxFile.projectId,
+        distanceMeters: gpxFile.distanceMeters,
+        pointCount: gpxFile.pointCount,
+      },
+    };
+  }
+
+  /**
+   * Write the route points of a project to R2 for terrain-service and
+   * model-service (`ROUTE_JSON`: `Model/Current/<projectId>/route.json`)
+   * and return the key. A GPX upload never changes, so an existing file is
+   * reused, and a project exported once is answered from memory.
+   * Throws NOT_FOUND, STORAGE_UNAVAILABLE.
+   */
+  async ExportRoute(payload: ProjectIdPayload): Promise<RouteFileRef> {
+    const cached =
+      typeof payload?.id === 'string'
+        ? this.exportedRoutes.get(payload.id)
+        : undefined;
+
+    if (cached) {
+      return cached;
+    }
+
+    const gpxFile = await this.RequireGpxFile(payload);
+    const { key } = await this.fileClientService.ResolveKey({
+      docsTypeCode: routeDocsType,
+      vars: { projectId: gpxFile.projectId },
+      fileName: routeFileName,
+    });
+    const ref: RouteFileRef = {
+      path: key,
+      pointCount: gpxFile.routePath.length,
+    };
+    const existing = await CallObjectStorage(() =>
+      this.objectStorage.HeadObject(key),
+    );
+
+    if (!existing) {
+      const file: StoredRouteFile = {
+        version: 1,
+        gpxFileId: gpxFile.id,
+        pointCount: ref.pointCount,
+        coordinates: gpxFile.routePath,
+      };
+
+      await CallObjectStorage(() =>
+        this.objectStorage.PutObject(
+          key,
+          Buffer.from(JSON.stringify(file)),
+          routeContentType,
+        ),
+      );
+    }
+
+    this.exportedRoutes.set(gpxFile.projectId, ref);
+
+    return ref;
+  }
+
+  /**
+   * Apply checked changes inside the repository's lock. The catalog and the
+   * landmark models are read first, so the lock is held only for the change.
+   */
+  private async ApplyUpdate(
+    payload: UpdateProjectPayload,
+  ): Promise<ProjectView> {
+    const id = typeof payload.id === 'string' ? payload.id : '';
+    const [catalog, landmarkModels] = await Promise.all([
+      this.filamentsService.Catalog(),
+      this.landmarkModelRepository.FindAll(),
+    ]);
+    const saved = await this.projectRepository.UpdateLocked(id, (stored) => {
+      const project = WithProjectDefaults(stored.project, catalog);
+      const changed = this.ApplyChanges(
+        project,
+        stored.gpxFile,
+        payload,
+        catalog,
+      );
 
       if (WorsensColorLimit(project, changed)) {
         throw CreateRpcError(
@@ -322,80 +414,19 @@ export class ProjectsService {
         );
       }
 
-      const saved = await this.projectRepository.Update(project.id, {
-        area: changed.area,
-        frame: changed.frame,
-        terrain: changed.terrain,
-        route: changed.route,
-        buildings: changed.buildings,
-        roads: changed.roads,
-        print: changed.print,
-        colors: changed.colors,
-        plate: changed.plate,
-        updatedAt: changed.updatedAt,
-      });
-
-      if (!saved) {
-        throw CreateRpcError(
-          apiErrorCodes.notFound,
-          `Project ${project.id} not found`,
-        );
-      }
-
-      return ToProjectView(
-        WithProjectDefaults(saved, catalog),
-        gpxFile,
-        catalog,
-        await this.landmarkModelRepository.FindAll(),
-      );
+      return changed;
     });
-  }
 
-  /**
-   * Route of a project as a GeoJSON Feature. Throws NOT_FOUND.
-   */
-  async GetRoute(payload: ProjectIdPayload): Promise<RouteFeature> {
-    const { project, gpxFile } = await this.LoadProject(payload);
+    if (!saved) {
+      throw CreateRpcError(apiErrorCodes.notFound, `Project ${id} not found`);
+    }
 
-    return {
-      type: 'Feature',
-      bbox: gpxFile.bbox,
-      geometry: { type: 'LineString', coordinates: gpxFile.routePath },
-      properties: {
-        projectId: project.id,
-        distanceMeters: gpxFile.distanceMeters,
-        pointCount: gpxFile.pointCount,
-      },
-    };
-  }
-
-  /**
-   * Write the route points of a project to `routes/<gpxFileId>.json` for
-   * model-service, and return the path. A GPX upload never changes, so an
-   * existing file is reused. Writes for one upload run one at a time.
-   * Throws NOT_FOUND.
-   */
-  async ExportRoute(payload: ProjectIdPayload): Promise<RouteFileRef> {
-    const { gpxFile } = await this.LoadProject(payload);
-    const routePath = RouteFilePath(gpxFile.id);
-    const pointCount = gpxFile.routePath.length;
-
-    return RunSerialized(`route:${gpxFile.id}`, async () => {
-      const existing = await this.storageService.Stat(routePath);
-
-      if (!existing) {
-        const file: StoredRouteFile = {
-          version: 1,
-          gpxFileId: gpxFile.id,
-          pointCount,
-          coordinates: gpxFile.routePath,
-        };
-
-        await this.storageService.WriteFile(routePath, JSON.stringify(file));
-      }
-
-      return { path: routePath, pointCount };
-    });
+    return ToProjectView(
+      WithProjectDefaults(saved.project, catalog),
+      saved.gpxFile,
+      catalog,
+      landmarkModels,
+    );
   }
 
   /**
@@ -404,7 +435,7 @@ export class ProjectsService {
    */
   private ApplyChanges(
     project: ProjectRecord,
-    gpxFile: GpxFileRecord,
+    gpxFile: GpxFileSummary,
     payload: UpdateProjectPayload,
     catalog: ReadonlyMap<string, Filament>,
   ): ProjectRecord {
@@ -429,36 +460,19 @@ export class ProjectsService {
   }
 
   /**
-   * Load a project (with defaults for settings added later), its GPX record
-   * and the filament catalog. Throws NOT_FOUND when either record is missing.
+   * The GPX upload of a project with its route points. Throws NOT_FOUND.
    */
-  private async LoadProject(payload: ProjectIdPayload): Promise<{
-    project: ProjectRecord;
-    gpxFile: GpxFileRecord;
-    catalog: Map<string, Filament>;
-  }> {
+  private async RequireGpxFile(
+    payload: ProjectIdPayload,
+  ): Promise<GpxFileRecord> {
     const id = typeof payload?.id === 'string' ? payload.id : '';
-    const [stored, catalog] = await Promise.all([
-      id ? this.projectRepository.FindById(id) : null,
-      this.filamentsService.Catalog(),
-    ]);
+    const gpxFile = await this.projectRepository.FindGpxFile(id);
 
-    if (!stored) {
+    if (!gpxFile) {
       throw CreateRpcError(apiErrorCodes.notFound, `Project ${id} not found`);
     }
 
-    const project = WithProjectDefaults(stored, catalog);
-
-    const gpxFile = await this.gpxFileRepository.FindById(project.gpxFileId);
-
-    if (!gpxFile) {
-      throw CreateRpcError(
-        apiErrorCodes.notFound,
-        `GPX file of project ${id} not found`,
-      );
-    }
-
-    return { project, gpxFile, catalog };
+    return gpxFile;
   }
 
   /**
@@ -466,11 +480,8 @@ export class ProjectsService {
    */
   private ValidateCreatePayload(payload: CreateProjectPayload): void {
     const valid =
-      typeof payload?.storedPath === 'string' &&
-      storedGpxPathPattern.test(payload.storedPath) &&
-      typeof payload.originalName === 'string' &&
-      payload.originalName.length <= maxOriginalNameLength &&
-      typeof payload.bytes === 'number' &&
+      IsUuid(payload?.projectId) &&
+      IsUuid(payload.fileId) &&
       (payload.name === undefined ||
         (typeof payload.name === 'string' &&
           payload.name.length <= gpxUpload.maxNameLength));
@@ -484,22 +495,20 @@ export class ProjectsService {
   }
 
   /**
-   * Read the stored GPX file and parse it. Maps parse errors to INVALID_GPX.
+   * Read the uploaded GPX file from R2 and parse it. A missing file is
+   * INVALID_PAYLOAD, parse errors INVALID_GPX, an R2 failure
+   * STORAGE_UNAVAILABLE.
    */
-  private async ReadAndParse(storedPath: string): Promise<ParsedGpx> {
-    let buffer: Buffer;
+  private async ReadAndParse(key: string): Promise<ParsedGpx> {
+    const buffer = await CallObjectStorage(() =>
+      this.objectStorage.GetObjectOrNull(key),
+    );
 
-    try {
-      buffer = await this.storageService.ReadFile(storedPath);
-    } catch (error) {
-      if (IsErrnoCode(error, 'ENOENT')) {
-        throw CreateRpcError(
-          apiErrorCodes.invalidPayload,
-          `Stored file ${storedPath} not found`,
-        );
-      }
-
-      throw error;
+    if (!buffer) {
+      throw CreateRpcError(
+        apiErrorCodes.invalidPayload,
+        `Stored file ${key} not found`,
+      );
     }
 
     try {
@@ -518,10 +527,14 @@ export class ProjectsService {
   /**
    * Project name: user input, else GPX name, else file name without extension.
    */
-  private PickName(payload: CreateProjectPayload, parsed: ParsedGpx): string {
-    const fileName = path.parse(payload.originalName).name.trim();
-    const name = payload.name?.trim() || parsed.name || fileName || 'GPX';
+  private PickName(
+    name: string | undefined,
+    originalName: string,
+    parsed: ParsedGpx,
+  ): string {
+    const fileName = path.parse(originalName).name.trim();
+    const picked = name?.trim() || parsed.name || fileName || 'GPX';
 
-    return name.slice(0, gpxUpload.maxNameLength);
+    return picked.slice(0, gpxUpload.maxNameLength);
   }
 }

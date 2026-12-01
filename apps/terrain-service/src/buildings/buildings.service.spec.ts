@@ -7,6 +7,7 @@ import {
   ManifoldService,
   OsmBuildingCachePath,
   StorageService,
+  type ObjectStorageService,
 } from '@app/common';
 import type {
   BuildBuildingsPayload,
@@ -19,7 +20,8 @@ import { OverpassClientService } from './overpass-client.service.js';
 import { BuildOverpassQuery } from './overpass-query.js';
 import { WikidataClientService } from './wikidata-client.service.js';
 
-const routePath = 'routes/00000000-0000-4000-8000-000000000001.json';
+const routePath =
+  'Model/Current/00000000-0000-4000-8000-000000000001/route.json';
 const payload: BuildBuildingsPayload = {
   centerLat: 18.7895,
   centerLon: 98.9875,
@@ -102,6 +104,12 @@ describe('BuildingsService', () => {
       new OverpassClientService(storageService, configService),
       new WikidataClientService(storageService, configService),
       manifoldService,
+
+      // R2 stand-in: objects are files under the temp storage root
+      {
+        GetObjectOrNull: (key: string) =>
+          storageService.ReadFile(key).catch(() => null),
+      } as unknown as ObjectStorageService,
     );
 
     // A route 300 m north of the building, west to east
@@ -167,7 +175,10 @@ describe('BuildingsService', () => {
     fetchMock.mockResolvedValue(Answer(200));
 
     const first = await service.BuildBuildings(payload);
-    const second = await service.BuildBuildings({ ...payload, routeWidthMm: 0.8 });
+    const second = await service.BuildBuildings({
+      ...payload,
+      routeWidthMm: 0.8,
+    });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(second.layerId).not.toBe(first.layerId);
@@ -195,7 +206,9 @@ describe('BuildingsService', () => {
     expect(layer.features[0].properties.kind).toBe('landmark');
     // 30 m is 1.875 mm at this scale: stretched to 2 mm (32 m) on one axis
     expect(
-      (Math.max(...xs) - Math.min(...xs)) * 111320 * Math.cos((center[1] * Math.PI) / 180),
+      (Math.max(...xs) - Math.min(...xs)) *
+        111320 *
+        Math.cos((center[1] * Math.PI) / 180),
     ).toBeGreaterThan(29);
   });
 
@@ -235,11 +248,17 @@ describe('BuildingsService', () => {
 
   it('does not retry a timeout', async () => {
     fetchMock.mockRejectedValue(
-      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+      new DOMException(
+        'The operation was aborted due to timeout',
+        'TimeoutError',
+      ),
     );
 
     await expect(service.BuildBuildings(payload)).rejects.toMatchObject({
-      error: { code: 'BUILDINGS_UNAVAILABLE', message: expect.stringContaining('timed out') },
+      error: {
+        code: 'BUILDINGS_UNAVAILABLE',
+        message: expect.stringContaining('timed out'),
+      },
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -315,7 +334,7 @@ describe('BuildingsService', () => {
 
   it('prints a landmark model in place of its building', async () => {
     const storedPath =
-      'landmark-models/00000000-0000-4000-8000-000000000009.stl';
+      'Base/landmark-models/00000000-0000-4000-8000-000000000009.stl';
     const box = manifoldService.GetToplevel().Manifold.cube([20, 20, 30]);
     const mesh = box.getMesh();
     const count = mesh.triVerts.length / 3;

@@ -83,7 +83,7 @@ function Ref(
     wikidata: null,
     point: LocalMetersToLonLat([x, y], center),
     rotationDeg: 0,
-    storedPath: `landmark-models/00000000-0000-4000-8000-${hex}.stl`,
+    storedPath: `Base/landmark-models/00000000-0000-4000-8000-${hex}.stl`,
     createdAt: `2026-11-28T00:00:0${id % 10}.000Z`,
     ...extra,
   };

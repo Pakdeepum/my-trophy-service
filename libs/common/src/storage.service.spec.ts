@@ -20,13 +20,15 @@ describe('StorageService', () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  it('saves a GPX file under a POSIX relative path and reads it back', async () => {
-    const saved = await storageService.SaveGpx(Buffer.from('<gpx/>'));
+  it('writes a file under a POSIX relative path and reads it back', async () => {
+    const saved = await storageService.WriteFile(
+      'grids/a.json',
+      Buffer.from('{}'),
+    );
 
-    expect(saved.relativePath).toMatch(/^gpx\/[0-9a-f-]{36}\.gpx$/);
-    expect(saved.bytes).toBe(6);
-    await expect(storageService.ReadFile(saved.relativePath)).resolves.toEqual(
-      Buffer.from('<gpx/>'),
+    expect(saved).toEqual({ relativePath: 'grids/a.json', bytes: 2 });
+    await expect(storageService.ReadFile('grids/a.json')).resolves.toEqual(
+      Buffer.from('{}'),
     );
   });
 
@@ -81,17 +83,5 @@ describe('StorageService', () => {
       storageService.Stat('models/abc/none.stl'),
     ).resolves.toBeNull();
     expect(Buffer.concat(chunks)).toEqual(Buffer.from([1, 2, 3]));
-  });
-
-  it('removes only folders directly under a storage area', async () => {
-    await storageService.WriteFile('models/abc/body.stl', 'x');
-    await storageService.RemoveDir('models/abc');
-
-    await expect(
-      storageService.Stat('models/abc/body.stl'),
-    ).resolves.toBeNull();
-    await expect(storageService.RemoveDir('models')).rejects.toThrow();
-    await expect(storageService.RemoveDir('other/abc')).rejects.toThrow();
-    await expect(storageService.RemoveDir('models/../gpx')).rejects.toThrow();
   });
 });

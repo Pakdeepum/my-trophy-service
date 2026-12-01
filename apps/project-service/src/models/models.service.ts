@@ -1,5 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { CreateRpcError, IsModelFileCombo, ModelFilePath } from '@app/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  CreateRpcError,
+  FileClientService,
+  IsModelFileCombo,
+  IsModelFileKey,
+  IsUuid,
+} from '@app/common';
 import {
   apiErrorCodes,
   modelBaseRole,
@@ -10,10 +16,10 @@ import {
   type ModelPart,
   type ModelRecord,
   type ProjectModelsPayload,
-  type ProjectRecord,
   type SaveModelPayload,
 } from '@app/contracts';
-import type { Repository } from '../persistence/repository.js';
+import type { ModelRepository } from '../persistence/model-repository.js';
+import type { ProjectRepository } from '../persistence/project-repository.js';
 import { repositoryTokens } from '../persistence/repository-tokens.js';
 
 const uuidV4Pattern =
@@ -22,19 +28,29 @@ const hexColorPattern = /^#[0-9a-f]{6}$/i;
 const maxPartNameChars = 300;
 
 /**
- * Model records: save after generation, list per project, get one.
+ * Model records: save after generation (then move the project's older
+ * models to history), list per project, get one.
  */
 @Injectable()
 export class ModelsService {
+  private readonly logger = new Logger(ModelsService.name);
+
+  // Projects whose older models are being moved now (one move at a time)
+  private readonly moving = new Set<string>();
+
   constructor(
     @Inject(repositoryTokens.model)
-    private readonly modelRepository: Repository<ModelRecord>,
+    private readonly modelRepository: ModelRepository,
     @Inject(repositoryTokens.project)
-    private readonly projectRepository: Repository<ProjectRecord>,
+    private readonly projectRepository: ProjectRepository,
+    private readonly fileClientService: FileClientService,
   ) {}
 
   /**
-   * Save a generated model. Checks ids, file roles/formats and paths.
+   * Save a generated model. Checks ids, file roles/formats, keys and file
+   * ids. After the save, the project's older models move from
+   * `Model/Current/` to `Model/History/` in the background (a failed move is
+   * logged and tried again at the next save).
    */
   async Save(payload: SaveModelPayload): Promise<ModelRecord> {
     this.ValidateSavePayload(payload);
@@ -53,7 +69,10 @@ export class ModelsService {
       createdAt: new Date().toISOString(),
     };
 
-    return this.modelRepository.Create(record);
+    await this.modelRepository.Create(record);
+    void this.MoveOlderToHistory(record.projectId, record.id);
+
+    return record;
   }
 
   /**
@@ -62,11 +81,7 @@ export class ModelsService {
   async FindByProject(payload: ProjectModelsPayload): Promise<ModelRecord[]> {
     await this.RequireProject(payload?.projectId);
 
-    const models = await this.modelRepository.FindAll({
-      projectId: payload.projectId,
-    });
-
-    return models.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return this.modelRepository.FindByProject(payload.projectId);
   }
 
   /**
@@ -84,15 +99,64 @@ export class ModelsService {
   }
 
   /**
+   * Move every other model of the project that still has files in
+   * `Model/Current/` to history, one after another. Never throws: failures
+   * are logged, and the next save of the project tries again. A project
+   * already moving is skipped (the running move picks up the rest next
+   * time).
+   */
+  async MoveOlderToHistory(
+    projectId: string,
+    newestModelId: string,
+  ): Promise<void> {
+    if (this.moving.has(projectId)) {
+      return;
+    }
+
+    this.moving.add(projectId);
+
+    try {
+      const ids = await this.modelRepository.FindIdsInCurrent(
+        projectId,
+        newestModelId,
+      );
+
+      for (const modelId of ids) {
+        try {
+          const moved = await this.fileClientService.MoveModelToHistory({
+            projectId,
+            modelId,
+          });
+
+          this.logger.log(
+            `Model ${modelId} moved to history: ${moved.objectCount} object(s), ${moved.fileCount} file row(s)`,
+          );
+        } catch (error) {
+          this.logger.error(
+            `Move of model ${modelId} to history failed; tried again at the next save`,
+            error instanceof Error ? error.stack : JSON.stringify(error),
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `Finding the older models of project ${projectId} failed`,
+        error instanceof Error ? error.stack : JSON.stringify(error),
+      );
+    } finally {
+      this.moving.delete(projectId);
+    }
+  }
+
+  /**
    * Throw NOT_FOUND when the project does not exist.
    */
   private async RequireProject(projectId: unknown): Promise<void> {
-    const project =
-      typeof projectId === 'string'
-        ? await this.projectRepository.FindById(projectId)
-        : null;
+    const exists =
+      typeof projectId === 'string' &&
+      (await this.projectRepository.Exists(projectId));
 
-    if (!project) {
+    if (!exists) {
       throw CreateRpcError(
         apiErrorCodes.notFound,
         `Project ${String(projectId)} not found`,
@@ -107,12 +171,12 @@ export class ModelsService {
     const valid =
       typeof payload?.id === 'string' &&
       uuidV4Pattern.test(payload.id) &&
-      typeof payload.projectId === 'string' &&
+      IsUuid(payload.projectId) &&
       typeof payload.configHash === 'string' &&
       typeof payload.triangleCount === 'number' &&
       typeof payload.stats === 'object' &&
       payload.stats !== null &&
-      this.FilesValid(payload.id, payload.files) &&
+      this.FilesValid(payload.projectId, payload.id, payload.files) &&
       this.PartsValid(payload.parts, payload.files) &&
       this.BaseValid(payload.base, payload.files);
 
@@ -125,23 +189,31 @@ export class ModelsService {
   }
 
   /**
-   * Files must be a non-empty list of allowed role/format pairs, each stored
-   * at `models/<id>/<role>.<format>`, with no role/format listed twice.
+   * Files must be a non-empty list of allowed role/format pairs, each a
+   * registered file (`fileId`) whose key is `<role>.<format>` in the
+   * model's folder in `Model/Current/`, with no role/format listed twice.
    */
-  private FilesValid(modelId: string, files: unknown): files is ModelFile[] {
+  private FilesValid(
+    projectId: string,
+    modelId: string,
+    files: unknown,
+  ): files is ModelFile[] {
     if (!Array.isArray(files) || files.length === 0) {
       return false;
     }
 
     const list = files as ModelFile[];
     const keys = new Set(list.map((file) => `${file?.role}.${file?.format}`));
+    const folder = `Model/Current/${projectId}/${modelId}/`;
 
     return (
       keys.size === list.length &&
       list.every(
         (file) =>
           IsModelFileCombo(file?.role, file?.format) &&
-          file.path === ModelFilePath(modelId, file.role, file.format) &&
+          IsModelFileKey(file.path, projectId, modelId) &&
+          file.path === `${folder}${file.role}.${file.format}` &&
+          IsUuid(file.fileId) &&
           typeof file.bytes === 'number',
       )
     );

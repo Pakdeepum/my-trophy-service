@@ -5,7 +5,7 @@ The only HTTP entry point of MyTrophyService. It holds no data. Read `../../CLAU
 ## Responsibilities
 
 - Serve REST under `/api` on port 4000. Enable CORS for the frontend (`http://localhost:3000`).
-- Accept GPX upload (multer through `@nestjs/platform-express`). Hand the file to `StorageService`, then call project-service.
+- Accept GPX upload (multer through `@nestjs/platform-express`). Upload the file to R2 and register it (`GatewayFilesService`), then call project-service.
 - Validate input with `class-validator` DTOs and `ValidationPipe`.
 - Orchestrate model generation: project-service, then terrain-service, then model-service, then project-service again.
 - Stream generated files (3MF, STL, ZIP) from `storage/`.
@@ -49,9 +49,11 @@ The following endpoints exist; the rest come in later phases:
 - `GpxFileValidator` checks for a `.gpx` extension, an XML-like or octet-stream mime type, and `<gpx` in the first 4 KB.
 - `defParamCharset: 'utf8'` keeps Thai file names intact.
 
-**Upload flow:**
-- The gateway saves the file to `storage/gpx`, then sends only the path to project-service.
-- On failure it deletes the saved file. The exception is a timeout, because project-service may still finish.
+**Upload flow (R2 since step 5b):**
+- The gateway picks the new project's id, uploads the file to R2 as `GPX` (`Model/Current/<projectId>/<uuid>.gpx`, `application/gpx+xml`) and registers it with its SHA-256 (`GatewayFilesService.Upload`: `file.resolveKey`, `PutObject`, `file.register`; file-service checks the 20 MB limit). It then sends `{ projectId, fileId, name }` to project-service.
+- On failure it deletes the upload through file-service. The exception is a timeout, because project-service may still finish.
+
+**`files/gateway-files.service.ts` (`GatewayFilesService`):** `ResolveKey`, `Upload` (deletes the object again when the register step fails), `Remove` (logs a failure only), `Stream` (R2 object as a `StreamableFile`; a missing object is 404 before any headers), and R2 failures as 503 `STORAGE_UNAVAILABLE`. Used by the GPX upload, the landmark models and the nameplate downloads.
 
 **Validation:** `:id` must be a UUID v4 (`ParseUUIDPipe`).
 
@@ -67,14 +69,20 @@ The following endpoints exist; the rest come in later phases:
 - A model whose record lists `base.3mf` (generated from N5 on):
   - `parts.zip`: `model.bundle` (`kind: 'zip'`) for every model: the entries take the project name, and the nameplate STLs are added when the project's text fits the model's shape and size (`PlateSpecOf`, `plates/plate-spec.ts`, models with `base.3mf` only).
   - `scene.glb`: `model.bundle` (`kind: 'glb'`) with the parts (name from the record, else the member roles), the base facts and the project's current base filament, and the nameplate when it fits. Not in the record. 404 for older models.
-- `GET /api/projects/:id/plate/:fileName` (`plates/plates.controller.ts`, `PlatesGatewayService`): `ParsePlateFileName`, then the project, then `model.buildPlate` with the project's frame, text and plate filaments. 404 for an unknown name, no text, or text that no longer fits. The returned path must be under `plates/<projectId>/` (else 502). Download names `mytrophy-<project id8>-plate.3mf` and so on.
+- `GET /api/projects/:id/plate/:fileName` (`plates/plates.controller.ts`, `PlatesGatewayService`): `ParsePlateFileName`, then the project, then `model.buildPlate` with the project's frame, text and plate filaments. 404 for an unknown name, no text, or text that no longer fits. Since step 5b the files are in R2: the returned key must be a nameplate key of the project (`IsProjectPlateKey`, `Model/Current/<projectId>/plate/<key>-<file>`, else 502) and is streamed from R2. Download names `mytrophy-<project name>-plate.3mf` and so on.
 - Both RPCs use `rpcTimeouts.bundle` (120 s). Streamed paths must stay inside `models/<id>/` (`StreamStored`).
+
+## Implemented (step 5c: model files in R2)
+
+- Downloads: `StreamStored` checks that the key is a file of the model (`IsModelFileKey`: `Model/Current/` or `Model/History/`, the project and model ids) and streams it from R2 (`GatewayFilesService.Stream`). The bundle payload carries the model's `files`; the built ZIP and GLB sit in the model's folder.
+- An `expired` model answers 410 `MODEL_EXPIRED` for every file (also `rpc-error-mapper`: `MODEL_EXPIRED` is 410).
+- Generation: model-service puts and registers the files; when the save fails (not on a timeout) the gateway deletes each one by `fileId` through file-service (was `RemoveDir(models/<id>)`).
 
 ## Implemented (D7.1, landmark models)
 
 - `landmark-models/landmark-models.controller.ts` + `landmark-models-gateway.service.ts`. Static routes (`places`, `buildings`) come before `:id`; `:id` is a UUID v4.
 - Upload: field `stl`, at most 30 MB (multer 413), `StlFileValidator` (non-empty, `.stl`; any mime type). Text fields in `LandmarkModelFieldsDto` (all optional; project-service checks that a new model has all of them). An empty `wikidata` is null; `lon` and `lat` become the point only together.
-- Flow (create, and update with a file): save to `landmark-models/<uuid>.stl`, `model.inspectLandmark` (30 s), then `landmarkModel.create` / `.update` with the file facts. The saved file is removed when the check or the store step fails, except on a store timeout. project-service removes the old file of an update.
+- Flow (create, and update with a file): upload to R2 (`Base/landmark-models/<uuid>.stl`, `GatewayFilesService.Upload`, step 5a), `model.inspectLandmark` (30 s), then `landmarkModel.create` / `.update` with the file facts. The saved file is removed when the check or the store step fails, except on a store timeout. project-service removes the old file of an update.
 - `places`: `terrain.searchPlaces` (`rpcTimeouts.placeSearch`, 30 s: the Wikidata budget plus a wait behind a sitelink download); `lang` defaults to `th`.
 - `buildings`: `terrain.buildingsNear` (75 s), the path must match `nearbyBuildingsPathPattern` (else 502), then the file is streamed.
 

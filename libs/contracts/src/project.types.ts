@@ -143,13 +143,16 @@ export interface ProjectRecord {
 export type GpxSource = 'track' | 'route';
 
 /**
- * One row of `db/gpx-files.json`. `routePath` is simplified for display.
+ * The GPX upload of a project (`trn_gpx_file` with its `docs_file` row).
+ * `fileId` and `objectKey` point to the file in R2; `originalName` and
+ * `bytes` come from `docs_file`. `routePath` is simplified for display.
  */
 export interface GpxFileRecord {
   id: string;
   projectId: string;
+  fileId: string;
+  objectKey: string;
   originalName: string;
-  storedPath: string;
   bytes: number;
   source: GpxSource;
   segmentCount: number;
@@ -160,6 +163,12 @@ export interface GpxFileRecord {
   routePath: LonLat[];
   uploadedAt: string;
 }
+
+/**
+ * A GPX upload without its route points (project reads that do not need
+ * them).
+ */
+export type GpxFileSummary = Omit<GpxFileRecord, 'routePath'>;
 
 /**
  * Short summary of the uploaded route, shown in lists and headers.
@@ -218,13 +227,14 @@ export interface UpdateProjectPayload {
 }
 
 /**
- * TCP payload of `projectPatterns.create`. The GPX file is already in storage.
+ * TCP payload of `projectPatterns.create`. The gateway picked `projectId`,
+ * uploaded the GPX file to R2 under it and registered it (`fileId`, a
+ * `docs_file` row of type `GPX`).
  */
 export interface CreateProjectPayload {
+  projectId: string;
+  fileId: string;
   name?: string;
-  originalName: string;
-  storedPath: string;
-  bytes: number;
 }
 
 /**
@@ -235,7 +245,8 @@ export interface ProjectIdPayload {
 }
 
 /**
- * Route file written to storage for model-service (`routes/<gpxFileId>.json`).
+ * Route file written to R2 for terrain-service and model-service
+ * (`Model/Current/<projectId>/route.json`).
  */
 export interface StoredRouteFile {
   version: 1;
@@ -245,7 +256,8 @@ export interface StoredRouteFile {
 }
 
 /**
- * TCP result of `projectPatterns.exportRoute`: where the route file is.
+ * TCP result of `projectPatterns.exportRoute`: the R2 key of the route file
+ * (`path`) and its point count.
  */
 export interface RouteFileRef {
   path: string;

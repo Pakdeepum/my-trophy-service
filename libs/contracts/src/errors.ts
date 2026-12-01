@@ -18,6 +18,8 @@ export const apiErrorCodes = {
   invalidPlateText: 'INVALID_PLATE_TEXT',
   tooManyTriangles: 'TOO_MANY_TRIANGLES',
   modelFailed: 'MODEL_FAILED',
+  storageUnavailable: 'STORAGE_UNAVAILABLE',
+  modelExpired: 'MODEL_EXPIRED',
 } as const;
 
 export type ApiErrorCode = (typeof apiErrorCodes)[keyof typeof apiErrorCodes];

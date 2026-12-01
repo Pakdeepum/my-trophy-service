@@ -2,10 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   BuildingLayerPath,
   CreateRpcError,
-  IsErrnoCode,
   IsRouteFileRef,
   landmarkModelPathPattern,
   ManifoldService,
+  ObjectStorageService,
   ProjectRouteMm,
   ReadStoredRoute,
   StorageService,
@@ -128,7 +128,9 @@ function ToLandmarkModelRef(value: unknown): LandmarkModelRef | null {
  * Validate the area fields of a layer payload (buildings, roads, waterways)
  * and keep only them. Throws INVALID_PAYLOAD.
  */
-export function ValidateLayerArea(payload: BuildingLayerArea): BuildingLayerArea {
+export function ValidateLayerArea(
+  payload: BuildingLayerArea,
+): BuildingLayerArea {
   const shapes: readonly unknown[] = frameShapes;
   const sizes: readonly unknown[] = frameSizesMm;
   const valid =
@@ -222,6 +224,7 @@ export class BuildingsService {
     private readonly overpassClientService: OverpassClientService,
     private readonly wikidataClientService: WikidataClientService,
     private readonly manifoldService: ManifoldService,
+    private readonly objectStorage: ObjectStorageService,
   ) {}
 
   /**
@@ -275,7 +278,7 @@ export class BuildingsService {
     const landmarkModels = ModelsInOutline(request.landmarkModels, area);
     const osm = WithoutReplacedBuildings(fetched, landmarkModels);
     const coordinates = await ReadStoredRoute(
-      this.storageService,
+      this.objectStorage,
       request.route,
     );
     const routeMm = ProjectRouteMm(
@@ -411,8 +414,8 @@ export class BuildingsService {
   }
 
   /**
-   * The STL bytes of the landmark models. A missing file (the model was
-   * deleted meanwhile) is skipped with a warning.
+   * The STL bytes of the landmark models, from R2. A missing file (the model
+   * was deleted meanwhile) is skipped with a warning.
    */
   private async ReadLandmarkModels(
     refs: readonly LandmarkModelRef[],
@@ -420,18 +423,14 @@ export class BuildingsService {
     const inputs: LandmarkModelInput[] = [];
 
     for (const ref of refs) {
-      try {
-        inputs.push({
-          ref,
-          bytes: await this.storageService.ReadFile(ref.storedPath),
-        });
-      } catch (error) {
-        if (!IsErrnoCode(error, 'ENOENT')) {
-          throw error;
-        }
+      const bytes = await this.objectStorage.GetObjectOrNull(ref.storedPath);
 
+      if (!bytes) {
         this.logger.warn(`Landmark model file ${ref.storedPath} is missing`);
+        continue;
       }
+
+      inputs.push({ ref, bytes });
     }
 
     return inputs;

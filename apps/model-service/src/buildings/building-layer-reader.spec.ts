@@ -25,7 +25,7 @@ function LayerWithModel(): BuildingLayer {
   const layer = Layer();
   const model = {
     id: modelId,
-    storedPath: `landmark-models/${modelId}.stl`,
+    storedPath: `Base/landmark-models/${modelId}.stl`,
     scale: 0.1,
     rotationDeg: 30,
     center: LocalMetersToLonLat([-100, 0], origin),
@@ -166,7 +166,9 @@ function Storage(content: unknown): StorageService {
 describe('IsBuildingLayerRef', () => {
   it('accepts a terrain-service reference and rejects other paths', () => {
     expect(IsBuildingLayerRef(ref)).toBe(true);
-    expect(IsBuildingLayerRef({ ...ref, path: 'models/x/body.stl' })).toBe(false);
+    expect(IsBuildingLayerRef({ ...ref, path: 'models/x/body.stl' })).toBe(
+      false,
+    );
     expect(IsBuildingLayerRef({ ...ref, count: -1 })).toBe(false);
     expect(IsBuildingLayerRef(null)).toBe(false);
   });
@@ -208,7 +210,10 @@ describe('ReadBuildingLayer', () => {
     skipped.meta.routeWidthMm = null;
 
     await expect(
-      ReadBuildingLayer(Storage(Layer()), ref, { ...Settings(), route: { widthMm: 0.8 } }),
+      ReadBuildingLayer(Storage(Layer()), ref, {
+        ...Settings(),
+        route: { widthMm: 0.8 },
+      }),
     ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
     await expect(
       ReadBuildingLayer(Storage(skipped), { ...ref, count: 0 }, Settings()),
@@ -312,6 +317,24 @@ describe('Landmark model features', () => {
     ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
   });
 
+  it('accepts a model taller than maxHeightM on the ground scale, not a building', async () => {
+    const layer = LayerWithModel();
+
+    // A wide area: 15.8 mm printed on 11.6 km at 150 mm is 1224 m on the ground
+    layer.features[1].properties.heightM = 1224.26;
+    layer.features[2].properties.heightM = 1224.26;
+
+    await expect(
+      ReadBuildingLayer(Storage(layer), { ...ref, count: 3 }, Settings()),
+    ).resolves.toHaveProperty('features.length', 3);
+
+    layer.features[0].properties.heightM = 1224.26;
+
+    await expect(
+      ReadBuildingLayer(Storage(layer), { ...ref, count: 3 }, Settings()),
+    ).rejects.toMatchObject({ error: { code: 'MODEL_FAILED' } });
+  });
+
   it('keeps models out of the buildings and groups their pieces', () => {
     const layer = LayerWithModel();
     const buildings = ProjectBuildingsMm(layer.features, area, 0.05);
@@ -321,7 +344,7 @@ describe('Landmark model features', () => {
     expect(models).toHaveLength(1);
     expect(models[0]).toMatchObject({
       id: modelId,
-      storedPath: `landmark-models/${modelId}.stl`,
+      storedPath: `Base/landmark-models/${modelId}.stl`,
       rotationDeg: 30,
     });
     expect(models[0].pieces).toHaveLength(2);

@@ -17,6 +17,7 @@ export class AppService {
     @Inject(serviceClients.project) private readonly projectClient: ClientProxy,
     @Inject(serviceClients.terrain) private readonly terrainClient: ClientProxy,
     @Inject(serviceClients.model) private readonly modelClient: ClientProxy,
+    @Inject(serviceClients.file) private readonly fileClient: ClientProxy,
   ) {}
 
   /**
@@ -24,15 +25,17 @@ export class AppService {
    * Overall status is "ok" only when every service answers.
    */
   async GetHealth(): Promise<GatewayHealth> {
-    const [project, terrain, model] = await Promise.all([
+    const [project, terrain, model, file] = await Promise.all([
       this.PingService(this.projectClient),
       this.PingService(this.terrainClient),
       this.PingService(this.modelClient),
+      this.PingService(this.fileClient),
     ]);
     const services: Record<string, ServiceHealth> = {
       'project-service': project,
       'terrain-service': terrain,
       'model-service': model,
+      'file-service': file,
     };
     const allOk = Object.values(services).every((item) => item.status === 'ok');
 

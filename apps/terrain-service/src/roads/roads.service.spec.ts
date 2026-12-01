@@ -6,6 +6,7 @@ import {
   LocalMetersToLonLat,
   ManifoldService,
   StorageService,
+  type ObjectStorageService,
 } from '@app/common';
 import type { BuildRoadsPayload, LonLat, RoadLayer } from '@app/contracts';
 import { BuildingsService } from '../buildings/buildings.service.js';
@@ -109,6 +110,12 @@ describe('RoadsService', () => {
       client,
       new WikidataClientService(storageService, configService),
       manifoldService,
+
+      // R2 stand-in: objects are files under the temp storage root
+      {
+        GetObjectOrNull: (key: string) =>
+          storageService.ReadFile(key).catch(() => null),
+      } as unknown as ObjectStorageService,
     );
     roads = new RoadsService(storageService, client);
   });
@@ -121,7 +128,7 @@ describe('RoadsService', () => {
   it('takes the roads from the buildings query (one request for both)', async () => {
     // City blocks avoid the route, so its file must exist
     await storageService.WriteFile(
-      'routes/00000000-0000-4000-8000-000000000001.json',
+      'Model/Current/00000000-0000-4000-8000-000000000001/route.json',
       JSON.stringify({
         version: 1,
         gpxFileId: '00000000-0000-4000-8000-000000000001',
@@ -145,7 +152,7 @@ describe('RoadsService', () => {
         withRoads: true,
         landmarkModels: [],
         route: {
-          path: 'routes/00000000-0000-4000-8000-000000000001.json',
+          path: 'Model/Current/00000000-0000-4000-8000-000000000001/route.json',
           pointCount: 2,
         },
         routeWidthMm: 1.2,
@@ -168,7 +175,9 @@ describe('RoadsService', () => {
   });
 
   it('asks a roads-only query when buildings are off', async () => {
-    fetchMock.mockResolvedValue(new Response(OverpassAnswer(), { status: 200 }));
+    fetchMock.mockResolvedValue(
+      new Response(OverpassAnswer(), { status: 200 }),
+    );
 
     const ref = await roads.BuildRoads({ ...payload, withBuildings: false });
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];

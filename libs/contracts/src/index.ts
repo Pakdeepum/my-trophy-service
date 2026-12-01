@@ -15,3 +15,4 @@ export * from './road.types.js';
 export * from './waterway.types.js';
 export * from './model.types.js';
 export * from './landmark-model.types.js';
+export * from './file.types.js';

@@ -10,13 +10,20 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
   - `grid.classPath` must always point at the class grid (water is always its own region).
   - More distinct print filaments than `colors.maxColors` throws `TOO_MANY_COLORS`.
 - `model.inspectLandmark { path }` returns `{ triangleCount, sizeUnits }` for an uploaded landmark model (see D7.1).
-- `model.buildPlate { projectId, plate: PlateSpec }` returns `{ files: { 'plate.3mf', 'plate.stl', 'plate-board.stl', 'plate-text.stl' } }` (storage paths). `PlateSpec` is `{ shape, sizeMm, lines, plate, plateText }` (the two catalog filaments). Text that does not fit is `INVALID_PLATE_TEXT`, no text `INVALID_PAYLOAD`.
-- `model.bundle { modelId, projectId, kind: 'zip' | 'glb', downloadStem, parts[{ role, name, color }], base: { pocketFloorMm, heightMm, filament } | null, plate: PlateSpec | null }` returns `{ path, bytes }`. `downloadStem` is `mytrophy-<project name>` (`DownloadStem`). A `glb` needs the base and parts. A stored model file that is gone is `NOT_FOUND`.
+- `model.buildPlate { projectId, plate: PlateSpec }` returns `{ files: { 'plate.3mf', 'plate.stl', 'plate-board.stl', 'plate-text.stl' } }` (R2 keys since step 5b). `PlateSpec` is `{ shape, sizeMm, lines, plate, plateText }` (the two catalog filaments). Text that does not fit is `INVALID_PLATE_TEXT`, no text `INVALID_PAYLOAD`.
+- `model.bundle { modelId, projectId, kind: 'zip' | 'glb', downloadStem, parts[{ role, name, color }], base: { pocketFloorMm, heightMm, filament } | null, plate: PlateSpec | null, files: ModelFile[] }` returns `{ path, bytes }` (`path` is an R2 key since step 5c; `files` are the model's stored files, all in one folder of the model). `downloadStem` is `mytrophy-<project name>` (`DownloadStem`). A `glb` needs the base and parts. A stored model file that is gone is `NOT_FOUND`.
+
+## Implemented (step 5c: model files in R2)
+
+- **Generation** (`StoreFiles` in `ModelGeneratorService`): the files `WriteFiles` encodes go to R2 as `Model/Current/<projectId>/<modelId>/<role>.<format>`. Each key comes from `file.resolveKey` with the file's docs type (`ModelFileDocsType`: `MODEL_PART_STL`, `MODEL_BASE_STL`, `MODEL_BASE_3MF`, `MODEL_PIECE_STL`, `MODEL_3MF`, `MODEL_PARTS_ZIP`) and must be a key of this model in `Current` (`IsModelFileKey`). At most 4 uploads run at once (`MapLimited`); each object is registered with its SHA-256 (`FileClientService.Register`), so the result's files carry `path` (the key) and `fileId`. On a failure every object put so far is deleted with its row (`DeleteByKey`). Nothing is written to `storage/models` any more. Measured on "Moat" (square 100 mm, 9 files, 16 MB): `elapsedMs` 12.2 s with the upload, against 3.8 s with local writes.
+- **Bundles** (`ModelBundleService`): read the stored files from R2 by the keys in `payload.files` (missing: `NOT_FOUND`) and put `parts-<key>.zip` / `scene-<key>.glb` in the same folder (`ModelFolderOf`), so a model in `Model/History/` gets them there; older variants of the same role are deleted from that folder. R2 failures are `STORAGE_UNAVAILABLE` (`CallObjectStorage`).
+- The module registers `FileClientService` (file-service client, also used for the nameplate keys).
 
 ## Implemented (nameplate N5: downloads)
 
 - **At generation** (`WriteFiles`): `model.3mf` holds the terrain parts only (no base object, no 10 mm gap any more); `base.3mf` is the base alone (`EncodeThreeMf` with no parts: no color list, no parent, one uncolored build item); `piece.stl` is every part STL joined (`ConcatBinaryStl`: the triangles in part order, each part its own shell, no color). The ZIP is unchanged (parts, base STL, `ATTRIBUTION.txt`). `parts[].name` carries the 3MF part name. Measured on "ATM - 10.19 km" (pentagon 150 mm, 847k triangles): 21.8 s through the API; `piece.stl` 42.3 MB (the sum of the part STLs), `base.3mf` 30 kB.
 - **Nameplate files** (`plate/plate-files.service.ts`, `PlateFilesService`): `Build` checks the payload, then `Ensure` returns the stored files of the key or builds them (`BuildPlateSolids`; 3MF with part names `Plate - <filament>` and `Plate text - <filament>`; the merged STL; one STL per part). Key (`PlateKey`): sha256 of `plateFilesVersion` (raise it when the font or the plate geometry changes), shape, size, lines, and both filaments' id, hex and label. Files are `plates/<projectId>/<key>-<file>`; a new variant removes the project's older files. Work for one project runs one at a time (`RunSerialized`, in memory).
+- **R2 since step 5b:** the nameplate files are `Model/Current/<projectId>/plate/<key>-<file>` in R2 (`PLATE_3MF`, `PLATE_STL`; keys from `file.resolveKey` through `FileClientService`, checked with `IsProjectPlateKey`, all in one folder). `Ensure` lists the folder once: all four present means reuse; otherwise it builds, puts the four objects (`model/3mf`, `model/stl`) and deletes the other variants' objects. No `docs_file` rows (computed files). `ReadFile` reads one back for the ZIP and the GLB (missing: `NOT_FOUND`); R2 failures are `STORAGE_UNAVAILABLE` (`CallObjectStorage`). The module registers the file-service client. The route file is read from R2 too (`ReadStoredRoute` with `ObjectStorageService`).
 - **Bundles** (`models/model-bundle.service.ts`, `ModelBundleService`), in the project's queue:
   - `zip`: `parts-<key>.zip` = the stored `parts.zip` with its entries renamed from `mytrophy-<model id8>-…` to `<downloadStem>-…` (`RenameZipEntries`: compressed data copied as it is, new headers, UTF-8 flag for non-ASCII names, extra fields dropped), plus `<stem>-plate.stl` (the plate) and `<stem>-plate-text.stl` (the letters) when there is a nameplate, added by `AppendZipEntries` (`export/zip-append.ts`: the entries before are copied byte for byte, the new ones deflated by fflate, one central directory for both). No ZIP64 (refused). Every model's ZIP goes through it, older ones without the nameplate.
   - `glb`: `scene-<key>.glb` from `EncodeGlb` (`export/glb-writer.ts`, glTF 2.0 binary written by hand): one node and material per mesh (base `Base - <filament>`, each part by its 3MF name, the plate and the letters), base color in linear RGB from the filament hex, metallic 0; meters, Y up (the model's y points to −z); positions and uint32 indices only (no normals: flat shading). Assembled: base at the origin, parts moved up `pocketFloorMm`, nameplate moved up `heightMm` (the rim top). The part STLs are read with `ParseBinaryStlIndexed` (an open-addressing table on the float32 bit patterns; the string-key map was too slow for a million triangles).
@@ -66,7 +73,8 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 
 ## Implemented (D7.2, landmark models print)
 
-- `building-layer-reader.ts`: layer v4; `model` features need valid print facts (`IsModelPlacement`: uuid, stored STL path, scale, rotation 0–359, center, height up to 20 mm); the ref count may be 5000 + 20. `ProjectBuildingsMm` leaves models out; `ProjectLandmarkModelsMm` groups their pieces by model id, with the center in mm.
+- `building-layer-reader.ts`: layer v4; `model` features need valid print facts (`IsModelPlacement`: uuid, stored STL path, scale, rotation 0–359, center, height up to 20 mm); the ref count may be 5000 + 20.
+  - A `model` feature's `heightM` (printed height on the ground scale) is only checked positive, not against `buildingHeights.maxHeightM`: on a wide area it is over 1000 m (15.8 mm on 11.6 km at 150 mm is 1224 m), which rejected the whole layer with "is not valid for this project". The print uses `model.heightMm`. `ProjectBuildingsMm` leaves models out; `ProjectLandmarkModelsMm` groups their pieces by model id, with the center in mm.
 - The generator reads each model's STL (a missing file is `MODEL_FAILED`) and builds `BuildLandmarkModelsCutter` (`buildings/landmark-model-solids.ts`) right after the route footprint:
   - `PrepareLandmarkSolid` (same shape as the layer footprint), placed on the center with its bottom on the highest ground under its footprint pieces (`SampleGroundRange`), plus a plinth of its bottom slice from `embedMm` below the lowest ground to 0.1 mm into the model, kept inside the layer footprint + `columnGrowMm` (so it is cut where the layer cut it).
   - `clearance`: each plinth (inside the column) grown by `partGapMm`, from 2D offsets. Nothing below the ground reaches above a model's bottom, so the plinths are all the body and the caps meet. (`BuildClearance` on the model mesh, a union of 6 near-coincident copies, took about 8 s on the moat.)
@@ -228,7 +236,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 ## Implemented (P4)
 
 **Route path** (`libs/common/src/route-path.ts` since D4):
-- `ReadStoredRoute` reads `routes/<gpxFileId>.json`. It checks the path, the version, the point count and every point.
+- `ReadStoredRoute` reads `routes/<gpxFileId>.json` (since step 5b the R2 object `Model/Current/<projectId>/route.json`; missing or bad: `MODEL_FAILED`, R2 failure: `STORAGE_UNAVAILABLE`). It checks the path, the version, the point count and every point.
 - `ProjectRouteMm` simplifies with Douglas–Peucker (0.2 mm on the model), projects with `ToLocalMeters` around the area center (the same frame as the outline and the grid), and drops points closer than 0.01 mm.
 
 **Route footprint** (`libs/common/src/geometry/route-footprint.ts` since D4, `BuildRouteFootprint`):
@@ -279,7 +287,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 - `export/stl-writer.ts`: binary STL. `export/mesh-check.ts`: edge check after generation.
 - Generation blocks the event loop (about 1–5 s), so health pings to model-service can time out during it.
 
-Input grids are read from `storage/grids`. Output files are written to `storage/models`.
+Input grids are read from `storage/grids`. Output files are written to R2 (`Model/Current/<projectId>/<modelId>/`).
 
 ## Pipeline (manifold-3d)
 

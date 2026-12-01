@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { CreateRpcError, StorageService } from '@app/common';
+import { CreateRpcError, FileClientService } from '@app/common';
 import {
   apiErrorCodes,
   type CreateLandmarkModelPayload,
@@ -35,8 +35,9 @@ function Checked<T>(Check: () => T): T {
 
 /**
  * Landmark models: user-uploaded STL files that print in place of one OSM
- * building. The gateway saves and checks the file; this service keeps the
- * records and removes a file when its record is deleted or gets a new one.
+ * building. The gateway uploads the file to R2, registers it and has it
+ * checked; this service keeps the records (`mst_landmark_model`) and has
+ * file-service delete a file when its record is deleted or gets a new one.
  */
 @Injectable()
 export class LandmarkModelsService {
@@ -45,7 +46,7 @@ export class LandmarkModelsService {
   constructor(
     @Inject(repositoryTokens.landmarkModel)
     private readonly landmarkModelRepository: Repository<LandmarkModelRecord>,
-    private readonly storageService: StorageService,
+    private readonly fileClientService: FileClientService,
   ) {}
 
   /**
@@ -147,14 +148,15 @@ export class LandmarkModelsService {
   }
 
   /**
-   * Remove a model file. A failure is logged only: the record is already
-   * saved, and a left-over file harms nothing.
+   * Delete a model file (the R2 object and its `docs_file` row). A failure
+   * is logged only: the record is already saved, and a left-over file harms
+   * nothing.
    */
-  private async RemoveFile(path: string): Promise<void> {
-    await this.storageService.Remove(path).catch((error: unknown) => {
+  private async RemoveFile(key: string): Promise<void> {
+    await this.fileClientService.DeleteByKey(key).catch((error: unknown) => {
       this.logger.error(
-        `Removing landmark model file ${path} failed`,
-        error instanceof Error ? error.stack : String(error),
+        `Removing landmark model file ${key} failed`,
+        error instanceof Error ? error.stack : JSON.stringify(error),
       );
     });
   }

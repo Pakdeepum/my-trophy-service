@@ -8,12 +8,21 @@ import {
   type ModelFileRole,
   type PlateFileName,
 } from '@app/contracts';
-import { storageAreas } from './storage.service.js';
+
+const uuidSource =
+  '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+// Folder of the files of a project in R2 (`MODEL_CURRENT`, docs/database-spec.md 3.2)
+const currentModelFolder = 'Model/Current/';
 
 /**
- * Stored route file path: `routes/<gpxFileId>.json`.
+ * R2 key of a project's route file: `Model/Current/<projectId>/route.json`
+ * (the `ROUTE_JSON` folder and sub path). The key itself comes from
+ * file-service (`file.resolveKey`); readers check it with this pattern.
  */
-export const routeFilePathPattern = /^routes\/[0-9a-f-]{36}\.json$/;
+export const routeFilePathPattern = new RegExp(
+  `^Model/Current/${uuidSource}/route\\.json$`,
+);
 
 /**
  * Model file name in a download URL: `<role>.<format>`.
@@ -21,21 +30,102 @@ export const routeFilePathPattern = /^routes\/[0-9a-f-]{36}\.json$/;
 const modelFileNamePattern = /^([a-z]+)\.([a-z0-9]+)$/;
 
 /**
- * Storage path of the route file of a GPX upload.
+ * True for the R2 key of a GPX upload of this project:
+ * `Model/Current/<projectId>/<uuid>.gpx` (the `GPX` folder and sub path).
  */
-export function RouteFilePath(gpxFileId: string): string {
-  return `${storageAreas.routes}/${gpxFileId}.json`;
+export function IsProjectGpxKey(key: unknown, projectId: string): boolean {
+  return (
+    typeof key === 'string' &&
+    new RegExp(`^${currentModelFolder}${uuidSource}/${uuidSource}\\.gpx$`).test(
+      key,
+    ) &&
+    key.startsWith(`${currentModelFolder}${projectId.toLowerCase()}/`)
+  );
 }
 
 /**
- * Storage path of a generated model file: `models/<modelId>/<role>.<format>`.
+ * True for the R2 key of a nameplate file of this project:
+ * `Model/Current/<projectId>/plate/<variant key>-<file>` (the `PLATE_3MF`
+ * and `PLATE_STL` folder and sub path).
  */
-export function ModelFilePath(
+export function IsProjectPlateKey(key: unknown, projectId: string): boolean {
+  const prefix = `${currentModelFolder}${projectId.toLowerCase()}/plate/`;
+
+  if (typeof key !== 'string' || !key.startsWith(prefix)) {
+    return false;
+  }
+
+  const match = /^[0-9a-f]{16}-(.+)$/.exec(key.slice(prefix.length));
+  const names: readonly string[] = plateFileNames;
+
+  return match !== null && names.includes(match[1]);
+}
+
+/**
+ * True for the R2 key of a file of this model, in `Current` or `History`:
+ * `Model/(Current|History)/<projectId>/<modelId>/<name>` with a plain file
+ * name (the stored files, and the files built at download).
+ */
+export function IsModelFileKey(
+  key: unknown,
+  projectId: string,
   modelId: string,
+): boolean {
+  if (typeof key !== 'string') {
+    return false;
+  }
+
+  const match = /^Model\/(Current|History)\/(.+)$/.exec(key);
+  const prefix = `${projectId.toLowerCase()}/${modelId.toLowerCase()}/`;
+
+  return (
+    match !== null &&
+    match[2].startsWith(prefix) &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(match[2].slice(prefix.length))
+  );
+}
+
+/**
+ * The folder (key prefix ending with `/`) that holds every file of a model,
+ * or null when the keys are not all in one folder.
+ */
+export function ModelFolderOf(keys: readonly string[]): string | null {
+  const folders = new Set(
+    keys.map((key) => key.slice(0, key.lastIndexOf('/') + 1)),
+  );
+
+  return folders.size === 1 ? [...folders][0] : null;
+}
+
+/**
+ * The `docs_type` of a stored model file (`docs/database-spec.md` 3.1).
+ * Throws for a pair without one.
+ */
+export function ModelFileDocsType(
   role: ModelFileRole,
   format: ModelFileFormat,
 ): string {
-  return `${storageAreas.models}/${modelId}/${role}.${format}`;
+  const partRoles: readonly string[] = modelPartRoles;
+
+  if (format === 'stl' && partRoles.includes(role)) {
+    return 'MODEL_PART_STL';
+  }
+
+  const codes: Readonly<Record<string, string>> = {
+    'base.stl': 'MODEL_BASE_STL',
+    'base.3mf': 'MODEL_BASE_3MF',
+    'model.3mf': 'MODEL_3MF',
+    'piece.stl': 'MODEL_PIECE_STL',
+    'parts.zip': 'MODEL_PARTS_ZIP',
+    'scene.glb': 'MODEL_SCENE_GLB',
+  };
+  const code: string | undefined = codes[`${role}.${format}`];
+
+  if (!code) {
+    throw new Error(`No docs type for ${role}.${format}`);
+  }
+
+  return code;
 }
 
 /**

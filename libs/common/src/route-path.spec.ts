@@ -1,4 +1,3 @@
-import type { StorageService } from './storage.service.js';
 import type { LonLat, ProjectArea } from '@app/contracts';
 import { PathLengthMm, ProjectRouteMm, ReadStoredRoute } from './route-path.js';
 
@@ -8,15 +7,21 @@ const area: ProjectArea = {
   sizeMeters: 1000,
   paddingPct: 10,
 };
-const routePath = 'routes/0b6e3b4a-1111-4222-8333-944455556666.json';
+const routePath =
+  'Model/Current/0b6e3b4a-1111-4222-8333-944455556666/route.json';
 
 /**
- * Storage stub that returns fixed file content.
+ * R2 stub that returns fixed content (null: no object; an Error: R2 fails).
  */
-function StorageWith(content: string): StorageService {
+function StorageWith(content: string | null | Error): {
+  GetObjectOrNull: () => Promise<Buffer | null>;
+} {
   return {
-    ReadFile: () => Promise.resolve(Buffer.from(content)),
-  } as unknown as StorageService;
+    GetObjectOrNull: () =>
+      content instanceof Error
+        ? Promise.reject(content)
+        : Promise.resolve(content === null ? null : Buffer.from(content)),
+  };
 }
 
 describe('ProjectRouteMm', () => {
@@ -89,8 +94,20 @@ describe('ReadStoredRoute', () => {
     ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
   });
 
-  it('rejects a bad file with MODEL_FAILED', async () => {
+  it('maps an R2 failure to STORAGE_UNAVAILABLE', async () => {
+    await expect(
+      ReadStoredRoute(StorageWith(new Error('timeout')), {
+        path: routePath,
+        pointCount: 2,
+      }),
+    ).rejects.toMatchObject({
+      error: { code: 'STORAGE_UNAVAILABLE', details: { reason: 'timeout' } },
+    });
+  });
+
+  it('rejects a missing or bad file with MODEL_FAILED', async () => {
     const badFiles = [
+      null,
       'not json',
       valid.replace('"pointCount":2', '"pointCount":3'),
       JSON.stringify({

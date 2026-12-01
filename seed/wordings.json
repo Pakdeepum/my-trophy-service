@@ -210,6 +210,10 @@
     "th": "การตั้งค่าเปลี่ยนหลังจากสร้างโมเดลนี้ กดสร้างใหม่เพื่ออัปเดต",
     "en": "Settings changed after this model was generated. Generate again to update."
   },
+  "generate.expired": {
+    "th": "ไฟล์ของโมเดลนี้หมดอายุและถูกลบแล้ว กดสร้างใหม่เพื่อดูตัวอย่างและดาวน์โหลด",
+    "en": "The files of this model expired and were removed. Generate again to preview and download."
+  },
   "generate.shape": { "th": "รูปทรง", "en": "Shape" },
   "editor.section.generate": {
     "th": "สร้างโมเดลและดาวน์โหลด",
@@ -517,6 +521,10 @@
   "error.modelFailed": {
     "th": "สร้างโมเดลไม่สำเร็จ",
     "en": "Could not build the model"
+  },
+  "error.modelExpired": {
+    "th": "ไฟล์ของโมเดลนี้หมดอายุแล้ว กดสร้างใหม่",
+    "en": "The files of this model expired. Generate again."
   },
   "error.tooManyTriangles": {
     "th": "โมเดลมีสามเหลี่ยมเกิน 2,000,000 จึงสร้างไฟล์ไม่ได้ ลองลดขนาดพื้นที่ ปิดถนน ใช้โหมดแลนด์มาร์ก หรือลด exaggeration",

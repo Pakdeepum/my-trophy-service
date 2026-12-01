@@ -1,63 +1,84 @@
+import type { FileClientService } from '@app/common';
 import type {
+  ModelFile,
+  ModelFileFormat,
+  ModelFileRole,
   ModelRecord,
-  ProjectRecord,
+  MoveModelToHistoryPayload,
   SaveModelPayload,
 } from '@app/contracts';
-import type { Repository } from '../persistence/repository.js';
+import type { ModelRepository } from '../persistence/model-repository.js';
+import type { ProjectRepository } from '../persistence/project-repository.js';
 import { ModelsService } from './models.service.js';
 
 const projectId = '0b6e3b4a-1111-4222-8333-944455556666';
 const modelId = '5c1a7f20-2222-4333-8444-a55566667777';
+const olderModelId = '6d2b8f31-3333-4444-8555-b66677778888';
 
 /**
- * Minimal in-memory repository.
+ * A stored file of a model in `Model/Current/`, registered.
  */
-class MemoryRepository<T extends { id: string }> implements Repository<T> {
-  rows: T[] = [];
+function File(
+  role: ModelFileRole,
+  format: ModelFileFormat,
+  id: string = modelId,
+): ModelFile {
+  return {
+    role,
+    format,
+    path: `Model/Current/${projectId}/${id}/${role}.${format}`,
+    fileId: '7e3c9a42-4444-4555-8666-c77788889999',
+    bytes: 10,
+  };
+}
+
+/**
+ * In-memory model repository.
+ */
+class MemoryModelRepository implements ModelRepository {
+  rows: ModelRecord[] = [];
 
   /**
-   * Find one row by id.
+   * The models of a project, newest first.
    */
-  FindById(id: string): Promise<T | null> {
-    return Promise.resolve(this.rows.find((row) => row.id === id) ?? null);
-  }
-
-  /**
-   * Rows matching a shallow filter.
-   */
-  FindAll(filter?: Partial<T>): Promise<T[]> {
-    const entries = Object.entries(filter ?? {});
-
+  FindByProject(id: string): Promise<ModelRecord[]> {
     return Promise.resolve(
-      this.rows.filter((row) =>
-        entries.every(
-          ([key, value]) => (row as Record<string, unknown>)[key] === value,
-        ),
-      ),
+      this.rows
+        .filter((row) => row.projectId === id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     );
   }
 
   /**
-   * Add a row.
+   * One model, or null.
    */
-  Create(entity: T): Promise<T> {
-    this.rows.push(entity);
-
-    return Promise.resolve(entity);
+  FindById(id: string): Promise<ModelRecord | null> {
+    return Promise.resolve(this.rows.find((row) => row.id === id) ?? null);
   }
 
   /**
-   * Not used.
+   * Add a model.
    */
-  Update(): Promise<T | null> {
-    return Promise.resolve(null);
+  Create(record: ModelRecord): Promise<void> {
+    this.rows.push(record);
+
+    return Promise.resolve();
   }
 
   /**
-   * Not used.
+   * Other models with a file still in `Model/Current/`.
    */
-  Delete(): Promise<boolean> {
-    return Promise.resolve(false);
+  FindIdsInCurrent(id: string, exceptModelId: string): Promise<string[]> {
+    return Promise.resolve(
+      this.rows
+        .filter(
+          (row) =>
+            row.projectId === id &&
+            row.id !== exceptModelId &&
+            row.files.some((file) => file.path.startsWith('Model/Current/')),
+        )
+        .map((row) => row.id),
+    );
   }
 }
 
@@ -72,30 +93,10 @@ function SavePayload(
     projectId,
     configHash: 'abc',
     files: [
-      {
-        role: 'body',
-        format: 'stl',
-        path: `models/${modelId}/body.stl`,
-        bytes: 10,
-      },
-      {
-        role: 'route',
-        format: 'stl',
-        path: `models/${modelId}/route.stl`,
-        bytes: 10,
-      },
-      {
-        role: 'model',
-        format: '3mf',
-        path: `models/${modelId}/model.3mf`,
-        bytes: 10,
-      },
-      {
-        role: 'parts',
-        format: 'zip',
-        path: `models/${modelId}/parts.zip`,
-        bytes: 10,
-      },
+      File('body', 'stl'),
+      File('route', 'stl'),
+      File('model', '3mf'),
+      File('parts', 'zip'),
     ],
     parts: [
       { role: 'body', color: '#c9b38f', triangleCount: 90, volumeMm3: 1000 },
@@ -120,15 +121,45 @@ function SavePayload(
 }
 
 describe('ModelsService', () => {
-  let models: MemoryRepository<ModelRecord>;
+  let models: MemoryModelRepository;
+  let moves: MoveModelToHistoryPayload[];
+  let failMoves: boolean;
   let service: ModelsService;
 
   beforeEach(() => {
-    const projects = new MemoryRepository<ProjectRecord>();
+    // Only the existence check is used
+    const projects = {
+      Exists: (id: string) => Promise.resolve(id === projectId),
+    } as unknown as ProjectRepository;
 
-    projects.rows.push({ id: projectId } as ProjectRecord);
-    models = new MemoryRepository<ModelRecord>();
-    service = new ModelsService(models, projects);
+    // The move swaps the keys of the moved model to History, like file-service
+    const fileClientService = {
+      MoveModelToHistory: (payload: MoveModelToHistoryPayload) => {
+        if (failMoves) {
+          return Promise.reject(new Error('R2 down'));
+        }
+
+        moves.push(payload);
+
+        const moved = models.rows.find((row) => row.id === payload.modelId);
+
+        for (const file of moved?.files ?? []) {
+          file.path = file.path.replace('Model/Current/', 'Model/History/');
+        }
+
+        return Promise.resolve({
+          fromPrefix: '',
+          toPrefix: '',
+          objectCount: moved?.files.length ?? 0,
+          fileCount: moved?.files.length ?? 0,
+        });
+      },
+    } as unknown as FileClientService;
+
+    models = new MemoryModelRepository();
+    moves = [];
+    failMoves = false;
+    service = new ModelsService(models, projects, fileClientService);
   });
 
   it('saves a ready model and lists it', async () => {
@@ -143,22 +174,52 @@ describe('ModelsService', () => {
     });
   });
 
+  it('moves the older models to history after a save, and again after a failed move', async () => {
+    models.rows.push({
+      ...SavePayload({
+        id: olderModelId,
+        files: [File('body', 'stl', olderModelId)],
+      }),
+      status: 'ready',
+      createdAt: '2026-11-30T00:00:00.000Z',
+    });
+    failMoves = true;
+    await service.Save(SavePayload());
+
+    // Let the background move of the save run (it fails)
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // The failed move left the files in Current
+    expect(moves).toEqual([]);
+    expect(models.rows[0].files[0].path).toMatch(/^Model\/Current\//);
+
+    failMoves = false;
+    await service.MoveOlderToHistory(projectId, modelId);
+
+    expect(moves).toEqual([{ projectId, modelId: olderModelId }]);
+    expect(models.rows[0].files[0].path).toBe(
+      `Model/History/${projectId}/${olderModelId}/body.stl`,
+    );
+    expect(models.rows[1].files[0].path).toMatch(/^Model\/Current\//);
+
+    // Nothing left to move
+    await service.MoveOlderToHistory(projectId, modelId);
+    expect(moves).toHaveLength(1);
+  });
+
   it('saves a buildings part with its STL and count', async () => {
     const base = SavePayload();
     const saved = await service.Save(
       SavePayload({
-        files: [
-          ...base.files,
-          {
-            role: 'buildings',
-            format: 'stl',
-            path: `models/${modelId}/buildings.stl`,
-            bytes: 10,
-          },
-        ],
+        files: [...base.files, File('buildings', 'stl')],
         parts: [
           ...base.parts,
-          { role: 'buildings', color: '#e0e0e0', triangleCount: 40, volumeMm3: 50 },
+          {
+            role: 'buildings',
+            color: '#e0e0e0',
+            triangleCount: 40,
+            volumeMm3: 50,
+          },
         ],
         stats: { ...base.stats, buildingCount: 3 },
       }),
@@ -186,17 +247,9 @@ describe('ModelsService', () => {
   it('saves the part names and the nameplate-era files (N5)', async () => {
     const valid = SavePayload();
     const name = 'Terrain + Route - Bambu Lab PLA Basic Beige (10201)';
-    const extraFiles = [
-      { role: 'piece' as const, format: 'stl' as const },
-      { role: 'base' as const, format: '3mf' as const },
-    ].map((file) => ({
-      ...file,
-      path: `models/${modelId}/${file.role}.${file.format}`,
-      bytes: 10,
-    }));
     const saved = await service.Save(
       SavePayload({
-        files: [...valid.files, ...extraFiles],
+        files: [...valid.files, File('piece', 'stl'), File('base', '3mf')],
         parts: [{ ...valid.parts[0], name }],
       }),
     );
@@ -219,12 +272,7 @@ describe('ModelsService', () => {
 
   it('saves the base with its STL (P6) and rejects a half-sent base', async () => {
     const valid = SavePayload();
-    const baseFile = {
-      role: 'base' as const,
-      format: 'stl' as const,
-      path: `models/${modelId}/base.stl`,
-      bytes: 10,
-    };
+    const baseFile = File('base', 'stl');
     const base = {
       widthMm: 112.6,
       depthMm: 112.6,
@@ -258,32 +306,27 @@ describe('ModelsService', () => {
     }
   });
 
-  it('rejects a file path outside the model folder', async () => {
-    await expect(
-      service.Save(
-        SavePayload({
-          files: [
-            { role: 'body', format: 'stl', path: '../etc/body.stl', bytes: 1 },
-          ],
-        }),
-      ),
-    ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+  it('rejects a key outside the model folder or without a file id', async () => {
+    const body = File('body', 'stl');
+
+    for (const file of [
+      { ...body, path: '../etc/body.stl' },
+      { ...body, path: `models/${modelId}/body.stl` },
+      { ...body, path: `Model/History/${projectId}/${modelId}/body.stl` },
+      { ...body, path: `Model/Current/${projectId}/${olderModelId}/body.stl` },
+      { ...body, path: `Model/Current/${projectId}/${modelId}/route.stl` },
+      { ...body, fileId: 'x' },
+    ]) {
+      await expect(
+        service.Save(SavePayload({ files: [file] })),
+      ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+    }
   });
 
   it('rejects bad role/format pairs, duplicates and bad parts', async () => {
     const valid = SavePayload();
     const invalid: Array<Partial<SaveModelPayload>> = [
-      {
-        files: [
-          ...valid.files,
-          {
-            role: 'route',
-            format: '3mf',
-            path: `models/${modelId}/route.3mf`,
-            bytes: 1,
-          },
-        ],
-      },
+      { files: [...valid.files, File('route', '3mf')] },
       { files: [...valid.files, valid.files[0]] },
       { parts: [] },
       { parts: [valid.parts[0], valid.parts[0]] },
@@ -292,9 +335,7 @@ describe('ModelsService', () => {
       { parts: [{ ...valid.parts[0], members: ['route', 'body'] }] },
       { parts: [{ ...valid.parts[0], members: ['body', 'body'] }] },
       {
-        parts: [
-          { ...valid.parts[0], members: ['body', 'lake' as 'water'] },
-        ],
+        parts: [{ ...valid.parts[0], members: ['body', 'lake' as 'water'] }],
       },
     ];
 
@@ -310,9 +351,14 @@ describe('ModelsService', () => {
       service.Save(
         SavePayload({ projectId: '9b6e3b4a-1111-4222-8333-944455556666' }),
       ),
-    ).rejects.toMatchObject({ error: { code: 'NOT_FOUND' } });
+    ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
     await expect(service.FindById({ id: 'missing' })).rejects.toMatchObject({
       error: { code: 'NOT_FOUND' },
     });
+    await expect(
+      service.FindByProject({
+        projectId: '9b6e3b4a-1111-4222-8333-944455556666',
+      }),
+    ).rejects.toMatchObject({ error: { code: 'NOT_FOUND' } });
   });
 });

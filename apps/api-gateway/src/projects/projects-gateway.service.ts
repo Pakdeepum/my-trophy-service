@@ -1,12 +1,6 @@
-import {
-  HttpException,
-  HttpStatus,
-  Inject,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
-import { StorageService } from '@app/common';
 import {
   projectPatterns,
   serviceClients,
@@ -16,11 +10,19 @@ import {
   type RouteFeature,
   type UpdateProjectPayload,
 } from '@app/contracts';
+import {
+  GatewayFilesService,
+  IsTimeout,
+} from '../files/gateway-files.service.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 import type { CreateProjectDto } from './dto/create-project.dto.js';
 import type { UpdateProjectDto } from './dto/update-project.dto.js';
 
 const maxOriginalNameLength = 255;
+
+// docs_type of an uploaded GPX file (docs/database-spec.md 3.1)
+const gpxDocsType = 'GPX';
+const gpxContentType = 'application/gpx+xml';
 
 /**
  * Client file name without any folder part, cut to a safe length.
@@ -32,33 +34,39 @@ function SafeOriginalName(originalName: string): string {
 }
 
 /**
- * Gateway side of the project flows. Saves uploads to storage and forwards
- * only paths and ids to project-service.
+ * Gateway side of the project flows. Uploads GPX files to R2 (registered
+ * through file-service) and forwards only ids to project-service.
  */
 @Injectable()
 export class ProjectsGatewayService {
-  private readonly logger = new Logger(ProjectsGatewayService.name);
-
   constructor(
     @Inject(serviceClients.project) private readonly projectClient: ClientProxy,
-    private readonly storageService: StorageService,
+    private readonly filesService: GatewayFilesService,
   ) {}
 
   /**
-   * Save the GPX file, then ask project-service to create the project.
-   * Removes the saved file when creation fails (except on timeout, because
-   * project-service may still finish and reference the file).
+   * Pick the new project's id, upload the GPX file under it
+   * (`Model/Current/<projectId>/<uuid>.gpx`), then ask project-service to
+   * create the project. Deletes the upload when creation fails (except on
+   * timeout, because project-service may still finish and reference it).
    */
   async CreateProject(
     file: Express.Multer.File,
     dto: CreateProjectDto,
   ): Promise<ProjectView> {
-    const saved = await this.storageService.SaveGpx(file.buffer);
-    const payload: CreateProjectPayload = {
-      name: dto.name || undefined,
+    const projectId = randomUUID();
+    const registered = await this.filesService.Upload({
+      docsTypeCode: gpxDocsType,
+      vars: { projectId },
+      fileName: `${randomUUID()}.gpx`,
+      contentType: gpxContentType,
+      body: file.buffer,
       originalName: SafeOriginalName(file.originalname),
-      storedPath: saved.relativePath,
-      bytes: saved.bytes,
+    });
+    const payload: CreateProjectPayload = {
+      projectId,
+      fileId: registered.id,
+      name: dto.name || undefined,
     };
 
     try {
@@ -69,19 +77,8 @@ export class ProjectsGatewayService {
         rpcTimeouts.upload,
       );
     } catch (error) {
-      const timedOut =
-        error instanceof HttpException &&
-        error.getStatus() === HttpStatus.GATEWAY_TIMEOUT;
-
-      if (!timedOut) {
-        await this.storageService
-          .Remove(saved.relativePath)
-          .catch((removeError) => {
-            this.logger.error(
-              `Could not remove ${saved.relativePath}`,
-              removeError,
-            );
-          });
+      if (!IsTimeout(error)) {
+        await this.filesService.Remove({ fileId: registered.id });
       }
 
       throw error;

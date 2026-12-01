@@ -6,6 +6,7 @@ import {
   LocalMetersToLonLat,
   ManifoldService,
   StorageService,
+  type ObjectStorageService,
 } from '@app/common';
 import type {
   BuildWaterwaysPayload,
@@ -134,6 +135,12 @@ describe('WaterwaysService', () => {
       client,
       new WikidataClientService(storageService, configService),
       manifoldService,
+
+      // R2 stand-in: objects are files under the temp storage root
+      {
+        GetObjectOrNull: (key: string) =>
+          storageService.ReadFile(key).catch(() => null),
+      } as unknown as ObjectStorageService,
     );
     roads = new RoadsService(storageService, client);
     waterways = new WaterwaysService(storageService, client);
@@ -147,7 +154,7 @@ describe('WaterwaysService', () => {
   it('shares one request with the buildings and the roads', async () => {
     // City blocks avoid the route, so its file must exist
     await storageService.WriteFile(
-      'routes/00000000-0000-4000-8000-000000000001.json',
+      'Model/Current/00000000-0000-4000-8000-000000000001/route.json',
       JSON.stringify({
         version: 1,
         gpxFileId: '00000000-0000-4000-8000-000000000001',
@@ -171,7 +178,7 @@ describe('WaterwaysService', () => {
         withRoads: true,
         landmarkModels: [],
         route: {
-          path: 'routes/00000000-0000-4000-8000-000000000001.json',
+          path: 'Model/Current/00000000-0000-4000-8000-000000000001/route.json',
           pointCount: 2,
         },
         routeWidthMm: 1.2,

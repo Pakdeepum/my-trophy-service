@@ -1,6 +1,19 @@
 # project-service
 
-TCP microservice (port 4001). The only service that reads and writes `db/`. Read `../../CLAUDE.md` and the root `CLAUDE.md` first.
+TCP microservice (port 4001). The owner of the `mst_*`, `trn_*` and `form_*` tables in Neon (`../../docs/database-spec.md`). Read `../../CLAUDE.md` and the root `CLAUDE.md` first.
+
+**Neon since step 5a:** filaments (`TypeOrmFilamentRepository`: `mst_filament` with brand and type, in `sort_order`; the seed merge writes only changed rows and sets `sort_order` to the seed position), wordings (`TypeOrmWordingRepository`: `form_wording`, seed merge `on conflict do nothing`) and landmark models (`TypeOrmLandmarkModelRepository`: `mst_landmark_model` + its `docs_file` row, found by key; deletes are soft). A replaced or deleted landmark STL is deleted through file-service (`FileClientService.DeleteByKey`, `libs/common`).
+
+**Neon and R2 since step 5b:** projects and GPX uploads (`TypeOrmProjectRepository`, the `ProjectRepository` interface, token `repositoryTokens.project`):
+- Reads join `trn_project`, its type, its 12 `trn_project_filament` rows (filament codes in the API), `trn_gpx_file` and its `docs_file` row in one query. `route_path` is read only by `FindGpxFile` (route and export).
+- `Create` writes the project, its slots and its GPX row in one transaction.
+- `UpdateLocked` locks the project row (`FOR UPDATE OF p`) in a transaction, runs the change, writes every project column (the trigger sets `update_date`, returned with `RETURNING`) and upserts the slots that changed. It replaces `RunSerialized` for projects, so it holds on every instance.
+- Filament and material ids are cached in the repository and reloaded when a code is missing.
+- `ProjectsService` reads the GPX file from R2 (`ObjectStorageService`) and writes the route file to R2; `FileClientService.ResolveKey` gives the keys.
+
+**Neon and R2 since step 5c:** models (`TypeOrmModelRepository`, the `ModelRepository` interface, token `repositoryTokens.model`): `trn_model` with its `trn_model_part` rows (in `sort_order`) and `trn_model_file` rows (each with its `docs_file` row, so `path` is the current R2 key, also after a move to history) in one read; `Create` writes all three in one transaction. The `db/` files were deleted in step 7 (2026-12-01; a copy is in the backup zip named in `../../CLAUDE.md`).
+
+The `projects.json`, `gpx-files.json`, `models.json`, `filaments.json`, `wordings.json` and `landmark-models.json` notes below describe the old files; the fields and defaults still apply to the records.
 
 ## Responsibilities
 
@@ -16,6 +29,7 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
 
 - `project.create`, `project.findAll`, `project.findById`, `project.update`, `project.getRoute`
 - Every project view includes `frameOutline` (a GeoJSON Polygon built with `BuildFrameOutlineFeature`), `palette` (the catalog filament of every color slot), `configHash` (the hash a model of these settings gets), `landmarkModels` (the landmark model refs whose point lies in the outline's bbox, oldest first; the hash counts them while buildings are on), `plateLimits` (`PlateLineLimits` of the shape and size: one entry per nameplate line) and `plateFits` (false when the stored text no longer fits them).
+- `project.create { projectId, fileId, name? }`: the gateway picked `projectId`, uploaded the GPX to R2 (`Model/Current/<projectId>/<uuid>.gpx`) and registered it. The `docs_file` row must be of type `GPX` with a key of that project (`IsProjectGpxKey`), else `INVALID_PAYLOAD`; a missing object is `INVALID_PAYLOAD`, an R2 failure `STORAGE_UNAVAILABLE`. The original name and size come from `docs_file`.
 - `project.update { id, changes }`:
   - `changes` may hold `frame.shape`, `frame.sizeMm`, `area.paddingPct`, `terrain.exaggerationMode`, `terrain.exaggeration`, `route.widthMm` (0.4–2.0 mm on a 0.1 mm step, stored rounded to 0.1), `buildings.enabled`, `buildings.mode` (`landmarks` or `cityBlocks`), `roads.enabled` (booleans; never refit the area), `print.nozzleMm` (0.4 or 0.2; never refits the area), `colors` (`material`, `filaments.<slot>`, `maxColors`) and `plate.lines` (at most 2 strings of at most 200 characters; never refits the area).
   - New projects start with `route.widthMm` 0.8, buildings off in `landmarks` mode, roads off, the 0.4 mm nozzle, PLA, color limit 4, the default filaments (`project-defaults.ts`; the nameplate black with white letters) and no nameplate text.
@@ -26,12 +40,14 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
     - A sent slot must name an available catalog filament of the resulting material, or keep the slot's current filament. Otherwise `INVALID_PAYLOAD` with the slot and the id.
   - `WorsensColorLimit`: a change that puts the project further over its color limit throws `TOO_MANY_COLORS`. A project already over its limit can still save other settings or reduce its colors.
   - The area is fitted again from the GPX bbox (`FitFrameArea`) when the shape or padding changes.
-  - Updates to one project run one at a time (`RunSerialized`).
-- `project.exportRoute { id }` returns `{ path, pointCount }`:
-  - Writes `routes/<gpxFileId>.json` (`{ version: 1, gpxFileId, pointCount, coordinates }`, a copy of `routePath`) if it is missing.
-  - A GPX upload never changes, so the file is reused. Writes for one upload run one at a time.
+  - Updates to one project run one at a time (the row lock of `UpdateLocked`).
+- `project.exportRoute { id }` returns `{ path, pointCount }` (`path` is the R2 key):
+  - Writes `Model/Current/<projectId>/route.json` (`ROUTE_JSON`, key from `file.resolveKey`; `{ version: 1, gpxFileId, pointCount, coordinates }`, a copy of `routePath`) to R2 if it is missing (`HeadObject`).
+  - A GPX upload never changes, so the file is reused, and a project exported once is answered from memory.
 - `model.save`, `model.findByProject`, `model.findById`
-  - `model.save` checks that every file is an allowed role/format pair stored at `models/<id>/<role>.<format>`, with no pair listed twice.
+  - `model.save` checks that every file is an allowed role/format pair whose key is `Model/Current/<projectId>/<id>/<role>.<format>` with a `fileId` (registered by model-service; before 5c `models/<id>/<role>.<format>`), with no pair listed twice.
+  - After the save, `MoveOlderToHistory` runs in the background: every other model of the project with a file still in `Model/Current/` (`FindIdsInCurrent`) goes to `Model/History/` through `file.moveModelToHistory`, one after another. A failure is logged; the next save of the project tries again. Those models stay `ready` (downloadable) until the cleanup job (scaling-plan 4.8, not built yet) removes their files and marks them `expired`.
+  - `status` is `ready` or `expired` (`expired`: no files; the old models of the data move).
   - It also checks `parts`: unique part roles, a hex color, and a matching `<role>.stl` file. `members` is optional; when set it lists unique part roles and starts with the part's own role. `name` (from nameplate N5 on) is optional; when set it is a string of 1–300 characters.
   - `base` (from P6 on) and a `base.stl` file come together: with neither the record is valid (older flow); with a base, every number must be finite and positive. A `base.stl` without base facts is rejected, and `base` is never a part role.
 - `filament.findAll`: the whole catalog, including filaments that are no longer sold.
@@ -54,10 +70,10 @@ TCP microservice (port 4001). The only service that reads and writes `db/`. Read
   - On start, `FilamentsService` merges `seed/filaments.json` into it: new ids are added, and a seed entry replaces a stored entry with the same id (so a corrected hex or name reaches every machine), unless it changes the material, which is refused. Ids only in the db stay, because projects may still use them.
   - `available: false` hides a filament from the picker; projects that use it keep it.
   - Invalid entries are skipped and logged, so one bad entry never blocks the service.
-- **`gpx-files.json`**: `{ id, projectId, originalName, storedPath, bytes, source, segmentCount, pointCount, skippedPoints, distanceMeters, bbox, routePath, uploadedAt }`
+- **`gpx-files.json`**: `{ id, projectId, originalName, storedPath, bytes, source, segmentCount, pointCount, skippedPoints, distanceMeters, bbox, routePath, uploadedAt }`. Since 5b the record (`GpxFileRecord`) has `fileId` and `objectKey` (the R2 key) instead of `storedPath`; `GpxFileSummary` is the record without `routePath`.
   - `source` is `track` (trk/trkseg/trkpt) or `route` (rte/rtept fallback).
   - `bbox` is `[minLon, minLat, maxLon, maxLat]`. Coordinates are `[lon, lat]`.
-  - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in `storage/gpx`.
+  - `routePath` is simplified for display: Douglas–Peucker at 2 m, coarsened until it has at most 5000 points, with all segments joined. Distance and bbox use every valid point. The original GPX stays in R2 (`Model/Current/<projectId>/`).
 - **`models.json`**: `{ id, projectId, configHash, files[{ role, format, path, bytes }], parts?[{ role, members?, name?, color, triangleCount, volumeMm3 }], base?{ widthMm, depthMm, heightMm, pocketFloorMm, triangleCount, volumeMm3 }, triangleCount, stats, status, error?, createdAt }`
   - `stats`: `{ shape, sizeMm, widthMm, depthMm, cellMm, exaggeration, reliefMm, heightMm, minElevationM, maxElevationM, elapsedMs, routeLengthMm?, routePointCount?, buildingCount?, roadCount?, minorRoads? }`. `buildingCount` is set only when buildings were on, `roadCount` and `minorRoads` (`included`, `tooCoarse`, `tooDense`, from D2 on) only when roads were on (a road count of 0 means none printed).
   - File paths must be `models/<id>/<role>.<format>`.
@@ -77,15 +93,15 @@ Terrain grids are cache only (in `storage/grids`). They are not a collection.
 ## Code layout
 
 - `src/persistence/`:
-  - `Repository<T>`, `JsonFileRepository<T>`, `JsonWordingRepository`
-  - `repositoryTokens` and `PersistenceModule`, which binds the JSON implementations
+  - `Repository<T>` (landmark models)
+  - `FilamentRepository`, `WordingRepository`, `ProjectRepository` and `ModelRepository` (interfaces), `TypeOrmFilamentRepository`, `TypeOrmWordingRepository`, `TypeOrmLandmarkModelRepository`, `TypeOrmProjectRepository`, `TypeOrmModelRepository`
+  - `repositoryTokens` and `PersistenceModule`, which binds the implementations
 - `src/gpx/gpx-parser.ts`: pure `ParseGpx()`. It throws `GpxParseError` with reason `MALFORMED_XML`, `NOT_GPX` or `NO_POINTS`.
 - `src/projects/`: `ProjectsService`, `ProjectsController`, `project-defaults.ts` (`BuildDefaultProject()`, `WithProjectDefaults()`, default filaments per material) and `project-update.ts` (validation and merge of changes).
 - `src/filaments/`:
   - `filament-catalog.ts`: `ParseFilaments` (checks a catalog file) and `MergeFilaments` (seed into db).
   - `filament-match.ts`: `MatchFilament` for material changes.
   - `FilamentsService` (merge on start) and `FilamentsController`.
-- `src/persistence/filament-repository.ts`: the catalog repository (one JSON array file).
 - `src/wordings/`:
   - `WordingsService` merges seed keys on start.
   - `WordingsController`.

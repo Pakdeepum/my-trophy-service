@@ -21,6 +21,8 @@ const statusByCode: Partial<Record<ApiErrorCode, number>> = {
   [apiErrorCodes.invalidPlateText]: HttpStatus.BAD_REQUEST,
   [apiErrorCodes.tooManyTriangles]: HttpStatus.UNPROCESSABLE_ENTITY,
   [apiErrorCodes.modelFailed]: HttpStatus.INTERNAL_SERVER_ERROR,
+  [apiErrorCodes.storageUnavailable]: HttpStatus.SERVICE_UNAVAILABLE,
+  [apiErrorCodes.modelExpired]: HttpStatus.GONE,
 };
 
 /**

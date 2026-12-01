@@ -1,13 +1,18 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ClientsModule, Transport } from '@nestjs/microservices';
-import { GetTcpEndpoint, StorageService } from '@app/common';
+import {
+  GetTcpEndpoint,
+  ObjectStorageService,
+  StorageService,
+} from '@app/common';
 import { serviceClients } from '@app/contracts';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { BuildingsGatewayService } from './buildings/buildings-gateway.service.js';
 import { BuildingsController } from './buildings/buildings.controller.js';
 import { FilamentsController } from './filaments/filaments.controller.js';
+import { GatewayFilesService } from './files/gateway-files.service.js';
 import { LandmarkModelsGatewayService } from './landmark-models/landmark-models-gateway.service.js';
 import { LandmarkModelsController } from './landmark-models/landmark-models.controller.js';
 import { ModelsGatewayService } from './models/models-gateway.service.js';
@@ -45,6 +50,13 @@ import { WordingsController } from './wordings/wordings.controller.js';
           options: GetTcpEndpoint('MODEL'),
         }),
       },
+      {
+        name: serviceClients.file,
+        useFactory: () => ({
+          transport: Transport.TCP,
+          options: GetTcpEndpoint('FILE'),
+        }),
+      },
     ]),
   ],
   controllers: [
@@ -64,7 +76,9 @@ import { WordingsController } from './wordings/wordings.controller.js';
     BuildingsGatewayService,
     LandmarkModelsGatewayService,
     PlatesGatewayService,
+    GatewayFilesService,
     StorageService,
+    ObjectStorageService,
   ],
 })
 export class AppModule {}

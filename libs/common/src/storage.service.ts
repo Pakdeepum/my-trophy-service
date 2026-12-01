@@ -1,14 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { createReadStream, type ReadStream } from 'node:fs';
-import {
-  mkdir,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  unlink,
-  writeFile,
-} from 'node:fs/promises';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -53,40 +44,6 @@ export class StorageService {
     this.rootDir = ResolveFromCwd(
       configService.get<string>('STORAGE_DIR') ?? 'storage',
     );
-  }
-
-  /**
-   * Save an uploaded GPX file under a new random name.
-   * The client file name is never used on disk.
-   */
-  SaveGpx(buffer: Buffer): Promise<SavedFile> {
-    return this.SaveNew(`${storageAreas.gpx}/${randomUUID()}.gpx`, buffer);
-  }
-
-  /**
-   * Save an uploaded landmark model (STL) under a new random name.
-   * The client file name is never used on disk.
-   */
-  SaveLandmarkModel(buffer: Buffer): Promise<SavedFile> {
-    return this.SaveNew(
-      `${storageAreas.landmarkModels}/${randomUUID()}.stl`,
-      buffer,
-    );
-  }
-
-  /**
-   * Write a new file; fails when the path already exists.
-   */
-  private async SaveNew(
-    relativePath: string,
-    buffer: Buffer,
-  ): Promise<SavedFile> {
-    const absolutePath = this.ResolvePath(relativePath);
-
-    await mkdir(path.dirname(absolutePath), { recursive: true });
-    await writeFile(absolutePath, buffer, { flag: 'wx' });
-
-    return { relativePath, bytes: buffer.length };
   }
 
   /**
@@ -155,21 +112,6 @@ export class StorageService {
    */
   CreateReadStream(relativePath: string): ReadStream {
     return createReadStream(this.ResolvePath(relativePath));
-  }
-
-  /**
-   * Delete a folder directly under a storage area, e.g. `models/<id>`.
-   * Anything else is refused, so a bad path cannot wipe a whole area.
-   */
-  async RemoveDir(relativePath: string): Promise<void> {
-    const segments = relativePath.split('/');
-    const areas: readonly string[] = Object.values(storageAreas);
-
-    if (segments.length !== 2 || !areas.includes(segments[0])) {
-      throw new Error(`Refusing to remove storage folder: ${relativePath}`);
-    }
-
-    await rm(this.ResolvePath(relativePath), { recursive: true, force: true });
   }
 
   /**

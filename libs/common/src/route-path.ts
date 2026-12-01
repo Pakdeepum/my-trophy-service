@@ -1,8 +1,11 @@
 import type { PlanePoint } from './frame-outline.js';
 import { SimplifyDouglasPeucker, ToLocalMeters } from './geo.js';
 import { routeFilePathPattern } from './model-files.js';
+import {
+  CallObjectStorage,
+  type ObjectStorageService,
+} from './object-storage.service.js';
 import { CreateRpcError } from './rpc-error.js';
-import type { StorageService } from './storage.service.js';
 import {
   apiErrorCodes,
   routeGeometry,
@@ -44,11 +47,12 @@ export function IsRouteFileRef(ref: unknown): ref is RouteFileRef {
 }
 
 /**
- * Read the route file written by project-service. Checks the path, the
- * version, the point count and every point. Throws MODEL_FAILED for a bad file.
+ * Read the route file project-service wrote to R2. Checks the key, the
+ * version, the point count and every point. Throws MODEL_FAILED for a
+ * missing or bad file, STORAGE_UNAVAILABLE when R2 fails.
  */
 export async function ReadStoredRoute(
-  storageService: StorageService,
+  objectStorage: Pick<ObjectStorageService, 'GetObjectOrNull'>,
   ref: RouteFileRef,
 ): Promise<LonLat[]> {
   if (!IsRouteFileRef(ref)) {
@@ -58,12 +62,17 @@ export async function ReadStoredRoute(
     );
   }
 
+  const data = await CallObjectStorage(() =>
+    objectStorage.GetObjectOrNull(ref.path),
+  );
   let file: StoredRouteFile;
 
   try {
-    file = JSON.parse(
-      (await storageService.ReadFile(ref.path)).toString('utf8'),
-    ) as StoredRouteFile;
+    if (!data) {
+      throw new Error('missing');
+    }
+
+    file = JSON.parse(data.toString('utf8')) as StoredRouteFile;
   } catch {
     throw CreateRpcError(
       apiErrorCodes.modelFailed,

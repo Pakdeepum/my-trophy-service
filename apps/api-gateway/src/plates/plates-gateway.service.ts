@@ -10,10 +10,9 @@ import {
   AttachmentDisposition,
   DownloadStem,
   IdDownloadStem,
+  IsProjectPlateKey,
   ParsePlateFileName,
   PlateDownloadName,
-  StorageService,
-  storageAreas,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -26,6 +25,7 @@ import {
   type ProjectIdPayload,
   type ProjectView,
 } from '@app/contracts';
+import { GatewayFilesService } from '../files/gateway-files.service.js';
 import { CreateApiError } from '../rpc/rpc-error-mapper.js';
 import { rpcTimeouts, SendRpc } from '../rpc/send-rpc.js';
 import { PlateSpecOf } from './plate-spec.js';
@@ -38,15 +38,16 @@ export class PlatesGatewayService {
   constructor(
     @Inject(serviceClients.project) private readonly projectClient: ClientProxy,
     @Inject(serviceClients.model) private readonly modelClient: ClientProxy,
-    private readonly storageService: StorageService,
+    private readonly filesService: GatewayFilesService,
   ) {}
 
   /**
    * Open a nameplate file of a project's current text, shape, size and
    * colors (`plate.3mf`, `plate.stl`, `plate-board.stl`, `plate-text.stl`).
-   * model-service builds the files once per text and colors. The download
-   * is named `mytrophy-<project name>-<file>`. 404 for an unknown name, a
-   * project without text, or text that no longer fits.
+   * model-service builds the files in R2 once per text and colors; the
+   * gateway streams them from R2. The download is named
+   * `mytrophy-<project name>-<file>`. 404 for an unknown name, a project
+   * without text, or text that no longer fits.
    */
   async OpenFile(projectId: string, fileName: string): Promise<StreamableFile> {
     const name = ParsePlateFileName(fileName);
@@ -76,32 +77,22 @@ export class PlatesGatewayService {
       { projectId, plate },
       rpcTimeouts.bundle,
     );
-    const path = built.files[name];
+    const key = built.files[name];
 
-    if (
-      typeof path !== 'string' ||
-      !path.startsWith(`${storageAreas.plates}/${projectId}/`)
-    ) {
+    if (!IsProjectPlateKey(key, projectId)) {
       throw CreateApiError(
         HttpStatus.BAD_GATEWAY,
         apiErrorCodes.modelFailed,
-        'Unexpected plate file path',
+        'Unexpected plate file key',
       );
     }
 
-    const info = await this.storageService.Stat(path);
-
-    if (!info) {
-      throw this.NotFound(`Plate file ${fileName} not found`);
-    }
-
-    return new StreamableFile(this.storageService.CreateReadStream(path), {
+    return this.filesService.Stream(key, {
       type: modelFileContentTypes[name.endsWith('.3mf') ? '3mf' : 'stl'],
       disposition: AttachmentDisposition(
         PlateDownloadName(DownloadStem(project.name, projectId), name),
         PlateDownloadName(IdDownloadStem(projectId), name),
       ),
-      length: info.bytes,
     });
   }
 

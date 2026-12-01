@@ -5,4 +5,5 @@ export const serviceClients = {
   project: 'PROJECT_SERVICE_CLIENT',
   terrain: 'TERRAIN_SERVICE_CLIENT',
   model: 'MODEL_SERVICE_CLIENT',
+  file: 'FILE_SERVICE_CLIENT',
 } as const;

@@ -7,9 +7,10 @@ NestJS monorepo (Nest CLI monorepo mode, one `package.json`, npm) for MyTrophy. 
 | Path | Type | Role | Port |
 |---|---|---|---|
 | `apps/api-gateway` | HTTP | The only HTTP entry point. REST, upload, download, orchestrates generation. | 4000 |
-| `apps/project-service` | TCP | Projects, GPX parsing, filament catalog, wordings. The only owner of `db/`. | 4001 |
+| `apps/project-service` | TCP | Projects, GPX parsing, filament catalog, wordings. Owner of the `mst_*`, `trn_*` and `form_*` tables. | 4001 |
 | `apps/terrain-service` | TCP | Elevation tiles, land cover (ESA WorldCover), height and class grids, OSM building, road and waterway layers (Overpass). | 4002 |
 | `apps/model-service` | TCP | Mesh generation (body with magnet holes, color caps, roads, buildings, route, base tray), 3MF and STL export. | 4003 |
+| `apps/file-service` | TCP | Files in Cloudflare R2 and the `docs_*` tables: list, presigned URLs, register, delete, move to history, migration of local files (`docs/database-spec.md`). | 4004 |
 | `libs/contracts` | lib | Message-pattern constants, DTOs, enums (`FrameShape`, `TerrainType`, `ColorSlot`, `RoadClass`, `FrameSizeMm`). | — |
 | `libs/common` | lib | Local projection math, `StorageService` for paths under `storage/`, print color counting, config hash, manifold-3d helpers (`ManifoldService`, `WasmScope`, safe decompose), route and line footprints, route file reading, STL reading (`ParseStl`, `StlToManifold`). | — |
 
@@ -25,10 +26,11 @@ Ports and hosts are set in `.env`, loaded with `@nestjs/config`.
 ## Folders
 
 **Gitignored:**
-- `db/` (`DB_DIR`): JSON collections, one file per collection.
-- `storage/` (`STORAGE_DIR`): `bases`, `buildings`, `gpx`, `grids`, `landmark-models`, `models`, `plates`, `roads`, `routes`, `tile-cache`, `waterways`, `wikidata` for uploaded and generated files.
+- `db/` (`DB_DIR`): held the JSON collections before Neon. Emptied in step 7 (2026-12-01); only the `migrate:*` scripts read it.
+- `storage/` (`STORAGE_DIR`): local caches `buildings`, `grids`, `roads`, `tile-cache`, `waterways`, `wikidata`. Uploaded and generated files are in R2. `bases` and `plates` are written again only by the `build:bases`, `build:glyph-sheet` and `build:plate-samples` scripts.
 
 **Committed:**
+- `database/migrations/`: numbered SQL files of the Neon schema (`docs/database-spec.md`).
 - `seed/wordings.json` (`WORDINGS_SEED_PATH`): source of wording keys.
 - `seed/filaments.json` (`FILAMENTS_SEED_PATH`): source of the filament catalog.
 - `test/fixtures/`: sample GPX files for tests and manual checks.
@@ -55,28 +57,28 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 - `WIKIDATA_TIMEOUT_MS`: default 15000. One budget for all requests of one layer.
 
 **Storage layout:**
-- `gpx/<uuid>.gpx`: uploaded GPX files.
+- `gpx/<uuid>.gpx`: uploaded GPX files until step 5b. Since then they are in R2 (`Model/Current/<projectId>/<uuid>.gpx`, a `docs_file` row of type `GPX`); this folder is no longer read.
 - `tile-cache/terrarium/<z>/<x>/<y>.png`: downloaded elevation tiles.
 - `tile-cache/worldcover/v200/<tile>/<width>/<bx>_<by>.bin`: WorldCover blocks (1024 px, deflated) at one overview width. A tile that does not exist (open ocean, HTTP 404) gets a `<tile>.missing` marker and reads as no data.
 - `grids/<gridId>.json` + `grids/<gridId>.f32`: height grids. The id comes from the grid layout, so the same area reuses the grid.
 - `grids/<gridId>.lc1.u8`: land-cover class grid, one byte per height-grid node in the same layout: an index into `terrainTypes`, or 255 for no data. The `lc1` tag covers the WorldCover version, the class mapping and the resample method; change it when any of those change.
-- `routes/<gpxFileId>.json`: route points for model-service, written once by project-service (`project.exportRoute`) and reused.
+- `routes/<gpxFileId>.json`: route points for model-service until step 5b. Since then the route file is the R2 object `Model/Current/<projectId>/route.json`, written once by project-service (`project.exportRoute`) and read by terrain-service and model-service; this folder is no longer read.
 - `buildings/osm/<queryId>.json`: parsed OSM buildings, roads, waterways and water areas of one Overpass query (snapped bbox + perimeter filter + road classes + waterway classes + water area types; `StoredOsmData` version 5, with the fame places of the buildings query). Reused for `BUILDINGS_CACHE_DAYS`; a stale copy is used when a refetch fails.
 - `buildings/layers/<layerId>.geojson`: printable building layer for one area, shape, size, mode, nozzle, OSM fetch, route file and route width (`BuildingLayer` v5; in landmarks mode also the roads toggle and the Wikidata counts; the landmark models inside the outline). Immutable. The map and model-service read this same file.
 - `wikidata/sitelinks.json`: Wikidata id -> Wikipedia sitelink count and when it was fetched, shared by every building layer.
 - `buildings/nearby/<fileId>.geojson`: the OSM buildings near a point for the landmark model picker (`NearbyBuildings`: osmId, height, name, wikidata, and the name and wikidata of the place each stands in). The id hashes the nearby query and its fetch time. The query itself is cached in `buildings/osm` like the area queries.
-- `landmark-models/<uuid>.stl`: uploaded landmark models (`landmarkModelPathPattern`), checked by model-service before the record is saved. Never the client file name.
+- Landmark models are in R2 since step 5a: `Base/landmark-models/<uuid>.stl` (`landmarkModelPathPattern`). The gateway uploads them (`ObjectStorageService`), registers them (`file.register`) and has model-service check them before the record is saved; model-service and terrain-service read them from R2. Never the client file name. The old local `landmark-models/` folder is no longer read.
 - `roads/osm/<queryId>.json`: parsed OSM roads, waterways and water areas of one roads-only Overpass query (buildings off, or an area wider than 40 km). Same cache rules.
 - `roads/layers/<layerId>.geojson`: printable road layer (`RoadLayer` v3, LineString features with `osmId`, `roadClass` and `bridge`; the meta has `minorRoads` and `minorCoverage`). Immutable. Only model-service reads it.
 - `waterways/osm/<queryId>.json`: parsed OSM waterways and water areas of one water-only Overpass query (buildings and roads off). Same cache rules.
 - `waterways/layers/<layerId>.geojson`: printable waterway layer (`WaterwayLayer` v2: LineString features with `osmId` and `waterwayClass`, Polygon features with `osmId` and `waterType`). Immutable. Only model-service reads it.
-- `models/<modelId>/`: generated files. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), `base.stl` (from P6 on), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member.
+- `models/<modelId>/`: generated files until step 5c. One `<role>.stl` per part (for example `body.stl`, `water.stl`, `roads.stl`, `buildings.stl`, `route.stl`), `base.stl` (from P6 on), plus `model.3mf` and `parts.zip` (with `ATTRIBUTION.txt`). A merged part is stored under the role of its first member. Since 5c the same files are R2 objects `Model/Current/<projectId>/<modelId>/<role>.<format>` (each a `docs_file` row), moved to `Model/History/` when a newer model of the project is saved; the ZIP and GLB built at download sit next to them. This folder is no longer read.
   - From nameplate N5 on also `base.3mf` (the base alone) and `piece.stl` (every part STL in one file); `model.3mf` no longer holds the base.
   - Built at download and cached (only the latest of each kind is kept): `parts-<key>.zip` (the stored ZIP plus the nameplate STLs) and `scene-<key>.glb` (the assembled scene). Not in the model record.
 - `bases/mytrophy-base-<shape>-<size>mm.stl` + `bases/bases.json`: the 15 standalone base trays, written by `npm run build:bases`. Not committed; rebuild them after a base constant changes.
 - `plates/mytrophy-glyph-sheet.3mf` + `plates/mytrophy-glyph-sheet-plate.stl` / `-letters.stl`: the nameplate glyph test sheet (every plate character at real size, black plate and white letters), written by `npm run build:glyph-sheet`. Not committed.
 - `plates/samples/mytrophy-plate-<shape>-<size>mm.3mf` + `.stl`: one sample nameplate per shape and size with every line full, written by `npm run build:plate-samples`. Not committed.
-- `plates/<projectId>/<key>-<file>`: the nameplate files of a project's current text and colors (`plate.3mf`, `plate.stl`, `plate-board.stl`, `plate-text.stl`), built by model-service on the first download. Only the latest variant per project is kept.
+- `plates/<projectId>/<key>-<file>`: the nameplate files of a project's current text and colors (`plate.3mf`, `plate.stl`, `plate-board.stl`, `plate-text.stl`), built by model-service on the first download, until step 5b. Since then they are R2 objects `Model/Current/<projectId>/plate/<key>-<file>` (no `docs_file` rows); only the latest variant per project is kept. The glyph sheet and the samples above stay local.
 
 **Model files:** `libs/common/src/model-files.ts` holds the path, role/format and download-name rules. Part roles go with `stl`, `base` (`modelBaseRole`) with `stl` and `3mf`, `model` with `3mf`, `parts` with `zip`, `piece` with `stl` and `scene` with `glb` (`modelFileFormatsByRole`). The base is not a part role: it is not in the colored object and never counts as a color. Nameplate file names (`plateFileNames`) are checked by `ParsePlateFileName` and named for download by `PlateDownloadName`. Downloads are named `mytrophy-<project name>` (`DownloadStem`: spaces and characters a file name cannot hold removed, at most 150 UTF-8 bytes) plus a suffix; `AttachmentDisposition` sends it as `filename*` with the ASCII `mytrophy-<id8>` name as `filename`.
 
@@ -147,6 +149,7 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 | ROADS_UNAVAILABLE | 502 |
 | WATERWAYS_UNAVAILABLE | 502 |
 | MODEL_FAILED | 500 |
+| STORAGE_UNAVAILABLE | 503 |
 | timeout | 504 |
 | connection refused | 503 |
 | other upstream error | 502 |
@@ -156,9 +159,9 @@ Paths in env are resolved from the working directory (`MyTrophyService/`).
 
 ## Database
 
-- JSON files now, PostgreSQL later.
+- Moving from JSON files to Neon PostgreSQL (TypeORM entities in `libs/common/src/entities/`, `synchronize` off) and Cloudflare R2. Since step 5a, filaments, wordings and landmark models (STL in R2) are in Neon; since step 5b, projects and GPX uploads too (GPX, route file and nameplate files in R2); since step 5c, models too (model files in R2, older models moved to `Model/History/`, `expired` models answer 410 `MODEL_EXPIRED`). Steps 6–7 done 2026-12-01: data checked against Neon and R2, `db/` and the migrated `storage/` folders backed up in `D:\Pakdeepum\MyTrophy-backup\mytrophy-local-2026-12-01.zip` and deleted. The `migrate:*` scripts need those files back to run again. Specified in `docs/database-spec.md`: table prefixes (`mst_`, `trn_`, `order_`, `payment_`, `u_`, `form_`, `docs_`, `logs_`), base columns, soft delete, uuid ids, the R2 folders and keys, and the order of the data move. Read it before changing the schema, the migrations or file storage.
+- Schema changes are new numbered files in `database/migrations/`, applied by `npm run db:migrate`. Never edit a file that already ran.
 - Access data only through the `Repository<T>` interface: `FindById`, `FindAll(filter)`, `Create`, `Update`, `Delete`.
-- `JsonFileRepository<T>` writes atomically (temp file + rename) and serializes writes per collection.
 - Repositories bind to DI tokens (`projectRepository` and so on). The PostgreSQL move adds new repository classes and changes only the provider binding.
 
 ## Validation
@@ -189,11 +192,16 @@ Run from `MyTrophyService/`. Copy `.env.example` to `.env` first.
 | `npm run dev:project` | project-service in watch mode (TCP 4001) |
 | `npm run dev:terrain` | terrain-service in watch mode (TCP 4002) |
 | `npm run dev:model` | model-service in watch mode (TCP 4003) |
-| `npm run build` | Build all 4 apps |
+| `npm run dev:file` | file-service in watch mode (TCP 4004) |
+| `npm run build` | Build all 5 apps |
 | `npm run typecheck` | `tsc` over apps and libs, including specs |
 | `npm run lint` | oxlint (type-aware) |
 | `npm test` | Vitest unit tests |
 | `npm run format` | Prettier |
+| `npm run db:migrate` | Apply the SQL files in `database/migrations/` that have not run yet (`DATABASE_DIRECT_URL`, else `DATABASE_URL`) |
+| `npm run migrate:master` | Build project-service, then copy `db/filaments.json` and `db/wordings.json` into `mst_filament` and `form_wording` (rows already there are skipped). Stop `dev:project` first: the build clears its `dist` folder. |
+| `npm run migrate:master-files` | Build project-service, then upload the base and landmark STLs through file-service (must be running) and write `mst_base` and `mst_landmark_model`. Same rules as above. |
+| `npm run migrate:transactions` | Build project-service, then upload the GPX files and the newest model of each project through file-service (must be running) and write the `trn_*` tables; older models become `expired`. Same rules as above. |
 | `npm run check:stl -- <file.stl>` | Check an STL with manifold-3d (status, genus, size, triangles) |
 | `npm run check:3mf -- <file.3mf>` | Check a 3MF: entries, parent object, colors, each mesh object with manifold-3d, overlap between the parts of the parent, and the placement of separate objects (the base in model 3MFs from before nameplate N5). A file with no parent (`base.3mf`) has its objects checked alone. |
 | `npm run build:bases` | Build model-service, then write the 15 standalone base STLs to `storage/bases/`. Stop `dev:model` first: the build clears its `dist` folder. |

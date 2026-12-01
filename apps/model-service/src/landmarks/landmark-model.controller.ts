@@ -2,10 +2,9 @@ import { Controller } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   CreateRpcError,
-  IsErrnoCode,
   landmarkModelPathPattern,
   ManifoldService,
-  StorageService,
+  ObjectStorageService,
 } from '@app/common';
 import {
   apiErrorCodes,
@@ -21,13 +20,13 @@ import { InspectLandmarkModel } from './landmark-inspect.js';
 @Controller()
 export class LandmarkModelController {
   constructor(
-    private readonly storageService: StorageService,
+    private readonly objectStorage: ObjectStorageService,
     private readonly manifoldService: ManifoldService,
   ) {}
 
   /**
-   * Check a saved landmark model STL (see `InspectLandmarkModel`). The path
-   * must be a stored landmark model path.
+   * Check an uploaded landmark model STL in R2 (see `InspectLandmarkModel`).
+   * The path must be a landmark model key (`Base/landmark-models/<uuid>.stl`).
    */
   @MessagePattern(modelPatterns.inspectLandmark)
   async Inspect(
@@ -42,19 +41,13 @@ export class LandmarkModelController {
       );
     }
 
-    let bytes: Buffer;
+    const bytes = await this.objectStorage.GetObjectOrNull(path);
 
-    try {
-      bytes = await this.storageService.ReadFile(path);
-    } catch (error) {
-      if (IsErrnoCode(error, 'ENOENT')) {
-        throw CreateRpcError(
-          apiErrorCodes.notFound,
-          `Landmark model file ${path} not found`,
-        );
-      }
-
-      throw error;
+    if (!bytes) {
+      throw CreateRpcError(
+        apiErrorCodes.notFound,
+        `Landmark model file ${path} not found`,
+      );
     }
 
     return InspectLandmarkModel(this.manifoldService.GetToplevel(), bytes);

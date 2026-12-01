@@ -23,18 +23,22 @@ import type {
 import type { BuildGridResult } from './terrain.types.js';
 
 /**
- * One generated file. `path` is relative to the storage root.
+ * One generated file. `path` is its R2 key (`Model/Current/<projectId>/
+ * <modelId>/<role>.<format>`, or under `Model/History/` once a newer model
+ * replaced it) and `fileId` its `docs_file` row (step 5c; before, `path` was
+ * relative to the storage root).
  */
 export interface ModelFile {
   role: ModelFileRole;
   format: ModelFileFormat;
   path: string;
+  fileId: string;
   bytes: number;
 }
 
 /**
- * One printable part of a model (one filament). Its STL is
- * `models/<id>/<role>.stl`. `members` (from P5.3 on) lists every role printed
+ * One printable part of a model (one filament). Its STL is the
+ * `<role>.stl` file of the model. `members` (from P5.3 on) lists every role printed
  * in this part, in `modelPartOrder`; `role` is the first of them. `name`
  * (from nameplate N5 on) is the part name in the 3MF, e.g.
  * `Green + Urban - Bambu Lab PLA Basic Beige (10201)`.
@@ -50,7 +54,7 @@ export interface ModelPart {
 
 /**
  * The base tray of a model (from P6 on): printed separately, no color. Its
- * STL is `models/<id>/base.stl`. The terrain piece sits in its pocket with
+ * STL is the `base.stl` file of the model. The terrain piece sits in its pocket with
  * its bottom `pocketFloorMm` above the base bottom.
  */
 export interface ModelBase {
@@ -96,10 +100,16 @@ export interface ModelStats {
   manyTriangles?: boolean;
 }
 
-export type ModelStatus = 'ready' | 'failed';
+/**
+ * `expired`: the files were removed (the old models of the data move, later
+ * the cleanup job, scaling-plan 4.8); the record has no files and a
+ * download is 410 `MODEL_EXPIRED`.
+ */
+export type ModelStatus = 'ready' | 'failed' | 'expired';
 
 /**
- * One row of `db/models.json`. `parts` exists from P4 on, `base` from P6 on.
+ * One model (`trn_model` with its parts and files; was a row of
+ * `db/models.json`). `parts` exists from P4 on, `base` from P6 on.
  */
 export interface ModelRecord {
   id: string;
@@ -246,8 +256,8 @@ export interface BuildPlatePayload {
 }
 
 /**
- * TCP result of `modelPatterns.buildPlate`: the storage path of every
- * nameplate file.
+ * TCP result of `modelPatterns.buildPlate`: the R2 key of every nameplate
+ * file (`Model/Current/<projectId>/plate/<key>-<file>`).
  */
 export interface BuildPlateResult {
   files: Record<PlateFileName, string>;
@@ -278,6 +288,8 @@ export interface BundlePart {
  *   `plate` is set.
  * - `glb` needs `base` (the body bottom sits on `pocketFloorMm`, the plate
  *   on `heightMm`) and uses `parts` and `plate` when set.
+ * - `files`: the stored files of the model (R2 keys, all in one folder of
+ *   the model, `Current` or `History`); the built file goes in that folder.
  */
 export interface ModelBundlePayload {
   modelId: string;
@@ -287,10 +299,12 @@ export interface ModelBundlePayload {
   parts: BundlePart[];
   base: { pocketFloorMm: number; heightMm: number; filament: Filament } | null;
   plate: PlateSpec | null;
+  files: ModelFile[];
 }
 
 /**
- * TCP result of `modelPatterns.bundle`: the stored file.
+ * TCP result of `modelPatterns.bundle`: the R2 key of the built file and
+ * its size.
  */
 export interface ModelBundleResult {
   path: string;

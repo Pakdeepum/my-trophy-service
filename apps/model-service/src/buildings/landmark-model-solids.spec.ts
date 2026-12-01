@@ -65,7 +65,7 @@ function Model(
 ): LandmarkModelMm {
   return {
     id: '00000000-0000-4000-8000-000000000001',
-    storedPath: 'landmark-models/00000000-0000-4000-8000-000000000001.stl',
+    storedPath: 'Base/landmark-models/00000000-0000-4000-8000-000000000001.stl',
     rotationDeg: 0,
     centerMm: [cx, cy],
     pieces,

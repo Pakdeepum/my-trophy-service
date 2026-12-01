@@ -1,80 +1,68 @@
-import path from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ResolveFromCwd } from '@app/common';
-import type {
-  GpxFileRecord,
-  LandmarkModelRecord,
-  ModelRecord,
-  ProjectRecord,
-} from '@app/contracts';
-import { JsonFilamentRepository } from './filament-repository.js';
-import { JsonFileRepository } from './json-file-repository.js';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import {
+  BuildTypeOrmOptions,
+  DocsFileEntity,
+  FormWordingEntity,
+  MstFilamentBrandEntity,
+  MstFilamentEntity,
+  MstFilamentTypeEntity,
+  MstLandmarkModelEntity,
+  TrnGpxFileEntity,
+  TrnModelEntity,
+  TrnModelFileEntity,
+  TrnModelPartEntity,
+  TrnProjectEntity,
+  TrnProjectFilamentEntity,
+} from '@app/common';
 import { repositoryTokens } from './repository-tokens.js';
-import { JsonWordingRepository } from './wording-repository.js';
+import { TypeOrmFilamentRepository } from './typeorm-filament-repository.js';
+import { TypeOrmLandmarkModelRepository } from './typeorm-landmark-model-repository.js';
+import { TypeOrmModelRepository } from './typeorm-model-repository.js';
+import { TypeOrmProjectRepository } from './typeorm-project-repository.js';
+import { TypeOrmWordingRepository } from './typeorm-wording-repository.js';
 
 /**
- * Absolute path of a collection file inside `DB_DIR` (default `db`).
- */
-function DbFile(configService: ConfigService, fileName: string): string {
-  const dbDir = ResolveFromCwd(configService.get<string>('DB_DIR') ?? 'db');
-
-  return path.join(dbDir, fileName);
-}
-
-/**
- * Binds repository tokens to JSON file implementations.
+ * Binds the repository tokens. Every collection lives in Neon (TypeORM
+ * entities, `docs/database-spec.md`): filaments, wordings and landmark
+ * models since step 5a, projects and GPX uploads since 5b, models since 5c.
  */
 @Module({
+  imports: [
+    // Neon through TypeORM; the factory runs after .env is loaded
+    TypeOrmModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) =>
+        BuildTypeOrmOptions(configService),
+    }),
+    TypeOrmModule.forFeature([
+      MstFilamentEntity,
+      MstFilamentBrandEntity,
+      MstFilamentTypeEntity,
+      MstLandmarkModelEntity,
+      DocsFileEntity,
+      FormWordingEntity,
+      TrnProjectEntity,
+      TrnProjectFilamentEntity,
+      TrnGpxFileEntity,
+      TrnModelEntity,
+      TrnModelPartEntity,
+      TrnModelFileEntity,
+    ]),
+  ],
   providers: [
-    {
-      provide: repositoryTokens.project,
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) =>
-        new JsonFileRepository<ProjectRecord>(
-          DbFile(configService, 'projects.json'),
-        ),
-    },
-    {
-      provide: repositoryTokens.gpxFile,
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) =>
-        new JsonFileRepository<GpxFileRecord>(
-          DbFile(configService, 'gpx-files.json'),
-        ),
-    },
-    {
-      provide: repositoryTokens.model,
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) =>
-        new JsonFileRepository<ModelRecord>(
-          DbFile(configService, 'models.json'),
-        ),
-    },
-    {
-      provide: repositoryTokens.wording,
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) =>
-        new JsonWordingRepository(DbFile(configService, 'wordings.json')),
-    },
-    {
-      provide: repositoryTokens.filament,
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) =>
-        new JsonFilamentRepository(DbFile(configService, 'filaments.json')),
-    },
+    { provide: repositoryTokens.project, useClass: TypeOrmProjectRepository },
+    { provide: repositoryTokens.model, useClass: TypeOrmModelRepository },
+    { provide: repositoryTokens.wording, useClass: TypeOrmWordingRepository },
+    { provide: repositoryTokens.filament, useClass: TypeOrmFilamentRepository },
     {
       provide: repositoryTokens.landmarkModel,
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) =>
-        new JsonFileRepository<LandmarkModelRecord>(
-          DbFile(configService, 'landmark-models.json'),
-        ),
+      useClass: TypeOrmLandmarkModelRepository,
     },
   ],
   exports: [
     repositoryTokens.project,
-    repositoryTokens.gpxFile,
     repositoryTokens.model,
     repositoryTokens.wording,
     repositoryTokens.filament,

@@ -1,24 +1,29 @@
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  CallObjectStorage,
   CreateRpcError,
   FilamentLabel,
   IdDownloadStem,
-  IsErrnoCode,
+  IsModelFileCombo,
+  IsModelFileKey,
   ModelDownloadName,
-  ModelFilePath,
-  StorageService,
-  storageAreas,
+  ModelFolderOf,
+  ObjectStorageService,
 } from '@app/common';
 import {
   apiErrorCodes,
   modelBaseRole,
   modelBundleKinds,
+  modelFileContentTypes,
   modelPartRoles,
   type BundlePart,
   type Filament,
   type ModelBundlePayload,
   type ModelBundleResult,
+  type ModelFile,
+  type ModelFileFormat,
+  type ModelFileRole,
 } from '@app/contracts';
 import { EncodeGlb, type GlbMesh } from '../export/glb-writer.js';
 import { ParseBinaryStlIndexed } from '../export/stl-writer.js';
@@ -107,15 +112,42 @@ function ShortHash(value: unknown): string {
 }
 
 /**
+ * True for the stored files of a bundle payload: files of this model (R2
+ * keys of `IsModelFileKey`, allowed role and format pairs), all in one
+ * folder.
+ */
+function IsBundleFiles(
+  value: unknown,
+  projectId: string,
+  modelId: string,
+): value is ModelFile[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    return false;
+  }
+
+  const files = value as Partial<ModelFile>[];
+
+  return (
+    files.every(
+      (file) =>
+        IsModelFileCombo(file?.role, file?.format) &&
+        IsModelFileKey(file.path, projectId, modelId),
+    ) && ModelFolderOf(files.map((file) => file.path as string)) !== null
+  );
+}
+
+/**
  * Builds the model files made at download (`model.bundle`) and keeps the
- * latest variant of each per model:
- * - `models/<id>/parts-<key>.zip`: the stored STL ZIP with its entries
- *   named after the project (`<stem>-body.stl`), plus the nameplate STLs
+ * latest variant of each per model, in R2 next to the stored files of the
+ * model (its folder in `Model/Current/` or `Model/History/`, so a move to
+ * history takes them along; no `docs_file` rows):
+ * - `parts-<key>.zip`: the stored STL ZIP with its entries named after the
+ *   project (`<stem>-body.stl`), plus the nameplate STLs
  *   (`<stem>-plate.stl`, `<stem>-plate-text.stl`) when there is one. The
  *   stored entries are not recompressed.
- * - `models/<id>/scene-<key>.glb`: the assembled scene for Blender: the base
- *   at the origin, the terrain parts on its pocket floor, the nameplate on
- *   its rim, each in its filament color.
+ * - `scene-<key>.glb`: the assembled scene for Blender: the base at the
+ *   origin, the terrain parts on its pocket floor, the nameplate on its rim,
+ *   each in its filament color.
  * Runs in the project's queue of `PlateFilesService`, because both read and
  * replace the project's nameplate files.
  */
@@ -124,15 +156,15 @@ export class ModelBundleService {
   private readonly logger = new Logger(ModelBundleService.name);
 
   constructor(
-    private readonly storageService: StorageService,
+    private readonly objectStorage: ObjectStorageService,
     private readonly plateFilesService: PlateFilesService,
   ) {}
 
   /**
    * `model.bundle`: build or reuse the file. Throws INVALID_PAYLOAD for a
-   * bad payload (a GLB without the base facts or parts included),
-   * INVALID_PLATE_TEXT when the text does not fit, NOT_FOUND when a stored
-   * model file is gone.
+   * bad payload (a GLB without the base facts or parts included, files of
+   * another model), INVALID_PLATE_TEXT when the text does not fit, NOT_FOUND
+   * when a stored model file is gone, STORAGE_UNAVAILABLE when R2 fails.
    */
   Bundle(payload: ModelBundlePayload): Promise<ModelBundleResult> {
     const base = payload?.base;
@@ -150,7 +182,8 @@ export class ModelBundleService {
       IsDownloadStem(payload.downloadStem) &&
       IsBundleParts(payload.parts) &&
       baseValid &&
-      (payload.plate === null || IsPlateSpec(payload.plate));
+      (payload.plate === null || IsPlateSpec(payload.plate)) &&
+      IsBundleFiles(payload.files, payload.projectId, payload.modelId);
 
     // The GLB places the parts in the base
     if (
@@ -188,10 +221,10 @@ export class ModelBundleService {
       plate: plate?.key ?? null,
     });
 
-    return this.Store(modelId, 'parts', 'zip', key, async () => {
+    return this.Store(payload.files, 'parts', 'zip', key, async () => {
       const storedPrefix = `${IdDownloadStem(modelId)}-`;
       const renamed = RenameZipEntries(
-        await this.ReadModelFile(ModelFilePath(modelId, 'parts', 'zip')),
+        await this.ReadModelFile(payload.files, 'parts', 'zip'),
         (name) =>
           name.startsWith(storedPrefix)
             ? `${downloadStem}-${name.slice(storedPrefix.length)}`
@@ -203,8 +236,8 @@ export class ModelBundleService {
       }
 
       const [board, text] = await Promise.all([
-        this.storageService.ReadFile(plate.files['plate-board.stl']),
-        this.storageService.ReadFile(plate.files['plate-text.stl']),
+        this.plateFilesService.ReadFile(plate.files['plate-board.stl']),
+        this.plateFilesService.ReadFile(plate.files['plate-text.stl']),
       ]);
 
       return AppendZipEntries(renamed, {
@@ -222,7 +255,7 @@ export class ModelBundleService {
     payload: ModelBundlePayload,
     base: NonNullable<ModelBundlePayload['base']>,
   ): Promise<ModelBundleResult> {
-    const { modelId, projectId, parts, downloadStem } = payload;
+    const { projectId, parts, downloadStem, files } = payload;
     const plate = payload.plate
       ? await this.plateFilesService.Ensure(projectId, payload.plate)
       : null;
@@ -239,15 +272,15 @@ export class ModelBundleService {
       plate: plate?.key ?? null,
     });
 
-    return this.Store(modelId, 'scene', 'glb', key, async () => {
+    return this.Store(files, 'scene', 'glb', key, async () => {
       const meshes: GlbMesh[] = [];
       const ReadMesh = async (
-        path: string,
+        data: Promise<Buffer>,
         name: string,
         color: string,
         offsetZ: number,
       ): Promise<void> => {
-        const mesh = ParseBinaryStlIndexed(await this.ReadModelFile(path));
+        const mesh = ParseBinaryStlIndexed(await data);
 
         meshes.push({
           name,
@@ -259,7 +292,7 @@ export class ModelBundleService {
       };
 
       await ReadMesh(
-        ModelFilePath(modelId, modelBaseRole, 'stl'),
+        this.ReadModelFile(files, modelBaseRole, 'stl'),
         `Base - ${FilamentLabel(base.filament)}`,
         base.filament.hex,
         0,
@@ -267,22 +300,23 @@ export class ModelBundleService {
 
       for (const part of parts) {
         await ReadMesh(
-          ModelFilePath(modelId, part.role, 'stl'),
+          this.ReadModelFile(files, part.role, 'stl'),
           part.name,
           part.color,
           base.pocketFloorMm,
         );
       }
 
+      // The nameplate files are in the project's plate folder
       if (plate && payload.plate) {
         await ReadMesh(
-          plate.files['plate-board.stl'],
+          this.plateFilesService.ReadFile(plate.files['plate-board.stl']),
           PlatePartName(payload.plate.plate),
           payload.plate.plate.hex,
           base.heightMm,
         );
         await ReadMesh(
-          plate.files['plate-text.stl'],
+          this.plateFilesService.ReadFile(plate.files['plate-text.stl']),
           PlateTextPartName(payload.plate.plateText),
           payload.plate.plateText.hex,
           base.heightMm,
@@ -294,53 +328,81 @@ export class ModelBundleService {
   }
 
   /**
-   * Return the stored file of this key, or build and store it. A new file
-   * removes the model's older files of the same role.
+   * Return the stored file of this key from the model's folder, or build and
+   * put it there. A new file removes the model's older files of the same
+   * role.
    */
   private async Store(
-    modelId: string,
+    files: ModelFile[],
     role: 'parts' | 'scene',
     format: 'zip' | 'glb',
     key: string,
     Build: () => Promise<Uint8Array>,
   ): Promise<ModelBundleResult> {
-    const folder = `${storageAreas.models}/${modelId}`;
-    const path = `${folder}/${role}-${key}.${format}`;
-    const existing = await this.storageService.Stat(path);
+    const folder = ModelFolderOf(files.map((file) => file.path)) ?? '';
+    const path = `${folder}${role}-${key}.${format}`;
+    const existing = await CallObjectStorage(() =>
+      this.objectStorage.HeadObject(path),
+    );
 
     if (existing) {
       return { path, bytes: existing.bytes };
     }
 
     const started = Date.now();
-    const saved = await this.storageService.WriteFile(path, await Build());
+    const data = await Build();
+
+    await CallObjectStorage(() =>
+      this.objectStorage.PutObject(path, data, modelFileContentTypes[format]),
+    );
+
     const stalePattern = new RegExp(`^${role}-[0-9a-f]{16}\\.${format}$`);
-    const stale = (await this.storageService.ListFiles(folder)).filter(
-      (name) => stalePattern.test(name) && `${folder}/${name}` !== path,
-    );
+    const stale = (
+      await CallObjectStorage(() => this.objectStorage.ListAllObjects(folder))
+    )
+      .map((object) => object.key)
+      .filter(
+        (objectKey) =>
+          objectKey !== path &&
+          stalePattern.test(objectKey.slice(folder.length)),
+      );
 
-    await Promise.all(
-      stale.map((name) => this.storageService.Remove(`${folder}/${name}`)),
-    );
+    if (stale.length > 0) {
+      await CallObjectStorage(() => this.objectStorage.DeleteObjects(stale));
+    }
+
     this.logger.log(
-      `Model ${modelId}: built ${role}-${key}.${format} (${saved.bytes} bytes) in ${Date.now() - started} ms`,
+      `Model folder ${folder}: built ${role}-${key}.${format} (${data.byteLength} bytes) in ${Date.now() - started} ms`,
     );
 
-    return { path, bytes: saved.bytes };
+    return { path, bytes: data.byteLength };
   }
 
   /**
-   * A stored model file; a missing one is NOT_FOUND.
+   * A stored file of the model from R2; one not listed or gone is
+   * NOT_FOUND.
    */
-  private async ReadModelFile(path: string): Promise<Buffer> {
-    try {
-      return await this.storageService.ReadFile(path);
-    } catch (error) {
-      if (IsErrnoCode(error, 'ENOENT')) {
-        throw CreateRpcError(apiErrorCodes.notFound, `File ${path} not found`);
-      }
+  private async ReadModelFile(
+    files: ModelFile[],
+    role: ModelFileRole,
+    format: ModelFileFormat,
+  ): Promise<Buffer> {
+    const file = files.find(
+      (item) => item.role === role && item.format === format,
+    );
+    const data = file
+      ? await CallObjectStorage(() =>
+          this.objectStorage.GetObjectOrNull(file.path),
+        )
+      : null;
 
-      throw error;
+    if (!data) {
+      throw CreateRpcError(
+        apiErrorCodes.notFound,
+        `File ${role}.${format} of the model not found`,
+      );
     }
+
+    return data;
   }
 }

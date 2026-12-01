@@ -1,6 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ManifoldService, StorageService } from '@app/common';
+import { ClientsModule, Transport } from '@nestjs/microservices';
+import {
+  FileClientService,
+  GetTcpEndpoint,
+  ManifoldService,
+  ObjectStorageService,
+  StorageService,
+} from '@app/common';
+import { serviceClients } from '@app/contracts';
 import { LandmarkModelController } from './landmarks/landmark-model.controller.js';
 import { ModelServiceController } from './model-service.controller.js';
 import { ModelServiceService } from './model-service.service.js';
@@ -10,7 +18,20 @@ import { ModelController } from './models/model.controller.js';
 import { PlateFilesService } from './plate/plate-files.service.js';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true })],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+
+    // file-service client (R2 keys); the factory reads env after .env is loaded
+    ClientsModule.registerAsync([
+      {
+        name: serviceClients.file,
+        useFactory: () => ({
+          transport: Transport.TCP,
+          options: GetTcpEndpoint('FILE'),
+        }),
+      },
+    ]),
+  ],
   controllers: [
     ModelServiceController,
     ModelController,
@@ -19,6 +40,8 @@ import { PlateFilesService } from './plate/plate-files.service.js';
   providers: [
     ModelServiceService,
     StorageService,
+    ObjectStorageService,
+    FileClientService,
     ManifoldService,
     ModelGeneratorService,
     PlateFilesService,

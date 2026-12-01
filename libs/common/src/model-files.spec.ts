@@ -4,11 +4,14 @@ import {
   IdDownloadStem,
   IsModelFileCombo,
   ModelDownloadName,
-  ModelFilePath,
+  ModelFileDocsType,
+  ModelFolderOf,
   ParseModelFileName,
   ParsePlateFileName,
   PlateDownloadName,
-  RouteFilePath,
+  IsModelFileKey,
+  IsProjectGpxKey,
+  IsProjectPlateKey,
   routeFilePathPattern,
 } from './model-files.js';
 
@@ -59,9 +62,6 @@ describe('model file helpers', () => {
     const stem = IdDownloadStem(modelId);
 
     expect(stem).toBe('mytrophy-0f8e2c4a');
-    expect(ModelFilePath(modelId, 'parts', 'zip')).toBe(
-      `models/${modelId}/parts.zip`,
-    );
     expect(ModelDownloadName(stem, 'model', '3mf')).toBe(
       'mytrophy-0f8e2c4a.3mf',
     );
@@ -122,8 +122,87 @@ describe('model file helpers', () => {
     );
   });
 
-  it('builds route file paths that match the pattern', () => {
-    expect(routeFilePathPattern.test(RouteFilePath(modelId))).toBe(true);
+  it('checks model file keys, finds their folder and names their docs type', () => {
+    const projectId = '6f1e2d3c-4b5a-4c6d-8e7f-001122334455';
+    const current = `Model/Current/${projectId}/${modelId}/`;
+
+    expect(IsModelFileKey(`${current}body.stl`, projectId, modelId)).toBe(true);
+    expect(
+      IsModelFileKey(
+        `Model/History/${projectId}/${modelId}/parts-0123456789abcdef.zip`,
+        projectId,
+        modelId,
+      ),
+    ).toBe(true);
+    expect(IsModelFileKey(`${current}x/body.stl`, projectId, modelId)).toBe(
+      false,
+    );
+    expect(
+      IsModelFileKey(
+        `Model/Current/${projectId}/${projectId}/body.stl`,
+        projectId,
+        modelId,
+      ),
+    ).toBe(false);
+    expect(
+      IsModelFileKey(`models/${modelId}/body.stl`, projectId, modelId),
+    ).toBe(false);
+
+    expect(ModelFolderOf([`${current}body.stl`, `${current}parts.zip`])).toBe(
+      current,
+    );
+    expect(
+      ModelFolderOf([
+        `${current}body.stl`,
+        `Model/History/${projectId}/${modelId}/parts.zip`,
+      ]),
+    ).toBeNull();
+
+    expect(ModelFileDocsType('water', 'stl')).toBe('MODEL_PART_STL');
+    expect(ModelFileDocsType('base', '3mf')).toBe('MODEL_BASE_3MF');
+    expect(ModelFileDocsType('parts', 'zip')).toBe('MODEL_PARTS_ZIP');
+    expect(() => ModelFileDocsType('model', 'zip')).toThrow();
+  });
+
+  it('checks the R2 keys of the route, GPX and nameplate files', () => {
+    const projectId = '6f1e2d3c-4b5a-4c6d-8e7f-001122334455';
+    const otherId = '00000000-0000-4000-8000-000000000001';
+
+    expect(
+      routeFilePathPattern.test(`Model/Current/${projectId}/route.json`),
+    ).toBe(true);
     expect(routeFilePathPattern.test('routes/../x.json')).toBe(false);
+    expect(
+      routeFilePathPattern.test(`Model/History/${projectId}/route.json`),
+    ).toBe(false);
+
+    expect(
+      IsProjectGpxKey(`Model/Current/${projectId}/${modelId}.gpx`, projectId),
+    ).toBe(true);
+    expect(
+      IsProjectGpxKey(`Model/Current/${otherId}/${modelId}.gpx`, projectId),
+    ).toBe(false);
+    expect(
+      IsProjectGpxKey(`Model/Current/${projectId}/route.json`, projectId),
+    ).toBe(false);
+
+    expect(
+      IsProjectPlateKey(
+        `Model/Current/${projectId}/plate/0123456789abcdef-plate-text.stl`,
+        projectId,
+      ),
+    ).toBe(true);
+    expect(
+      IsProjectPlateKey(
+        `Model/Current/${projectId}/plate/0123456789abcdef-other.stl`,
+        projectId,
+      ),
+    ).toBe(false);
+    expect(
+      IsProjectPlateKey(
+        `Model/Current/${otherId}/plate/0123456789abcdef-plate.3mf`,
+        projectId,
+      ),
+    ).toBe(false);
   });
 });

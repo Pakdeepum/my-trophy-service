@@ -1,14 +1,23 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { RpcException } from '@nestjs/microservices';
-import type { StorageService } from '@app/common';
+import type { FileClientService } from '@app/common';
+import { MemoryObjectStorage } from '@app/common/testing/memory-object-storage.js';
 import type {
   GpxFileRecord,
   LandmarkModelRecord,
   ProjectRecord,
+  ProjectView,
+  ResolveFileKeyPayload,
 } from '@app/contracts';
 import { ParseFilaments } from '../filaments/filament-catalog.js';
 import type { FilamentsService } from '../filaments/filaments.service.js';
+import type {
+  GpxUpload,
+  ProjectRepository,
+  StoredProject,
+} from '../persistence/project-repository.js';
 import type { Repository } from '../persistence/repository.js';
 import { DefaultSlotFilaments } from './project-defaults.js';
 import { ProjectsService } from './projects.service.js';
@@ -27,169 +36,275 @@ const filamentsService = {
       new Map(seedFilaments.map((filament) => [filament.id, filament])),
     ),
 } as unknown as FilamentsService;
-const storedPath = 'gpx/0b6e3b4a-1111-4222-8333-944455556666.gpx';
 
 /**
- * In-memory repository for tests.
+ * Key resolution as file-service does it for the route file.
  */
-class MemoryRepository<T extends { id: string }> implements Repository<T> {
-  rows: T[] = [];
+const fileClientService = {
+  ResolveKey: (payload: ResolveFileKeyPayload) =>
+    Promise.resolve({
+      key: `Model/Current/${payload.vars.projectId}/${payload.fileName}`,
+      docsTypeCode: payload.docsTypeCode,
+      folderCode: 'MODEL_CURRENT',
+    }),
+} as unknown as FileClientService;
+
+/**
+ * In-memory project repository for tests (one lock-free update at a time).
+ */
+class MemoryProjectRepository implements ProjectRepository {
+  projects: ProjectRecord[] = [];
+  gpxFiles: GpxFileRecord[] = [];
+  uploads: GpxUpload[] = [];
   failCreate = false;
 
   /**
-   * Find one row by id.
+   * Every project with its GPX upload.
    */
-  FindById(id: string): Promise<T | null> {
-    return Promise.resolve(this.rows.find((row) => row.id === id) ?? null);
+  FindAll(): Promise<StoredProject[]> {
+    return Promise.resolve(
+      this.projects.flatMap((project) => this.Stored(project) ?? []),
+    );
   }
 
   /**
-   * All rows (filter not needed in these tests).
+   * One project, or null.
    */
-  FindAll(): Promise<T[]> {
-    return Promise.resolve([...this.rows]);
+  FindById(id: string): Promise<StoredProject | null> {
+    const project = this.projects.find((row) => row.id === id);
+
+    return Promise.resolve(project ? this.Stored(project) : null);
   }
 
   /**
-   * Add a row, or fail when `failCreate` is set.
+   * True when the project exists.
    */
-  Create(entity: T): Promise<T> {
+  Exists(id: string): Promise<boolean> {
+    return Promise.resolve(this.projects.some((row) => row.id === id));
+  }
+
+  /**
+   * The GPX upload of a project with its points.
+   */
+  FindGpxFile(projectId: string): Promise<GpxFileRecord | null> {
+    return Promise.resolve(
+      this.gpxFiles.find((row) => row.projectId === projectId) ?? null,
+    );
+  }
+
+  /**
+   * A registered GPX file.
+   */
+  FindGpxUpload(fileId: string): Promise<GpxUpload | null> {
+    return Promise.resolve(
+      this.uploads.find((upload) => upload.fileId === fileId) ?? null,
+    );
+  }
+
+  /**
+   * Store both rows, or fail when `failCreate` is set.
+   */
+  Create(project: ProjectRecord, gpxFile: GpxFileRecord): Promise<void> {
     if (this.failCreate) {
-      return Promise.reject(new Error('disk full'));
+      return Promise.reject(new Error('connection lost'));
     }
 
-    this.rows.push(entity);
+    this.projects.push(project);
+    this.gpxFiles.push(gpxFile);
 
-    return Promise.resolve(entity);
+    return Promise.resolve();
   }
 
   /**
-   * Merge a patch into a row.
+   * Apply a change and store the result.
    */
-  Update(id: string, patch: Partial<Omit<T, 'id'>>): Promise<T | null> {
-    const index = this.rows.findIndex((row) => row.id === id);
+  async UpdateLocked(
+    id: string,
+    Change: (stored: StoredProject) => ProjectRecord,
+  ): Promise<StoredProject | null> {
+    const stored = await this.FindById(id);
 
-    if (index === -1) {
-      return Promise.resolve(null);
+    if (!stored) {
+      return null;
     }
 
-    this.rows[index] = { ...this.rows[index], ...patch };
+    const changed = Change(stored);
+    const index = this.projects.findIndex((row) => row.id === id);
 
-    return Promise.resolve(this.rows[index]);
+    this.projects[index] = changed;
+
+    return { project: changed, gpxFile: stored.gpxFile };
   }
 
   /**
-   * Remove a row by id.
+   * A project with its GPX summary, or null without one.
    */
-  Delete(id: string): Promise<boolean> {
-    const before = this.rows.length;
+  private Stored(project: ProjectRecord): StoredProject | null {
+    const gpxFile = this.gpxFiles.find((row) => row.projectId === project.id);
 
-    this.rows = this.rows.filter((row) => row.id !== id);
+    if (!gpxFile) {
+      return null;
+    }
 
-    return Promise.resolve(this.rows.length < before);
+    const { routePath: _routePath, ...summary } = gpxFile;
+
+    return { project, gpxFile: summary };
+  }
+}
+
+/**
+ * In-memory landmark model list (only `FindAll` is used).
+ */
+class MemoryLandmarkModels {
+  rows: LandmarkModelRecord[] = [];
+
+  /**
+   * Every model.
+   */
+  FindAll(): Promise<LandmarkModelRecord[]> {
+    return Promise.resolve([...this.rows]);
   }
 }
 
 describe('ProjectsService', () => {
-  let projects: MemoryRepository<ProjectRecord>;
-  let gpxFiles: MemoryRepository<GpxFileRecord>;
-  let landmarkModels: MemoryRepository<LandmarkModelRecord>;
-  let fileContent: Buffer;
-  let writtenFiles: Map<string, string>;
+  let repository: MemoryProjectRepository;
+  let landmarkModels: MemoryLandmarkModels;
+  let storage: MemoryObjectStorage;
   let service: ProjectsService;
 
-  beforeEach(() => {
-    projects = new MemoryRepository<ProjectRecord>();
-    gpxFiles = new MemoryRepository<GpxFileRecord>();
-    landmarkModels = new MemoryRepository<LandmarkModelRecord>();
-    fileContent = sampleGpx;
-    writtenFiles = new Map();
-
-    const storage = {
-      ReadFile: () => Promise.resolve(fileContent),
-      Stat: (relativePath: string) =>
-        Promise.resolve(
-          writtenFiles.has(relativePath)
-            ? { bytes: writtenFiles.get(relativePath)?.length ?? 0 }
-            : null,
-        ),
-      WriteFile: (relativePath: string, data: string) => {
-        writtenFiles.set(relativePath, data);
-
-        return Promise.resolve({ relativePath, bytes: data.length });
-      },
-    } as unknown as StorageService;
-
-    service = new ProjectsService(
-      projects,
-      gpxFiles,
-      storage,
+  /**
+   * A service on the shared test doubles.
+   */
+  const NewService = (): ProjectsService =>
+    new ProjectsService(
+      repository,
+      storage.AsService(),
+      fileClientService,
       filamentsService,
-      landmarkModels,
+      landmarkModels as unknown as Repository<LandmarkModelRecord>,
     );
+
+  /**
+   * Upload a GPX file to the test store and register it, as the gateway
+   * does. Returns the ids to send.
+   */
+  const Upload = async (
+    content: Buffer = sampleGpx,
+    projectId: string = randomUUID(),
+  ): Promise<{ projectId: string; fileId: string; key: string }> => {
+    const fileId = randomUUID();
+    const key = `Model/Current/${projectId}/${randomUUID()}.gpx`;
+
+    await storage.PutObject(key, content, 'application/gpx+xml');
+    repository.uploads.push({
+      fileId,
+      objectKey: key,
+      originalName: 'moat.gpx',
+      bytes: content.length,
+    });
+
+    return { projectId, fileId, key };
+  };
+
+  /**
+   * Create a project from the sample GPX file.
+   */
+  const Create = async (name?: string): Promise<ProjectView> => {
+    const { projectId, fileId } = await Upload();
+
+    return service.CreateFromGpx({ projectId, fileId, name });
+  };
+
+  beforeEach(() => {
+    repository = new MemoryProjectRepository();
+    landmarkModels = new MemoryLandmarkModels();
+    storage = new MemoryObjectStorage();
+    service = NewService();
   });
 
   it('creates a GPX record and a project with defaults', async () => {
-    const view = await service.CreateFromGpx({
+    const { projectId, fileId, key } = await Upload();
+    const view = await service.CreateFromGpx({ projectId, fileId });
+
+    expect(repository.projects).toHaveLength(1);
+    expect(repository.gpxFiles).toHaveLength(1);
+    expect(view.id).toBe(projectId);
+    expect(view.name).toBe('Chiang Mai moat loop');
+    expect(view.gpxFileId).toBe(repository.gpxFiles[0].id);
+    expect(repository.gpxFiles[0]).toMatchObject({
+      projectId,
+      fileId,
+      objectKey: key,
       originalName: 'moat.gpx',
-      storedPath,
       bytes: sampleGpx.length,
     });
-
-    expect(projects.rows).toHaveLength(1);
-    expect(gpxFiles.rows).toHaveLength(1);
-    expect(view.name).toBe('Chiang Mai moat loop');
-    expect(view.gpxFileId).toBe(gpxFiles.rows[0].id);
-    expect(gpxFiles.rows[0].projectId).toBe(view.id);
     expect(view.frame).toEqual({ shape: 'square', sizeMm: 100 });
     expect(view.routeSummary.pointCount).toBe(27);
+    expect(view.routeSummary.originalName).toBe('moat.gpx');
   });
 
   it('prefers the user name', async () => {
-    const view = await service.CreateFromGpx({
-      name: '  My run  ',
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create('  My run  ');
 
     expect(view.name).toBe('My run');
   });
 
   it('maps an invalid GPX to INVALID_GPX and writes nothing', async () => {
-    fileContent = Buffer.from('<kml></kml>');
-
-    const result = service.CreateFromGpx({
-      originalName: 'bad.gpx',
-      storedPath,
-      bytes: 11,
-    });
+    const { projectId, fileId } = await Upload(Buffer.from('<kml></kml>'));
+    const result = service.CreateFromGpx({ projectId, fileId });
 
     await expect(result).rejects.toBeInstanceOf(RpcException);
     await expect(result).rejects.toMatchObject({
       error: { code: 'INVALID_GPX', details: { reason: 'NOT_GPX' } },
     });
-    expect(projects.rows).toHaveLength(0);
-    expect(gpxFiles.rows).toHaveLength(0);
+    expect(repository.projects).toHaveLength(0);
+    expect(repository.gpxFiles).toHaveLength(0);
   });
 
-  it('rejects a stored path outside gpx/', async () => {
+  it('accepts only a registered GPX upload of the same project', async () => {
+    const other = await Upload();
+
+    // Bad ids, an unknown file, a file of another project
+    for (const payload of [
+      { projectId: 'x', fileId: other.fileId },
+      { projectId: randomUUID(), fileId: randomUUID() },
+      { projectId: randomUUID(), fileId: other.fileId },
+    ]) {
+      await expect(service.CreateFromGpx(payload)).rejects.toMatchObject({
+        error: { code: 'INVALID_PAYLOAD' },
+      });
+    }
+
+    expect(repository.projects).toHaveLength(0);
+  });
+
+  it('reports a GPX file missing from R2 and an R2 failure', async () => {
+    const missing = await Upload();
+
+    await storage.DeleteObject(missing.key);
     await expect(
       service.CreateFromGpx({
-        originalName: 'x.gpx',
-        storedPath: '../x.gpx',
-        bytes: 1,
+        projectId: missing.projectId,
+        fileId: missing.fileId,
       }),
     ).rejects.toMatchObject({ error: { code: 'INVALID_PAYLOAD' } });
+
+    const failing = await Upload();
+
+    storage.GetObjectOrNull = () => Promise.reject(new Error('timeout'));
+    await expect(
+      service.CreateFromGpx({
+        projectId: failing.projectId,
+        fileId: failing.fileId,
+      }),
+    ).rejects.toMatchObject({ error: { code: 'STORAGE_UNAVAILABLE' } });
   });
 
-  it('rolls back the GPX record when the project write fails', async () => {
-    projects.failCreate = true;
+  it('passes a failed project write on', async () => {
+    repository.failCreate = true;
 
-    await expect(
-      service.CreateFromGpx({ originalName: 'moat.gpx', storedPath, bytes: 1 }),
-    ).rejects.toThrow('disk full');
-    expect(gpxFiles.rows).toHaveLength(0);
+    await expect(Create()).rejects.toThrow('connection lost');
+    expect(repository.gpxFiles).toHaveLength(0);
   });
 
   it('throws NOT_FOUND for an unknown project', async () => {
@@ -199,25 +314,21 @@ describe('ProjectsService', () => {
   });
 
   it('returns the route as a GeoJSON Feature', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
     const route = await service.GetRoute({ id: view.id });
 
     expect(route.type).toBe('Feature');
     expect(route.geometry.type).toBe('LineString');
     expect(route.geometry.coordinates.length).toBeGreaterThan(1);
     expect(route.bbox).toEqual([98.9805, 18.7835, 98.9945, 18.7955]);
+    expect(route.properties.projectId).toBe(view.id);
+    await expect(service.GetRoute({ id: 'missing' })).rejects.toMatchObject({
+      error: { code: 'NOT_FOUND' },
+    });
   });
 
   it('updates settings, refits the area and returns the frame outline', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
     const updated = await service.Update({
       id: view.id,
       changes: { frame: { shape: 'hexagon' }, area: { paddingPct: 20 } },
@@ -228,33 +339,25 @@ describe('ProjectsService', () => {
     expect(updated.area.paddingPct).toBe(20);
     expect(updated.area.sizeMeters).toBeGreaterThan(view.area.sizeMeters);
     expect(updated.frameOutline.geometry.coordinates[0]).toHaveLength(7);
-    expect(projects.rows[0].frame.shape).toBe('hexagon');
+    expect(repository.projects[0].frame.shape).toBe('hexagon');
   });
 
   it('saves a route width change', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
     const updated = await service.Update({
       id: view.id,
       changes: { route: { widthMm: 0.5 } },
     });
 
     expect(updated.route).toEqual({ widthMm: 0.5 });
-    expect(projects.rows[0].route).toEqual({ widthMm: 0.5 });
+    expect(repository.projects[0].route).toEqual({ widthMm: 0.5 });
   });
 
   it('fills buildings defaults for old rows and saves the toggle', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
-    const { buildings: _buildings, ...oldRow } = projects.rows[0];
+    const view = await Create();
+    const { buildings: _buildings, ...oldRow } = repository.projects[0];
 
-    projects.rows[0] = {
+    repository.projects[0] = {
       ...oldRow,
       colors: {
         baseColor: '#3a3a3a',
@@ -277,22 +380,18 @@ describe('ProjectsService', () => {
     expect(loaded.palette.buildings.id).toBe('bambu-pla-basic-light-gray');
     expect(listed.buildings).toEqual({ enabled: true, mode: 'cityBlocks' });
     expect(updated.buildings).toEqual({ enabled: false, mode: 'cityBlocks' });
-    expect(projects.rows[0].buildings).toEqual({
+    expect(repository.projects[0].buildings).toEqual({
       enabled: false,
       mode: 'cityBlocks',
     });
-    expect(projects.rows[0].print).toEqual({ nozzleMm: 0.4 });
-    expect(projects.rows[0].colors.filaments).toEqual(
+    expect(repository.projects[0].print).toEqual({ nozzleMm: 0.4 });
+    expect(repository.projects[0].colors.filaments).toEqual(
       DefaultSlotFilaments('pla'),
     );
   });
 
   it('stores a nozzle change', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
     const updated = await service.Update({
       id: view.id,
       changes: { print: { nozzleMm: 0.2 } },
@@ -300,18 +399,14 @@ describe('ProjectsService', () => {
 
     expect(view.print).toEqual({ nozzleMm: 0.4 });
     expect(updated.print).toEqual({ nozzleMm: 0.2 });
-    expect(projects.rows[0].print).toEqual({ nozzleMm: 0.2 });
+    expect(repository.projects[0].print).toEqual({ nozzleMm: 0.2 });
   });
 
   it('starts new projects with buildings off and returns the palette and config hash', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
 
     expect(view.buildings).toEqual({ enabled: false, mode: 'landmarks' });
-    expect(projects.rows[0].buildings).toEqual({
+    expect(repository.projects[0].buildings).toEqual({
       enabled: false,
       mode: 'landmarks',
     });
@@ -320,11 +415,7 @@ describe('ProjectsService', () => {
   });
 
   it('changes the config hash with a printed filament, not with the base', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
     const base = await service.Update({
       id: view.id,
       changes: { colors: { filaments: { base: 'bambu-pla-basic-dark-gray' } } },
@@ -339,11 +430,7 @@ describe('ProjectsService', () => {
   });
 
   it('starts with no nameplate text and returns the line limits of the size', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
 
     // Square 100 mm: one line of 25 characters
     expect(view.plate).toEqual({ lines: [] });
@@ -354,11 +441,7 @@ describe('ProjectsService', () => {
   });
 
   it('saves nameplate text and colors without changing the config hash', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
     const updated = await service.Update({
       id: view.id,
       changes: {
@@ -368,7 +451,7 @@ describe('ProjectsService', () => {
     });
 
     expect(updated.plate).toEqual({ lines: ['Amazing thailand marathon'] });
-    expect(projects.rows[0].plate).toEqual({
+    expect(repository.projects[0].plate).toEqual({
       lines: ['Amazing thailand marathon'],
     });
     expect(updated.palette.plate.name).toBe('Orange');
@@ -376,11 +459,7 @@ describe('ProjectsService', () => {
   });
 
   it('rejects nameplate text that does not fit with INVALID_PLATE_TEXT', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
 
     await expect(
       service.Update({
@@ -409,15 +488,11 @@ describe('ProjectsService', () => {
     ).rejects.toMatchObject({
       error: { details: { reason: 'badCharacter', line: 1, character: 'ว' } },
     });
-    expect(projects.rows[0].plate).toEqual({ lines: [] });
+    expect(repository.projects[0].plate).toEqual({ lines: [] });
   });
 
   it('checks the text against the new size, and keeps text a later size change no longer fits', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
 
     // Square 150 mm takes 37 and 41 characters
     const larger = await service.Update({
@@ -440,11 +515,7 @@ describe('ProjectsService', () => {
   });
 
   it('rejects a filament of another material with INVALID_PAYLOAD', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
 
     await expect(
       service.Update({
@@ -460,11 +531,7 @@ describe('ProjectsService', () => {
   });
 
   it('moves every slot to PETG when the material changes', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
     const updated = await service.Update({
       id: view.id,
       changes: { colors: { material: 'petg' } },
@@ -479,11 +546,7 @@ describe('ProjectsService', () => {
   });
 
   it('rejects a color change over the limit with TOO_MANY_COLORS', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
 
     await service.Update({
       id: view.id,
@@ -503,7 +566,7 @@ describe('ProjectsService', () => {
         details: { colorCount: 5, maxColors: 4 },
       },
     });
-    expect(projects.rows[0].colors.filaments.urban).toBe(
+    expect(repository.projects[0].colors.filaments.urban).toBe(
       'bambu-pla-basic-beige',
     );
 
@@ -519,11 +582,7 @@ describe('ProjectsService', () => {
   });
 
   it('rejects turning buildings on when their filament goes over the limit', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const view = await Create();
 
     await service.Update({
       id: view.id,
@@ -559,40 +618,38 @@ describe('ProjectsService', () => {
     ).rejects.toMatchObject({ error: { code: 'NOT_FOUND' } });
   });
 
-  it('exports the route file once and reuses it', async () => {
-    const view = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+  it('exports the route file to R2 once and reuses it', async () => {
+    const view = await Create();
     const first = await service.ExportRoute({ id: view.id });
 
-    expect(first.path).toBe(`routes/${view.gpxFileId}.json`);
-    expect(first.pointCount).toBe(gpxFiles.rows[0].routePath.length);
+    expect(first.path).toBe(`Model/Current/${view.id}/route.json`);
+    expect(first.pointCount).toBe(repository.gpxFiles[0].routePath.length);
 
-    const stored = JSON.parse(writtenFiles.get(first.path) ?? '{}') as {
-      coordinates: unknown[];
-      pointCount: number;
-    };
+    const stored = JSON.parse(
+      (await storage.GetObject(first.path)).toString('utf8'),
+    ) as { coordinates: unknown[]; pointCount: number; gpxFileId: string };
 
-    expect(stored.coordinates).toEqual(gpxFiles.rows[0].routePath);
+    expect(stored.coordinates).toEqual(repository.gpxFiles[0].routePath);
     expect(stored.pointCount).toBe(first.pointCount);
+    expect(stored.gpxFileId).toBe(view.gpxFileId);
+    expect(storage.objects.get(first.path)?.contentType).toBe(
+      'application/json',
+    );
 
-    writtenFiles.set(first.path, 'kept');
-
+    // An existing file is kept, also by a new instance
+    await storage.PutObject(first.path, Buffer.from('kept'), 'text/plain');
     await expect(service.ExportRoute({ id: view.id })).resolves.toEqual(first);
-    expect(writtenFiles.get(first.path)).toBe('kept');
+    await expect(NewService().ExportRoute({ id: view.id })).resolves.toEqual(
+      first,
+    );
+    expect((await storage.GetObject(first.path)).toString('utf8')).toBe('kept');
     await expect(service.ExportRoute({ id: 'missing' })).rejects.toMatchObject({
       error: { code: 'NOT_FOUND' },
     });
   });
 
   it('lists the landmark models in the area and hashes them with buildings on', async () => {
-    const created = await service.CreateFromGpx({
-      originalName: 'moat.gpx',
-      storedPath,
-      bytes: 1,
-    });
+    const created = await Create();
     const Model = (
       id: string,
       point: [number, number],
@@ -604,7 +661,7 @@ describe('ProjectsService', () => {
       point,
       rotationDeg: 0,
       file: {
-        storedPath: `landmark-models/${id}.stl`,
+        storedPath: `Base/landmark-models/${id}.stl`,
         originalName: 'chedi.stl',
         bytes: 100,
         triangleCount: 12,
@@ -634,7 +691,7 @@ describe('ProjectsService', () => {
       '11111111-1111-4111-8111-111111111111',
     ]);
     expect(withModel.landmarkModels[0].storedPath).toBe(
-      'landmark-models/11111111-1111-4111-8111-111111111111.stl',
+      'Base/landmark-models/11111111-1111-4111-8111-111111111111.stl',
     );
     expect(withModel.configHash).not.toBe(on.configHash);
 

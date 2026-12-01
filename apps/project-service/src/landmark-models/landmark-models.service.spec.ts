@@ -1,15 +1,15 @@
 import { RpcException } from '@nestjs/microservices';
-import type { StorageService } from '@app/common';
 import type {
   CreateLandmarkModelPayload,
   LandmarkModelFile,
   LandmarkModelRecord,
 } from '@app/contracts';
+import type { FileClientService } from '@app/common';
 import type { Repository } from '../persistence/repository.js';
 import { LandmarkModelsService } from './landmark-models.service.js';
 
-const oldPath = 'landmark-models/0b6e3b4a-1111-4222-8333-944455556666.stl';
-const newPath = 'landmark-models/5c1a7f20-2222-4333-8444-a55566667777.stl';
+const oldPath = 'Base/landmark-models/0b6e3b4a-1111-4222-8333-944455556666.stl';
+const newPath = 'Base/landmark-models/5c1a7f20-2222-4333-8444-a55566667777.stl';
 
 /**
  * In-memory repository.
@@ -120,12 +120,12 @@ describe('LandmarkModelsService', () => {
     repository = new MemoryRepository<LandmarkModelRecord>();
     removed = [];
     service = new LandmarkModelsService(repository, {
-      Remove: (path: string) => {
-        removed.push(path);
+      DeleteByKey: (key: string) => {
+        removed.push(key);
 
-        return Promise.resolve();
+        return Promise.resolve({ key, fileId: null });
       },
-    } as unknown as StorageService);
+    } as unknown as FileClientService);
   });
 
   it('creates a record with a trimmed name', async () => {

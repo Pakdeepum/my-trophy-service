@@ -67,6 +67,22 @@ export const filamentPatterns = {
 } as const;
 
 /**
+ * TCP message patterns handled by file-service (R2 files and the `docs_*`
+ * tables, `docs/database-spec.md`).
+ */
+export const filePatterns = {
+  list: 'file.list',
+  resolveKey: 'file.resolveKey',
+  presignDownload: 'file.presignDownload',
+  presignUpload: 'file.presignUpload',
+  register: 'file.register',
+  findById: 'file.findById',
+  delete: 'file.delete',
+  moveModelToHistory: 'file.moveModelToHistory',
+  migrateLocal: 'file.migrateLocal',
+} as const;
+
+/**
  * TCP message patterns handled by project-service for UI wordings.
  */
 export const wordingPatterns = {
