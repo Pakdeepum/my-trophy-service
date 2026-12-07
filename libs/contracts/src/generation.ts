@@ -434,6 +434,10 @@ export const landCoverGeometry = {
  *   (flat areas) the footprint grows in proportion, footprint × exaggeration
  *   / `wideFromExaggeration`, up to `maxFootprintMeters` (150 m at 10x).
  *   The exaggeration is the one the heights get after the base smoothing.
+ * - `fullNoiseMm`: the footprint applies in full only when `noiseMeters` of
+ *   noise would print at least this high; below, it shrinks in proportion.
+ *   Steep terrain at a low exaggeration (Phu Soi Dao, 8.8 km at 100 mm,
+ *   1.1x: 0.04 mm) then keeps its sharp ridges.
  * - `minSigmaCells`: a smaller added sigma, in cells, is skipped.
  * - `noiseMeters`, `maxNoiseMm`: auto exaggeration never lifts this much data
  *   noise above `maxNoiseMm` on the print (but never goes below 1x for it).
@@ -442,6 +446,7 @@ export const terrainSmoothing = {
   footprintMeters: 60,
   wideFromExaggeration: 4,
   maxFootprintMeters: 150,
+  fullNoiseMm: 0.4,
   minSigmaCells: 0.5,
   noiseMeters: 3,
   maxNoiseMm: 0.8,

@@ -339,8 +339,13 @@ export class ModelGeneratorService {
       }).exaggeration;
 
     // Before the land cover: water flattening and labels use the smoothed
-    // heights. Flat areas (high exaggeration) are smoothed wider.
-    const smoothing = SmoothHeightsForExaggeration(grid, ExaggerationOf);
+    // heights. Flat areas (high exaggeration) are smoothed wider, steep
+    // terrain at a low exaggeration (noise too low to see) narrower or not.
+    const smoothing = SmoothHeightsForExaggeration(
+      grid,
+      scaleMmPerMeter,
+      ExaggerationOf,
+    );
     const smoothingMeters = smoothing.sigmaMeters;
 
     timer.Mark('smooth');

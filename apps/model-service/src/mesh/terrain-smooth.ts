@@ -14,17 +14,32 @@ export function SmoothingSigmaMeters(
 }
 
 /**
- * Smoothing footprint (m) for an exaggeration: the base footprint, grown in
- * proportion above `wideFromExaggeration` (flat areas show data noise as
- * waves), up to `maxFootprintMeters`.
+ * Smoothing footprint (m) for the vertical scale the heights print with:
+ * - the base footprint, grown in proportion above `wideFromExaggeration`
+ *   (flat areas show data noise as waves), up to `maxFootprintMeters`;
+ * - then shrunk in proportion when `noiseMeters` of noise would print lower
+ *   than `fullNoiseMm` (steep terrain at a low exaggeration), so ridges stay
+ *   sharp where the noise cannot be seen anyway.
  */
-export function SmoothingFootprintMeters(exaggeration: number): number {
-  const { footprintMeters, wideFromExaggeration, maxFootprintMeters } =
-    terrainSmoothing;
-
-  return Math.min(
+export function SmoothingFootprintMeters(
+  exaggeration: number,
+  scaleMmPerMeter: number,
+): number {
+  const {
+    footprintMeters,
+    wideFromExaggeration,
     maxFootprintMeters,
-    footprintMeters * Math.max(1, exaggeration / wideFromExaggeration),
+    noiseMeters,
+    fullNoiseMm,
+  } = terrainSmoothing;
+  const noiseMm = noiseMeters * scaleMmPerMeter * exaggeration;
+  const visibility = Math.min(1, noiseMm / fullNoiseMm);
+
+  return (
+    Math.min(
+      maxFootprintMeters,
+      footprintMeters * Math.max(1, exaggeration / wideFromExaggeration),
+    ) * visibility
   );
 }
 
@@ -157,24 +172,26 @@ export function SmoothHeights(
 /**
  * Smooth the heights for the exaggeration they print with: first at the base
  * footprint, then `ExaggerationOf` (the vertical scale of those heights)
- * picks the footprint (`SmoothingFootprintMeters`). When it is wider, the
- * original heights are smoothed again with it, once (the final
- * exaggeration may differ a little). Returns the sigma and footprint used.
+ * picks the footprint (`SmoothingFootprintMeters`). When it differs (wider
+ * for flat areas, narrower or none for steep terrain), the original heights
+ * are smoothed again with it, once (the final exaggeration may differ a
+ * little). Returns the sigma and footprint used.
  */
 export function SmoothHeightsForExaggeration(
   grid: HeightGrid,
+  scaleMmPerMeter: number,
   ExaggerationOf: (smoothed: HeightGrid) => number,
 ): { sigmaMeters: number; footprintMeters: number } {
   const original = grid.heights.slice();
   const { minHeight, maxHeight } = grid;
   const baseSigma = SmoothHeights(grid);
-  const footprintMeters = SmoothingFootprintMeters(ExaggerationOf(grid));
+  const footprintMeters = SmoothingFootprintMeters(
+    ExaggerationOf(grid),
+    scaleMmPerMeter,
+  );
 
-  if (footprintMeters <= terrainSmoothing.footprintMeters) {
-    return {
-      sigmaMeters: baseSigma,
-      footprintMeters: terrainSmoothing.footprintMeters,
-    };
+  if (footprintMeters === terrainSmoothing.footprintMeters) {
+    return { sigmaMeters: baseSigma, footprintMeters };
   }
 
   grid.heights.set(original);

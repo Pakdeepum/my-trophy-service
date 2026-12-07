@@ -45,11 +45,25 @@ describe('SmoothingSigmaMeters', () => {
 
 describe('SmoothingFootprintMeters', () => {
   it('grows with the exaggeration above 4x, up to 150 m', () => {
-    expect(SmoothingFootprintMeters(1)).toBe(60);
-    expect(SmoothingFootprintMeters(4)).toBe(60);
-    expect(SmoothingFootprintMeters(6)).toBeCloseTo(90);
-    expect(SmoothingFootprintMeters(10)).toBeCloseTo(150);
-    expect(SmoothingFootprintMeters(20)).toBe(150);
+    // 1 mm per m: the noise always prints high enough for the full footprint
+    expect(SmoothingFootprintMeters(1, 1)).toBe(60);
+    expect(SmoothingFootprintMeters(4, 1)).toBe(60);
+    expect(SmoothingFootprintMeters(6, 1)).toBeCloseTo(90);
+    expect(SmoothingFootprintMeters(10, 1)).toBeCloseTo(150);
+    expect(SmoothingFootprintMeters(20, 1)).toBe(150);
+  });
+
+  it('shrinks where 3 m of noise prints under 0.4 mm', () => {
+    // Phu Soi Dao, 8833 m at 100 mm, x1.08: 0.037 mm of noise
+    const scale = 100 / 8833;
+
+    expect(SmoothingFootprintMeters(1.08, scale)).toBeCloseTo(
+      60 * ((3 * scale * 1.08) / 0.4),
+    );
+    // Half the noise height, half the footprint
+    expect(SmoothingFootprintMeters(1, 0.2 / 3)).toBeCloseTo(30);
+    // Chiang Mai moat, 1621 m at 100 mm, x4.32: full and a little wider
+    expect(SmoothingFootprintMeters(4.32, 100 / 1621)).toBeCloseTo(64.8);
   });
 });
 
@@ -78,7 +92,7 @@ describe('SmoothHeightsForExaggeration', () => {
   it('keeps the base footprint for a low exaggeration', () => {
     const grid = Noisy();
     const plain = Noisy();
-    const result = SmoothHeightsForExaggeration(grid, () => 3);
+    const result = SmoothHeightsForExaggeration(grid, 1, () => 3);
 
     SmoothHeights(plain);
 
@@ -91,7 +105,7 @@ describe('SmoothHeightsForExaggeration', () => {
     const grid = Noisy();
     const wide = Noisy();
     const seen: number[] = [];
-    const result = SmoothHeightsForExaggeration(grid, (smoothed) => {
+    const result = SmoothHeightsForExaggeration(grid, 1, (smoothed) => {
       seen.push(smoothed.maxHeight);
 
       return 10;
@@ -107,6 +121,34 @@ describe('SmoothHeightsForExaggeration', () => {
     expect(Array.from(grid.heights)).toEqual(Array.from(wide.heights));
     // 4 m of noise is gone (the small grid's repeated edges leave a trace)
     expect(MiddleRange(grid)).toBeLessThan(0.05);
+  });
+
+  it('keeps the original heights where the noise is too low to see', () => {
+    const grid = Noisy();
+    const original = Array.from(grid.heights);
+
+    // 0.001 mm per m at 1x: 3 m of noise prints 0.003 mm high
+    const result = SmoothHeightsForExaggeration(grid, 0.001, () => 1);
+
+    expect(result.sigmaMeters).toBe(0);
+    expect(result.footprintMeters).toBeCloseTo(60 * (0.003 / 0.4));
+    expect(Array.from(grid.heights)).toEqual(original);
+    expect(grid.minHeight).toBe(8);
+    expect(grid.maxHeight).toBe(12);
+  });
+
+  it('smooths narrower where the noise is partly visible', () => {
+    const grid = Noisy();
+    const narrow = Noisy();
+
+    // 3 m of noise prints 0.2 mm high: half the 60 m footprint
+    const result = SmoothHeightsForExaggeration(grid, 0.2 / 3, () => 1);
+
+    SmoothHeights(narrow, 30);
+
+    expect(result.footprintMeters).toBeCloseTo(30);
+    expect(result.sigmaMeters).toBeCloseTo(Math.sqrt(900 - 100));
+    expect(Array.from(grid.heights)).toEqual(Array.from(narrow.heights));
   });
 });
 
