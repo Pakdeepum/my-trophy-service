@@ -536,8 +536,8 @@ describe('AssembleParts', () => {
     );
 
     try {
-      // Hilltop building clamped to 20 mm: its roof is above the old trim height
-      expect(cutterTop).toBeGreaterThan(bodyTop + 15);
+      // Hilltop building clamped to 15 mm: its roof is far above the body top
+      expect(cutterTop).toBeGreaterThan(bodyTop + 10);
       expect(parts[1].solid.boundingBox().max[2]).toBeCloseTo(cutterTop, 6);
     } finally {
       buildings.cutter.delete();

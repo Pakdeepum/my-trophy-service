@@ -127,10 +127,10 @@ describe('BuildBuildingsCutter', () => {
     expect(box?.max[2]).toBeCloseTo(20.4, 6);
   });
 
-  it('clamps tall buildings to 20 mm above the ground', () => {
+  it('clamps tall buildings to 15 mm above the ground', () => {
     const result = Build([Building([Rect(-5, -5, 5, 5)], 1000)], flat, 1);
 
-    expect(result?.cutter.boundingBox().max[2]).toBeCloseTo(30, 6);
+    expect(result?.cutter.boundingBox().max[2]).toBeCloseTo(25, 6);
   });
 
   it('unions overlapping buildings and keeps a courtyard as a ring', () => {

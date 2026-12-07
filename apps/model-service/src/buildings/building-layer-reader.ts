@@ -111,7 +111,7 @@ function IsModelPlacement(value: unknown): value is LandmarkModelPlacement {
  * A building's height is at most `maxHeightM`. A `model` feature carries
  * valid print facts instead: its `heightM` is the printed height on the
  * ground scale, so a wide area gives more than `maxHeightM` (for example
- * 15.8 mm on 11.6 km at 150 mm is 1224 m), and the print uses `heightMm`.
+ * 14 mm on 11.6 km at 150 mm is 1083 m), and the print uses `heightMm`.
  */
 function IsBuildingFeature(value: unknown): value is BuildingFeature {
   const feature = value as BuildingFeature | undefined;
@@ -211,7 +211,7 @@ export async function ReadBuildingLayer(
     meta.withRoads === project.roads.enabled;
   const valid =
     layer?.type === 'FeatureCollection' &&
-    meta?.version === 5 &&
+    meta?.version === 6 &&
     meta.mode === project.buildings.mode &&
     nozzles.includes(meta.nozzleMm) &&
     routeMatch &&

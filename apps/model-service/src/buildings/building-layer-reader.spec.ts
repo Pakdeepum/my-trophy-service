@@ -105,7 +105,7 @@ function Layer(): BuildingLayer {
       },
     ],
     meta: {
-      version: 5,
+      version: 6,
       layerId,
       mode: 'cityBlocks',
       nozzleMm: 0.4,
@@ -320,15 +320,15 @@ describe('Landmark model features', () => {
   it('accepts a model taller than maxHeightM on the ground scale, not a building', async () => {
     const layer = LayerWithModel();
 
-    // A wide area: 15.8 mm printed on 11.6 km at 150 mm is 1224 m on the ground
-    layer.features[1].properties.heightM = 1224.26;
-    layer.features[2].properties.heightM = 1224.26;
+    // A wide area: 14 mm printed on 11.6 km at 150 mm is 1083 m on the ground
+    layer.features[1].properties.heightM = 1082.67;
+    layer.features[2].properties.heightM = 1082.67;
 
     await expect(
       ReadBuildingLayer(Storage(layer), { ...ref, count: 3 }, Settings()),
     ).resolves.toHaveProperty('features.length', 3);
 
-    layer.features[0].properties.heightM = 1224.26;
+    layer.features[0].properties.heightM = 1082.67;
 
     await expect(
       ReadBuildingLayer(Storage(layer), { ...ref, count: 3 }, Settings()),

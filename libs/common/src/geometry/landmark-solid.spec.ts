@@ -71,9 +71,12 @@ describe('LandmarkModelScale', () => {
       9,
     );
     expect(LandmarkModelScale([10, 10, 100], 100, 0.4)).toBeCloseTo(
-      20 / 100,
+      15 / 100,
       9,
     );
+
+    // 18 mm wide would make it 16.5 mm tall, over the 15 mm limit
+    expect(LandmarkModelScale([60, 40, 55], 200, 0.4)).toBeCloseTo(15 / 55, 9);
   });
 });
 

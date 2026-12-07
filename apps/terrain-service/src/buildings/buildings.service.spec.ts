@@ -157,7 +157,7 @@ describe('BuildingsService', () => {
     expect(ref).toMatchObject({ count: 1, cached: false, skippedReason: null });
     expect(ref.path).toMatch(/^buildings\/layers\/[0-9a-f]{32}\.geojson$/);
     expect(layer.meta).toMatchObject({
-      version: 5,
+      version: 6,
       mode: 'cityBlocks',
       nozzleMm: 0.4,
       routeWidthMm: 1.2,

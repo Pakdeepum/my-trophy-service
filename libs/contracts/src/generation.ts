@@ -166,7 +166,7 @@ export const buildingLimits = {
 export const buildingGeometry = {
   embedMm: 0.6,
   minRoofClearanceMm: 0.4,
-  maxPrintHeightMm: 20,
+  maxPrintHeightMm: 15,
   routeMarginMm: 0.02,
   terraceMm: 4,
   terraceGroundRangeMm: 0.4,
@@ -262,7 +262,7 @@ export const cityBlockLimits = {
  * - `maxPerLayer`: models per building layer, oldest first.
  */
 export const landmarkModelLimits = {
-  maxHeightMm: 20,
+  maxHeightMm: 15,
   layerMm: 0.2,
   simplifyMm: 0.01,
   footprintSimplifyMm: 0.01,

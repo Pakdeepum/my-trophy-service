@@ -194,7 +194,7 @@ describe('BuildBuildingLayer (city blocks)', () => {
 
     expect(fine.meta).toMatchObject({ nozzleMm: 0.2, blockCount: 3 });
     expect(layer.meta).toMatchObject({
-      version: 5,
+      version: 6,
       nozzleMm: 0.4,
       mode: 'cityBlocks',
       keptCount: 2,
@@ -368,7 +368,7 @@ describe('BuildBuildingLayer (city blocks)', () => {
 
     expect(layer.features).toEqual([]);
     expect(layer.meta).toMatchObject({
-      version: 5,
+      version: 6,
       modelCount: 0,
       mode: 'cityBlocks',
       nozzleMm: 0.2,

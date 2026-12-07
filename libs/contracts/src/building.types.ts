@@ -111,7 +111,7 @@ export interface BuildingLayerArea {
  * - `modelCount`: landmark models placed (both modes).
  */
 export interface BuildingLayerMeta {
-  version: 5;
+  version: 6;
   layerId: string;
   mode: BuildingMode;
   nozzleMm: NozzleMm;

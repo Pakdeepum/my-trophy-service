@@ -52,9 +52,14 @@ TCP microservice (port 4003). Turns grids and project settings into printable me
 - `baseGeometry.rimWidthMm` 8 / 14.5 / 14.5 mm (was 6 / 8 / 10), so the nameplate fits the flat top of the rim (rim minus the 0.6 mm chamfer: 7.4 / 13.9 / 13.9 mm). Pocket, floor, height, holes and engraving are unchanged. Plan: `../../docs/plan-nameplate.md`.
 - Square trays: 116.6 / 179.6 / 229.6 mm. The miter corners make the pentagon the widest: 119.5 / 184.8 / 234.8 mm (side corners add 1.18 × the grow per side). All 15 standalone bases rebuilt: `check:stl` NoError, genus 0.
 
+## Implemented (pipeline 23: lower height limits)
+
+- Buildings are clamped to 15 mm above the lowest ground under them (`buildingGeometry.maxPrintHeightMm`, was 20) and landmark models to 15 mm tall (`landmarkModelLimits.maxHeightMm`, was 20; a taller model is scaled down as a whole, so it also prints narrower).
+- `ReadBuildingLayer` reads layer version 6 only (the model scale, footprint and `heightMm` change with the limit); `IsModelPlacement` accepts `heightMm` up to 15 mm.
+
 ## Implemented (nozzle profiles)
 
-- `ReadBuildingLayer` reads layer version 5 only; `meta.nozzleMm` must be a known nozzle. It returns `{ features, nozzleMm }`, and the generator builds the solids with that profile (`nozzleProfiles`). Without a building layer nothing uses it.
+- `ReadBuildingLayer` reads layer version 5 only (6 since pipeline 23); `meta.nozzleMm` must be a known nozzle. It returns `{ features, nozzleMm }`, and the generator builds the solids with that profile (`nozzleProfiles`). Without a building layer nothing uses it.
 - `BuildBuildingsCutter` option `profile`: terrace tile pieces smaller than its `minWidthMm` / `minAreaMm2` join a neighbor; next to the obstacles the opening is `RouteCleanupRadii(minWidthMm)` (0.36 / 0.2 mm) inside a band of `minWidthMm`.
 - `BuildLandmarkModelsCutter` option `nozzleMm`: `PrepareLandmarkSolid` sizes the model (12 / 15 / 18 or 10.4 / 13 / 15.6 mm) and grows thin parts to 0.9 or 0.5 mm.
 - `InspectLandmarkModel` cleans at the largest frame size with the nozzle that prints the model largest (0.4 mm: 18 mm), the strictest floating test.
@@ -219,7 +224,7 @@ manifold-3d's own `decompose()` fails on many pieces: the 2D one recurses once p
 
 **Solids** (`buildings/building-solids.ts`, `BuildBuildingsCutter`):
 - One flat-roofed prism per building. `SampleGroundRange` samples the ground at the vertices, along the edges and on an interior lattice (at most 32 per side).
-- Bottom: lowest ground − 0.6 mm. Roof: lowest ground + height × `zScale` (the terrain's exaggeration), at most 20 mm, and at least 0.4 mm above the highest ground.
+- Bottom: lowest ground − 0.6 mm. Roof: lowest ground + height × `zScale` (the terrain's exaggeration), at most 15 mm (20 before pipeline 23), and at least 0.4 mm above the highest ground.
 - The prisms are unioned. Then the route footprint is cleared, with an opening (Miter, ±0.4 mm) next to the route only, which removes the slivers the cut leaves; farther away footprints stay as on the map.
 - It also returns the pocket: the same shape from 2D footprints offset by `partGapMm`, extruded from one gap below the bottom. The body gives up the pocket, not the buildings.
 

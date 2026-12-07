@@ -71,8 +71,10 @@ import { BuildBuildingObstacles } from './obstacles.js';
  * 5: per-project nozzle (`nozzleMm` in the meta): the minimum building size,
  *    the block merge distance, the landmark spacing and the landmark model
  *    size and thin parts follow `nozzleProfiles`.
+ * 6: landmark models at most 15 mm tall (was 20), so their scale and
+ *    footprint change.
  */
-export const buildingLayerVersion = 5;
+export const buildingLayerVersion = 6;
 
 /**
  * Attribution stored in every layer (ODbL requires it wherever the data is shown).

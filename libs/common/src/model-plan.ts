@@ -44,11 +44,13 @@ import { PrintSlots } from './print-colors.js';
  * 21: base rim 8 / 14.5 / 14.5 mm (was 6 / 8 / 10), room for the nameplate.
  * 22: smoothing shrinks where 3 m of noise prints under 0.4 mm (steep
  *     terrain at a low exaggeration keeps its ridges).
+ * 23: buildings and landmark models at most 15 mm tall (was 20), building
+ *     layer v6.
  * The nozzle (per project, since building layer v5) is in the hash while
  * buildings are on, so it needed no bump: models without buildings keep
  * their hash.
  */
-export const modelPipelineVersion = 22;
+export const modelPipelineVersion = 23;
 
 /**
  * Grid resolution for a model: cell size in mm and in meters.
