@@ -105,7 +105,8 @@ export function ModelsInOutline(
 /**
  * The OSM data without what the landmark models replace:
  * - the building each model replaces: the one with its osmId, else the one
- *   whose outer ring holds its point
+ *   whose outer ring holds its point (a model placed on a point has no
+ *   osmId; it replaces a building only when it stands in one)
  * - the fame places the model takes (so no other building of the same
  *   grounds inherits them): places with the model's QID, areas that hold
  *   its point, and nodes inside the replaced building
@@ -123,7 +124,9 @@ export function WithoutReplacedBuildings(
 
   for (const ref of refs) {
     const replaced =
-      osm.buildings.find((building) => building.osmId === ref.osmId) ??
+      (ref.osmId === null
+        ? undefined
+        : osm.buildings.find((building) => building.osmId === ref.osmId)) ??
       osm.buildings.find((building) =>
         PointInRing(ref.point, building.rings[0]),
       );

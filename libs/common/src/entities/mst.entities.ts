@@ -120,8 +120,9 @@ export class MstLandmarkModelEntity extends AppBaseEntity {
   @Column({ type: 'text', nullable: true })
   wikidata: string | null;
 
-  @Column({ name: 'osm_id', type: 'text' })
-  osmId: string;
+  // Null for a model placed on a point picked on the map
+  @Column({ name: 'osm_id', type: 'text', nullable: true })
+  osmId: string | null;
 
   @Column({ name: 'point_lon', type: 'double precision' })
   pointLon: number;

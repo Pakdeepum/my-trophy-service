@@ -15,7 +15,10 @@ import type {
   LonLat,
   StoredOsmData,
 } from '@app/contracts';
-import { BuildingsService } from './buildings.service.js';
+import {
+  BuildingsService,
+  ValidateBuildingsPayload,
+} from './buildings.service.js';
 import { OverpassClientService } from './overpass-client.service.js';
 import { BuildOverpassQuery } from './overpass-query.js';
 import { WikidataClientService } from './wikidata-client.service.js';
@@ -318,6 +321,30 @@ describe('BuildingsService', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(ref).toMatchObject({ count: 0, skippedReason: 'areaTooLarge' });
+  });
+
+  it('accepts a landmark model placed on a point (no osmId)', () => {
+    const ref = {
+      id: '00000000-0000-4000-8000-000000000009',
+      osmId: null,
+      wikidata: null,
+      point: center,
+      rotationDeg: 0,
+      storedPath:
+        'Base/landmark-models/00000000-0000-4000-8000-000000000009.stl',
+      createdAt: '2026-11-28T00:00:00.000Z',
+    };
+
+    expect(
+      ValidateBuildingsPayload({ ...payload, landmarkModels: [ref] })
+        .landmarkModels,
+    ).toEqual([ref]);
+    expect(() =>
+      ValidateBuildingsPayload({
+        ...payload,
+        landmarkModels: [{ ...ref, osmId: 'node/1' }],
+      }),
+    ).toThrow();
   });
 
   it('rejects a bad payload', async () => {

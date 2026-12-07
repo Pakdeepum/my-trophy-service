@@ -81,7 +81,7 @@ The following endpoints exist; the rest come in later phases:
 ## Implemented (D7.1, landmark models)
 
 - `landmark-models/landmark-models.controller.ts` + `landmark-models-gateway.service.ts`. Static routes (`places`, `buildings`) come before `:id`; `:id` is a UUID v4.
-- Upload: field `stl`, at most 30 MB (multer 413), `StlFileValidator` (non-empty, `.stl`; any mime type). Text fields in `LandmarkModelFieldsDto` (all optional; project-service checks that a new model has all of them). An empty `wikidata` is null; `lon` and `lat` become the point only together.
+- Upload: field `stl`, at most 30 MB (multer 413), `StlFileValidator` (non-empty, `.stl`; any mime type). Text fields in `LandmarkModelFieldsDto` (all optional; project-service checks that a new model has all of them). An empty `wikidata` is null; an empty `osmId` is null (a model placed on a point); `lon` and `lat` become the point only together.
 - Flow (create, and update with a file): upload to R2 (`Base/landmark-models/<uuid>.stl`, `GatewayFilesService.Upload`, step 5a), `model.inspectLandmark` (30 s), then `landmarkModel.create` / `.update` with the file facts. The saved file is removed when the check or the store step fails, except on a store timeout. project-service removes the old file of an update.
 - `places`: `terrain.searchPlaces` (`rpcTimeouts.placeSearch`, 30 s: the Wikidata budget plus a wait behind a sitelink download); `lang` defaults to `th`.
 - `buildings`: `terrain.buildingsNear` (75 s), the path must match `nearbyBuildingsPathPattern` (else 502), then the file is streamed.

@@ -52,17 +52,18 @@ export interface LandmarkModelFile {
  * - `name`: shown in the list
  * - `wikidata`: QID of the place, optional
  * - `osmId`: the OSM building the model replaces (`way/<id>` or
- *   `relation/<id>`)
- * - `point`: the center of that building when it was picked, [lon, lat];
- *   it finds the building again if its osmId changes, and the model is
- *   centered on it
+ *   `relation/<id>`), or null for a model placed on a point picked on the
+ *   map (a monument that is not in the building data)
+ * - `point`: the center of that building when it was picked, or the picked
+ *   point, [lon, lat]; the model is centered on it, and a building whose
+ *   outline holds it is replaced (also when the osmId is null or changed)
  * - `rotationDeg`: whole degrees 0–359, clockwise seen from above; at 0 the
  *   model's +Y axis faces north
  */
 export interface LandmarkModelFields {
   name: string;
   wikidata: string | null;
-  osmId: string;
+  osmId: string | null;
   point: LonLat;
   rotationDeg: number;
 }
@@ -85,7 +86,7 @@ export interface LandmarkModelRecord extends LandmarkModelFields {
  */
 export interface LandmarkModelRef {
   id: string;
-  osmId: string;
+  osmId: string | null;
   wikidata: string | null;
   point: LonLat;
   rotationDeg: number;

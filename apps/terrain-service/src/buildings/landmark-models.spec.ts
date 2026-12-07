@@ -205,6 +205,32 @@ describe('WithoutReplacedBuildings', () => {
     ]);
     expect(result.famePlaces.map((place) => place.osmId)).toEqual(['node/91']);
   });
+
+  it('replaces a building only when a model on a point stands in it', () => {
+    const osm = Osm(
+      [Building(1, 0, 0), Building(5, 50, 0)],
+      [
+        {
+          osmId: 'way/90',
+          kind: 'area',
+          point: null,
+          rings: [SquareRing(100, 0, 40)],
+          tags: { name: 'Square' },
+        },
+      ],
+    );
+    const result = WithoutReplacedBuildings(osm, [
+      // On a point inside way/1: it replaces that building
+      Ref(1, 2, 2, { osmId: null }),
+      // On open ground inside the square: no building, the square goes
+      Ref(2, 100, 0, { osmId: null }),
+    ]);
+
+    expect(result.buildings.map((building) => building.osmId)).toEqual([
+      'way/5',
+    ]);
+    expect(result.famePlaces).toEqual([]);
+  });
 });
 
 describe('PlaceLandmarkModels', () => {

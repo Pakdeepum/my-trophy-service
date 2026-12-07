@@ -153,11 +153,24 @@ describe('LandmarkModelsService', () => {
     expect(await Bad({ name: ' ' })).toBe('INVALID_PAYLOAD');
     expect(await Bad({ wikidata: 'Wat' })).toBe('INVALID_PAYLOAD');
     expect(await Bad({ osmId: 'node/1' })).toBe('INVALID_PAYLOAD');
+    expect(await Bad({ osmId: undefined })).toBe('INVALID_PAYLOAD');
     expect(await Bad({ point: [200, 10] })).toBe('INVALID_PAYLOAD');
     expect(await Bad({ rotationDeg: 360 })).toBe('INVALID_PAYLOAD');
     expect(await Bad({ rotationDeg: 1.5 })).toBe('INVALID_PAYLOAD');
     expect(await Bad({ file: File('gpx/a.gpx') })).toBe('INVALID_PAYLOAD');
     expect(await Bad({ wikidata: null })).toBe('none');
+  });
+
+  it('stores a model placed on a point (no building) and moves one there', async () => {
+    const onPoint = await service.Create({ ...CreatePayload(), osmId: null });
+    const record = await service.Create(CreatePayload());
+    const moved = await service.Update({
+      id: record.id,
+      changes: { osmId: null, point: [98.99, 18.79] },
+    });
+
+    expect(onPoint.osmId).toBeNull();
+    expect(moved).toMatchObject({ osmId: null, point: [98.99, 18.79] });
   });
 
   it('updates fields, swaps the file and removes the old one', async () => {

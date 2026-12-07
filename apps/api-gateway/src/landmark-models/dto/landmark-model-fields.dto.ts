@@ -28,7 +28,8 @@ function Trim({ value }: { value: unknown }): unknown {
 /**
  * Text fields of `POST` and `PATCH /api/landmark-models` (multipart, next to
  * the `stl` file). Every field is optional here: project-service checks that
- * a new model has all of them. `wikidata` sent empty clears the QID. `lon`
+ * a new model has all of them. `wikidata` sent empty clears the QID;
+ * `osmId` sent empty places the model on its point (no building). `lon`
  * and `lat` go together as the model's point.
  */
 export class LandmarkModelFieldsDto {
@@ -49,8 +50,8 @@ export class LandmarkModelFieldsDto {
   @IsOptional()
   @Transform(Trim)
   @IsString()
-  @Matches(/^(way|relation)\/[1-9][0-9]{0,15}$/, {
-    message: '$property must be way/<id> or relation/<id>',
+  @Matches(/^((way|relation)\/[1-9][0-9]{0,15})?$/, {
+    message: '$property must be way/<id>, relation/<id> or empty',
   })
   osmId?: string;
 

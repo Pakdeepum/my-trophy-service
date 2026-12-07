@@ -55,8 +55,9 @@ export interface LandmarkModelPlacement {
  * `wikidata` are set on landmarks when known (their own or inherited from
  * the place around them). A `model` feature is the footprint of a landmark
  * model (its outline seen from above, cut where it gives way); `osmId` is
- * the building it replaces, `model` tells how it prints, and a cut model
- * gives several features with the same model id.
+ * the building it replaces (`model/<id>` for a model placed on a point),
+ * `model` tells how it prints, and a cut model gives several features with
+ * the same model id.
  */
 export interface BuildingFeature {
   type: 'Feature';

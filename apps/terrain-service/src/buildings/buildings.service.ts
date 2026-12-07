@@ -95,8 +95,8 @@ function ToLandmarkModelRef(value: unknown): LandmarkModelRef | null {
     ref !== null &&
     typeof ref.id === 'string' &&
     uuidPattern.test(ref.id) &&
-    typeof ref.osmId === 'string' &&
-    osmIdPattern.test(ref.osmId) &&
+    (ref.osmId === null ||
+      (typeof ref.osmId === 'string' && osmIdPattern.test(ref.osmId))) &&
     (ref.wikidata === null ||
       (typeof ref.wikidata === 'string' && qidPattern.test(ref.wikidata))) &&
     Array.isArray(point) &&
@@ -115,7 +115,7 @@ function ToLandmarkModelRef(value: unknown): LandmarkModelRef | null {
 
   return {
     id: ref.id as string,
-    osmId: ref.osmId as string,
+    osmId: ref.osmId as string | null,
     wikidata: ref.wikidata as string | null,
     point: [point[0] as number, point[1] as number],
     rotationDeg: ref.rotationDeg as number,

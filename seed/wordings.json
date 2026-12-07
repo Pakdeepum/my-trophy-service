@@ -442,6 +442,33 @@
     "th": "คลิกตึกที่โมเดลจะพิมพ์แทน",
     "en": "Click the building the model prints in place of"
   },
+  "landmarkModels.pick": { "th": "วางโมเดลบน", "en": "Place the model on" },
+  "landmarkModels.pick.building": {
+    "th": "ตึก (โมเดลพิมพ์แทนตึกที่เลือก)",
+    "en": "A building (the model prints in its place)"
+  },
+  "landmarkModels.pick.point": {
+    "th": "จุดบนแผนที่ (สิ่งที่ไม่มีในข้อมูลตึก เช่น เสาชิงช้า)",
+    "en": "A point on the map (something not in the building data, such as the Giant Swing)"
+  },
+  "landmarkModels.map.pointHint": {
+    "th": "คลิกจุดที่จะวางโมเดล ถ้าจุดตกในตึก โมเดลจะพิมพ์แทนตึกนั้น",
+    "en": "Click where the model stands. A building under the point is replaced by the model."
+  },
+  "landmarkModels.usePlacePoint": {
+    "th": "ใช้พิกัดจาก Wikidata",
+    "en": "Use the Wikidata coordinates"
+  },
+  "landmarkModels.selected.point": { "th": "จุดที่เลือก", "en": "Picked point" },
+  "landmarkModels.selected.pointNone": {
+    "th": "ยังไม่ได้เลือกจุด",
+    "en": "No point picked yet"
+  },
+  "landmarkModels.form.needPoint": {
+    "th": "เลือกจุดบนแผนที่ก่อน",
+    "en": "Pick a point on the map first"
+  },
+  "landmarkModels.list.point": { "th": "จุด", "en": "Point" },
   "landmarkModels.selected": { "th": "ตึกที่เลือก", "en": "Picked building" },
   "landmarkModels.selected.none": {
     "th": "ยังไม่ได้เลือกตึก",

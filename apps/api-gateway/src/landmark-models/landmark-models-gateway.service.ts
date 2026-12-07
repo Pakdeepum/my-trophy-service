@@ -52,7 +52,8 @@ function SafeOriginalName(originalName: string): string {
 
 /**
  * The model fields sent in a form. Unsent fields stay out; an empty
- * `wikidata` becomes null; `lon` and `lat` become the point only together.
+ * `wikidata` or `osmId` becomes null (no QID; a model on a point, no
+ * building); `lon` and `lat` become the point only together.
  */
 function FieldsOf(dto: LandmarkModelFieldsDto): Partial<LandmarkModelFields> {
   const fields: Partial<LandmarkModelFields> = {};
@@ -66,7 +67,7 @@ function FieldsOf(dto: LandmarkModelFieldsDto): Partial<LandmarkModelFields> {
   }
 
   if (dto.osmId !== undefined) {
-    fields.osmId = dto.osmId;
+    fields.osmId = dto.osmId === '' ? null : dto.osmId;
   }
 
   if (dto.lon !== undefined && dto.lat !== undefined) {

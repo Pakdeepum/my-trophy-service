@@ -252,7 +252,7 @@ Was `db/landmark-models.json`. The id stays the same.
 |---|---|---|
 | `name` | `text` | |
 | `wikidata` | `text` | QID or null |
-| `osm_id` | `text` | `way/<id>` or `relation/<id>` |
+| `osm_id` | `text` | `way/<id>` or `relation/<id>`; null for a model placed on a point (0004) |
 | `point_lon`, `point_lat` | `double precision` | Was `point` |
 | `rotation_deg` | `integer` | 0–359 |
 | `stl_file_id` | `uuid` | `docs_file` (`LANDMARK_STL`). The file name and bytes live there. |

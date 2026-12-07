@@ -710,7 +710,8 @@ function BuildModelFeatures(
         coordinates: MmRingsToLonLat(rings, origin, mmPerMeter),
       },
       properties: {
-        osmId: model.ref.osmId,
+        // A model placed on a point has no building id
+        osmId: model.ref.osmId ?? `model/${model.ref.id}`,
         heightM: Number((model.heightMm / mmPerMeter).toFixed(2)),
         heightSource: 'model',
         kind: 'model',

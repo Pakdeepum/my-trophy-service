@@ -58,12 +58,17 @@ function CheckWikidata(value: unknown): string | null {
 }
 
 /**
- * An OSM building id: `way/<id>` or `relation/<id>`.
+ * An OSM building id (`way/<id>` or `relation/<id>`), or null for a model
+ * placed on a point picked on the map.
  */
-function CheckOsmId(value: unknown): string {
+function CheckOsmId(value: unknown): string | null {
+  if (value === null) {
+    return null;
+  }
+
   if (typeof value !== 'string' || !osmIdPattern.test(value)) {
     throw new LandmarkModelFieldError(
-      'osmId must be way/<id> or relation/<id>',
+      'osmId must be way/<id>, relation/<id> or null',
     );
   }
 

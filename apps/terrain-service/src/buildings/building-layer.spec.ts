@@ -335,6 +335,24 @@ describe('BuildBuildingLayer (city blocks)', () => {
     expect(Math.min(...nearXs)).toBeGreaterThan(32 - 0.1);
   });
 
+  it('names the feature of a model placed on a point after the model', () => {
+    const layer = BuildBuildingLayer({
+      ...BlocksInput(wasm, Area(500, 100), Osm([Building(3, 60, 0, 10)])),
+      landmarkModels: [
+        {
+          ref: { ...modelRef, osmId: null },
+          bytes: BoxStl(wasm, 60, 40, 30),
+        },
+      ],
+    });
+
+    expect(layer.meta.modelCount).toBe(1);
+    expect(layer.features[0].properties).toMatchObject({
+      osmId: `model/${modelRef.id}`,
+      kind: 'model',
+    });
+  });
+
   it('writes the area, attribution and an empty skipped layer', () => {
     const layer = BuildBuildingLayer({
       layerId: 'f',
